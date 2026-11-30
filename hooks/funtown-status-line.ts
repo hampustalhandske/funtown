@@ -14,8 +14,8 @@ const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
 const log = (err: unknown, about?: string) => appendError(logPath, "hook", "status line", err, about);
 
-/** When Claude Code started the script (ms): `postApart` gives its own start to the process it starts in `FUNTOWN_STARTED_AT`. */
-const at = Number(process.env.FUNTOWN_STARTED_AT ?? Date.now());
+/** When Claude Code started the script's process (ms), before Node loaded anything: `postApart` gives its own start to the process it starts in `FUNTOWN_STARTED_AT`. */
+const at = Number(process.env.FUNTOWN_STARTED_AT ?? Math.round(performance.timeOrigin));
 /** Milliseconds left of the post's 800 from `at`, at least 1: Node warns about a negative timer. */
 const remaining = () => Math.max(1, at + 800 - Date.now());
 

@@ -2,8 +2,10 @@ import { expect, it } from "vitest";
 import { refusedUrl } from "./helpers.ts";
 import { hangingServer, input, recordingServer, run, serve } from "./status-line.ts";
 
-/** Loaded into the script's own Node (not its poster's): the script's clock is `start` ms when first read, and 1 ms more at each read after. */
-const startingAt = (start: number) => ({ nodeArgs: ["--import", `data:text/javascript,let t=${start};Date.now=()=>t++;`] });
+/** Loaded into the script's own Node (not its poster's): the process started at `start` ms (between two, as Node gives it), and its clock is 100 ms later when first read, and 1 ms more at each read after. */
+const startingAt = (start: number) => ({
+  nodeArgs: ["--import", `data:text/javascript,Object.defineProperty(performance,"timeOrigin",{value:${start - 0.4}});let t=${start + 100};Date.now=()=>t++;`],
+});
 
 it("status_line_posts_only_the_event_name_the_session_the_two_windows_the_request_count_and_its_start_time", async () => {
   // Breaks if a path, a name, the cost or another window leaves the script, or the count is read from the wrong field.
@@ -25,7 +27,7 @@ it("status_line_posts_only_the_event_name_the_session_the_two_windows_the_reques
 });
 
 it.each([["without_a_command", []], ["with_a_command", ["cat"]]])("status_line_%s_posts_the_time_its_first_process_started", async (_name, words) => {
-  // Breaks if `at` is the time of the post, or of the process that posts: the server would then keep a late post over a newer one.
+  // Breaks if `at` is the time of the post, of the process that posts, or of the script once its imports have loaded: the server would then keep a late post over a newer one.
   const { url, got } = await recordingServer();
   const start = Date.now() + 60_000;
   expect(await run(url, JSON.stringify(input), words, startingAt(start))).toMatchObject({ code: 0, lines: [] });
