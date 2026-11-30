@@ -1,0 +1,38 @@
+# Temporary: measures the first page load of a fresh macOS runner, for main and for feature/stats-panel. Never merged.
+name: first-load
+on:
+  push:
+    branches: [chore/ci-first-load]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Cache Playwright's Chromium
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright install chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+      - name: Build both
+        run: |
+          git worktree add ../main-build origin/main
+          ln -s "$PWD/node_modules" ../main-build/node_modules
+          (cd ../main-build && npx vite build >/dev/null 2>&1) && npx vite build >/dev/null 2>&1
+      - run: node ci-probe/first-load.ts ${{ matrix.sample }} "$PWD/web/dist" "$PWD/../main-build/web/dist"
