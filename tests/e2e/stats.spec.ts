@@ -353,3 +353,154 @@ test("at_390_px_all_three_coins_stay_below_the_icon_buttons_and_each_card_stays_
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+/** The longest the three tags get: today 12, 1234 in all, read 52 minutes ago, with an error (the longest card), and both windows old with 100% left. */
+const LONGEST = withStats({ today: 12, total: 1234, at: at(13, 9), error: ERROR }, undefined, { fiveHour: win(100, at(11, 56), at(17, 40)), sevenDay: win(100, at(11, 56), MONDAY) });
+type Box = { x: number; y: number; width: number; height: number };
+const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+/** The icon buttons' boxes (all of them: the restart button, the fog icon and the rest) and the panel's coin rows' boxes (the coins with their tags). */
+async function boxes(page: Page) {
+  const nav = page.getByRole("navigation", { name: "Controls" });
+  const icons = await nav.locator(".icon, .slot").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as Box));
+  const rows = await page.locator(".coin-row").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as Box));
+  return { icons, rows };
+}
+/** Opens the town with the restart button and the fog icon showing: its session list is a minute old and the server's start changed. */
+async function openJammed(page: Page, state: unknown) {
+  const base = { ...(state as object), started: 1, listedAt: NOW - 61_000 };
+  const stream = await open(page, base);
+  stream.send({ ...base, started: 2 });
+  await expect(page.getByRole("button", { name: "Funtown restarted: reload" })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^Can't see/ })).toBeVisible();
+}
+
+test("at_390_px_with_the_fog_and_restart_icons_and_the_longest_tags_nothing_overlaps_and_every_card_stays_in_the_window", async ({ page }) => {
+  // Catches the panel under the icon row once the row is at its longest (six buttons), a longest tag or card running off a narrow window, and a sideways scroll.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openJammed(page, LONGEST);
+  expect(await tagText(page)).toBe("12 1234 52 min");
+  const { icons, rows } = await boxes(page);
+  expect(icons).toHaveLength(6);
+  for (const icon of icons) expect(icon.x, "an icon button runs off the left").toBeGreaterThanOrEqual(0);
+  for (const row of rows) {
+    expect(row.x + row.width, "a coin row runs off the right").toBeLessThanOrEqual(390);
+    for (const icon of icons) expect(apart(row, icon), "a coin row overlaps an icon button").toBe(true);
+  }
+  for (const i of [0, 1, 2]) {
+    await coin(page, i).hover();
+    const box = (await card(page, i).boundingBox())!;
+    expect(box.x, `card ${i}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `card ${i}`).toBeLessThanOrEqual(390);
+    expect(box.y + box.height, `card ${i}`).toBeLessThanOrEqual(844);
+    for (const icon of icons) expect(apart(box, icon), `card ${i} over an icon button`).toBe(true);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+for (const [width, narrow] of [[599, true], [600, false], [860, false]] as const) {
+  test(`at_${width}_px_the_panel_is_${narrow ? "below" : "beside"}_the_icon_buttons_with_nothing_overlapping`, async ({ page }) => {
+    // Catches a breakpoint at the wrong width (the spec says narrow is under 600, so 600 is wide), and the longest coin row meeting the longest icon row.
+    await page.setViewportSize({ width, height: 800 });
+    await openJammed(page, LONGEST);
+    const { icons, rows } = await boxes(page);
+    const panelBox = (await page.getByRole("group", { name: "Stats" }).boundingBox())!;
+    const hud = (await page.getByRole("navigation", { name: "Controls" }).boundingBox())!;
+    if (narrow) expect(panelBox.y).toBeGreaterThanOrEqual(hud.y + hud.height);
+    else expect(panelBox.y).toBe(16);
+    for (const row of rows) for (const icon of icons) expect(apart(row, icon), "a coin row overlaps an icon button").toBe(true);
+    for (const i of [0, 1, 2]) {
+      await coin(page, i).hover();
+      const box = (await card(page, i).boundingBox())!;
+      expect(box.x + box.width, `card ${i}`).toBeLessThanOrEqual(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+/** Passes when `selector`'s element covers at least one coin's tag and draws over every tag it covers (the point at a tag's centre is the element's own). */
+async function drawsOverCoins(page: Page, selector: string) {
+  const over = await page.evaluate((sel) => {
+    const el = document.querySelector(sel)!;
+    const r = el.getBoundingClientRect();
+    const covered = [...document.querySelectorAll(".coin-row .tag")]
+      .map((tag) => tag.getBoundingClientRect())
+      .map((t) => [t.left + t.width / 2, t.top + t.height / 2])
+      .filter(([x, y]) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+    return { covered: covered.length, over: covered.filter(([x, y]) => el.contains(document.elementFromPoint(x, y))).length };
+  }, selector);
+  expect(over.covered, `${selector} covers no coin, so it shows nothing`).toBeGreaterThan(0);
+  expect(over.over, `${selector} draws under a coin it covers`).toBe(over.covered);
+}
+
+test("a_lead_panel_settings_the_terminal_sheet_and_morning_draw_over_the_coins", async ({ page }) => {
+  // Catches the coins drawn over a pane, a panel, the terminal sheet or Morning (a z-index of the panel above theirs), on a window narrow enough that each covers the corner.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const beta = { ...lead({}), id: "s2", name: "beta", kind: "background", shortId: "abcd1234" };
+  await open(page, withStats(FRESH, [house("alpha", [beta])], USAGE));
+  await page.getByRole("button", { name: /^beta,/ }).click();
+  await expect(panel(page, "beta")).toBeVisible();
+  await drawsOverCoins(page, '[aria-label="beta details"]');
+  await panel(page, "beta").getByRole("button", { name: /show terminal/i }).click();
+  await expect(page.locator(".panel.sheet")).toBeVisible();
+  await drawsOverCoins(page, ".panel.sheet");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await drawsOverCoins(page, ".panel.sheet");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await drawsOverCoins(page, '[aria-label="Settings"][role="dialog"]');
+
+  // Morning opens inside the icon row's own layer, so it gets a page of its own, with no panel open over it.
+  const morning = await page.context().newPage();
+  await morning.setViewportSize({ width: 390, height: 844 });
+  await open(morning, withStats(FRESH, undefined, USAGE));
+  await morning.getByRole("button", { name: "Morning", exact: true }).click();
+  await expect(morning.locator(".morning")).toBeVisible();
+  await drawsOverCoins(morning, ".morning");
+});
+
+test("every_row_of_the_hidden_town_list_can_still_be_clicked_with_the_coins_up", async ({ page }) => {
+  // Catches the panel covering the list's 2 px rows at the left edge, which would turn a click on a row into a click on a coin.
+  const folk = (tag: string) => [1, 2, 3, 4].map((n) => lead({ id: `s${n}${tag}`, name: `lead-${n}${tag}` }));
+  await open(page, withStats(FRESH, [house("alpha", folk("a")), house("beta", folk("b")), house("gamma", folk("c"))], USAGE));
+  const rows = page.locator("ul.town-list button");
+  const count = await rows.count();
+  // Rows are 2 px apart from the top edge, so the list must run past the first coin's top (16 px) for the coins to be able to cover one.
+  expect((await rows.nth(count - 1).boundingBox())!.y).toBeGreaterThan(20);
+  for (let i = 0; i < count; i++) await rows.nth(i).click({ trial: true });
+  await page.getByRole("button", { name: /^lead-2a,/ }).click();
+  await expect(panel(page, "lead-2a")).toBeVisible();
+});
+
+test("the_panel_dims_by_the_towns_own_light_bands_dusk_is_not_night_and_dimming_has_no_transition", async ({ page }) => {
+  // Catches a dimming by an hour of its own (the town's night is before 06:00 and from 20:00, with dusk and dawn between), and a fade in or out.
+  const dimmed = async (h: number, m: number) => {
+    const shown = await page.context().newPage();
+    await open(shown, withStats(FRESH), "/", new Date(DAY[0], DAY[1], DAY[2], h, m, 0));
+    const stats = shown.getByRole("group", { name: "Stats" });
+    const dims = await stats.evaluate((el) => getComputedStyle(el).filter !== "none");
+    const fades = await stats.evaluate((el) => [getComputedStyle(el).transitionDuration, getComputedStyle(el).animationName]);
+    expect(fades, `at ${h}:${m}`).toEqual(["0s", "none"]);
+    return dims;
+  };
+  expect([await dimmed(5, 30), await dimmed(6, 30), await dimmed(14, 1), await dimmed(19, 30), await dimmed(20, 30), await dimmed(23, 0)]).toEqual([true, false, false, false, true, true]);
+});
+
+test("every_state_shows_no_words_on_the_town_beyond_the_age_chips_and_its_card_sentences_stay_hidden", async ({ page }) => {
+  // Catches a word on the town in any of the sketch's six states or at night, and a card that shows without a hover or focus.
+  const reset: Usage = { fiveHour: win(41, at(13, 0), at(13, 40)), sevenDay: win(64, at(13, 55), MONDAY) };
+  const low: Usage = { fiveHour: win(8, at(13, 55), at(17, 40)), sevenDay: win(22, at(13, 55), MONDAY) };
+  const states: [string, Prs, Usage, string[]][] = [
+    ["all known", FRESH, USAGE, []],
+    ["PRs unreadable", { error: ERROR }, USAGE, []],
+    ["no usage yet", FRESH, {}, []],
+    ["window reset", FRESH, reset, []],
+    ["old numbers", { ...FRESH, at: at(13, 9), error: ERROR }, { fiveHour: win(41, at(11, 56), at(17, 40)), sevenDay: win(64, at(11, 56), MONDAY) }, ["52 min", "2 h", "2 h"]],
+    ["running low", FRESH, low, []],
+  ];
+  for (const [name, prs, usage, ages] of states) {
+    const shown = await page.context().newPage();
+    await open(shown, withStats(prs, undefined, usage));
+    expect(await visibleWords(shown), name).toEqual(ages);
+    for (const i of [0, 1, 2]) await expect(card(shown, i), name).toBeHidden();
+  }
+});

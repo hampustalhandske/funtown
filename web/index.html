@@ -54,8 +54,9 @@
         border-radius: 50%; background: var(--ribbon); border: 2px solid var(--ink); }
       @keyframes pulse { 50% { box-shadow: 0 3px 0 var(--ink), 0 0 0 7px rgba(201, 79, 79, 0.35); } }
 
-      /* The stats panel: round coins down the top-left corner, numbers only; the words are in a card on hover or focus. */
-      .stats { --fog: #8d8592; --fogpaper: #ece7e0; position: fixed; left: 16px; top: 16px; z-index: 4; display: flex; flex-direction: column; gap: 10px; }
+      /* The stats panel: round coins down the top-left corner, numbers only; the words are in a card on hover or focus.
+         Its z-index is one under the icon row's, because Morning opens inside that row and must draw over the coins. */
+      .stats { --fog: #8d8592; --fogpaper: #ece7e0; position: fixed; left: 16px; top: 16px; z-index: 3; display: flex; flex-direction: column; gap: 10px; }
       .stats.night { filter: brightness(0.86) saturate(0.9); }
       .coin-row { position: relative; display: flex; align-items: center; outline: none; }
       .coin-row .coin { position: relative; box-sizing: border-box; width: 46px; height: 46px; border-radius: 50%; background: var(--paper);
@@ -104,8 +105,8 @@
       .coin-row:hover .card, .coin-row:focus .card { display: block; }
       /* Under the focused row of the hidden town list, which draws over the coins (and under every pane). */
       .town-list:focus-within { z-index: 5; }
-      /* On a narrow window the panel sits below the row of icon buttons, and its cards open below their coin, inside the window. */
-      @media (max-width: 600px) {
+      /* Under 600 px the panel sits below the row of icon buttons, and its cards open below their coin, inside the window. */
+      @media (width < 600px) {
         .stats { top: 76px; }
         .coin-row .card { left: 0; top: calc(100% + 10px); width: min(260px, calc(100vw - 32px)); }
       }
