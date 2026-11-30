@@ -134,6 +134,17 @@ export type Card = {
 };
 /** The steward's word on a card: "idle" until asked, "writing" once pasted, "ready" with her letter's id, "failed" with why. */
 export type Word = { state: "idle" | "queued" | "writing" | "ready" | "failed"; letter?: string; reason?: string };
+/** One usage window as Claude Code reports it: the share of it left (0 to 100), when it resets and when Funtown read it (all ms). */
+export type UsageWindow = { left: number; resetsAt: number; at: number };
+/**
+ * The numbers the stats panel shows. `prs.today`, `prs.total` and `prs.at` are all present or all absent: they come once
+ * every polled house's merged PRs have been read, `at` being the oldest house's last good read. `prs.error` is the first
+ * house whose last try failed, as "<project>: <first line of gh's error>". A window is absent until first read.
+ */
+export type Stats = {
+  prs: { today?: number; total?: number; at?: number; error?: string };
+  usage: { fiveHour?: UsageWindow; sevenDay?: UsageWindow };
+};
 export type Town = {
   houses: House[];
   /** The open cards of listed leads, oldest first. */
@@ -146,4 +157,6 @@ export type Town = {
   avatar?: string;
   /** When `claude agents --json` last worked (the server's clock, ms); absent until the first, kept on a failed list. */
   listedAt?: number;
+  /** The stats panel's numbers; always present. */
+  stats: Stats;
 };

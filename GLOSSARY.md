@@ -235,3 +235,14 @@ lead, a handled fire, the marked house.
 
 **Last seen**:
 How a fire under fog shows: the quiet fire, frozen, never loud.
+
+**Stats panel**:
+The round coins in the town's top-left corner: numbers and pictures only, with words in a card on
+hover or focus. Today it holds the parcel coin, the PRs merged today and in all.
+_Avoid_: dashboard, HUD (the HUD is the icon buttons)
+
+**Old number**:
+A number on the stats panel read longer ago than its limit (25 minutes for merged PRs). It stays,
+grey, with its age; it is never shown as fresh, and an old today's number read before local midnight
+is a dash.
+_Avoid_: stale, expired

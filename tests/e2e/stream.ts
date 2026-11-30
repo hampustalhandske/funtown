@@ -1,11 +1,14 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
 
-/** `state` as the server sends it: every lead carries its own folder, which a stub that gives none has in its house's. */
+/** The stats of a town that has read nothing: the server always sends `stats`. */
+export const noStats = { prs: {}, usage: {} };
+
+/** `state` as the server sends it: every lead carries its own folder, which a stub that gives none has in its house's, and the Town has `stats`. */
 function served(state: unknown): unknown {
   const town = state as { houses?: { cwd: string; leads?: object[] }[] };
   if (!Array.isArray(town?.houses)) return state;
-  return { ...town, houses: town.houses.map((h) => ({ ...h, leads: h.leads?.map((l) => ({ cwd: h.cwd, ...l })) })) };
+  return { stats: noStats, ...town, houses: town.houses.map((h) => ({ ...h, leads: h.leads?.map((l) => ({ cwd: h.cwd, ...l })) })) };
 }
 
 const sse = (t: unknown) => `retry: 50\nevent: state\ndata: ${JSON.stringify(served(t))}\n\n`;
@@ -54,7 +57,7 @@ export const withPrs = (project: string, leads: unknown[], parcels: unknown[], o
  * A Town state with `houses` and `cards` and no Claude version problems, its session list always fresh: `listedAt` is
  * far ahead, so the page never judges the stubbed list old, however long a test runs or whatever its clock says.
  */
-export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.325", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER });
+export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.325", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER, stats: noStats });
 /** A card held for the lead `lead`'s question "Which way for <project>?" in `/work/<project>`. */
 export const askCard = (lead: string, project: string) => ({
   id: `card-${lead}`, lead, agent: null, kind: "question", tool: "AskUserQuestion", cwd: `/work/${project}`, at: Date.now(),
@@ -133,14 +136,17 @@ export const removeProjectFolder = (cwd: string) => pagePost("/projects/remove",
 /** Presses "Show terminal" in a background lead's panel, which reveals its live terminal (and connects it, if the panel was open under 300 ms). */
 export const showTerminal = (panel: Locator) => panel.getByRole("button", { name: /show terminal/i }).click();
 
-/** The text a viewer can see on the page: text nodes that are not transparent, hidden or clipped to a box of 2 px or less (a small box that does not clip hides nothing). */
+/**
+ * The text a viewer can see on the page: text nodes that are not transparent, hidden or clipped to a box of 2 px or less (a small box that does not clip hides nothing).
+ * The stats panel's own numbers are left out; the stats spec checks that they are numbers and no words.
+ */
 export function visibleWords(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const seen: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.textContent?.trim();
-      if (!text) continue;
+      if (!text || n.parentElement?.closest(".stats")) continue;
       const own = getComputedStyle(n.parentElement!);
       let hidden = own.fontSize === "0px" || /^rgba\(.*, 0\)$/.test(own.color) || own.visibility === "hidden";
       for (let el = n.parentElement; el && !hidden; el = el.parentElement) {

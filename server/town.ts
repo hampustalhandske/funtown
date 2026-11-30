@@ -385,9 +385,9 @@ export class TownState {
    * other house folder where a shell runs, with `cards` (open cards of listed leads): while a card is open, the subagent it names, or
    * else its lead, needs the user for the card's kind whatever the list or hooks say. Each house
    * has its phase, each character its tags, and each lead the files it shares with another
-   * listed lead.
+   * listed lead. The server adds `stats`, which this class does not hold.
    */
-  snapshot(cards: Card[] = []): Town {
+  snapshot(cards: Card[] = []): Omit<Town, "stats"> {
     const houses = new Map<string, House>();
     const seen = new Set([...this.seen].map((cwd) => this.houseOf(cwd)));
     const house = (cwd: string): House => {
@@ -417,7 +417,7 @@ export class TownState {
       house(where).leads.push(withCards(shown, cards));
     }
     for (const cwd of this.shells) house(this.houseOf(cwd));
-    const town: Town = { houses: [...houses.values()], cards, started: this.started, claude: this.claude };
+    const town: Omit<Town, "stats"> = { houses: [...houses.values()], cards, started: this.started, claude: this.claude };
     if (this.listedAt !== undefined) town.listedAt = this.listedAt;
     return town;
   }

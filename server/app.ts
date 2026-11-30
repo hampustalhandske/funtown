@@ -14,6 +14,7 @@ import { describe, serverLogger } from "./errors.ts";
 import { morning, openJournal } from "./journal.ts";
 import { createSteward } from "./steward.ts";
 import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
+import { createMerged } from "./merged.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 
@@ -115,7 +116,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * be open. `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
- * `gh` (default "gh") lists each house's open PRs. With a `stewardDir`, a steward session there
+ * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
+ * carries as `stats.prs`. With a `stewardDir`, a steward session there
  * pre-reviews each ready PR asked for with `POST /review { cwd, number }` (page Origin and
  * token; 409 for a draft or with reviews off) using the text of `stewardPrompt` (a path, default
  * server/steward.md; an empty file turns reviews off); an attach that isn't ready within
@@ -145,6 +147,7 @@ export async function startServer(opts: {
   switchLog?: string;
   gh?: string;
   prMs?: number;
+  mergedMs?: number;
   stewardPrompt?: string;
   stewardCardPrompt?: string;
   stewardDir?: string;
@@ -203,6 +206,7 @@ export async function startServer(opts: {
   const prRunning = new Map<string, Promise<void>>();
   const prAbort = new AbortController();
   const prFailing = new Set<string>();
+  const mergedPrs = createMerged({ gh, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
   // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
   /** The text of the prompt file at `path`, or undefined when it is empty (its requests are off) or there is no steward folder. */
@@ -236,10 +240,13 @@ export async function startServer(opts: {
   let port = 0;
 
   const snapshot = () => {
-    const state = town.snapshot(holds.cards().map((card) => {
-      const word = steward?.word(card);
-      return word ? { ...card, word } : card;
-    }));
+    const state: Town = {
+      ...town.snapshot(holds.cards().map((card) => {
+        const word = steward?.word(card);
+        return word ? { ...card, word } : card;
+      })),
+      stats: { prs: mergedPrs.prs(Date.now()), usage: {} },
+    };
     const stewardId = steward?.lead()?.id;
     if (avatar !== undefined) state.avatar = avatar;
     for (const house of state.houses) {
@@ -345,7 +352,9 @@ export async function startServer(opts: {
       town.setPhases(phases);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);
-      pollPrs(cwds.filter((cwd) => cwd !== stewardCwd));
+      const polled = cwds.filter((cwd) => cwd !== stewardCwd);
+      pollPrs(polled);
+      mergedPrs.poll(polled);
       steward?.pump();
       broadcast();
       applyReason = "";
@@ -850,7 +859,7 @@ export async function startServer(opts: {
       closed = true;
       clearTimeout(pollTimer);
       prAbort.abort();
-      const children = Promise.all([polling, ...prRunning.values(), steward?.close()]);
+      const children = Promise.all([polling, ...prRunning.values(), mergedPrs.close(), steward?.close()]);
       terminals.close();
       holds.close();
       for (const res of clients) res.end();

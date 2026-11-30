@@ -10,7 +10,8 @@
 //   alone on a line from column 0: a plain http URL, an OSC 8 https link and an OSC 8 javascript: link. `stop <id>` appends its argv to stop-calls.jsonl and removes the
 //   listed session whose short id is <id> (exit 1 with a message when none is listed, or always with stop-fail).
 //   With attach-exit (its first line the exit code, the rest a line to print) `attach` prints that line after its first and exits with that code.
-// It also stands in for `gh`: `pr list ...` appends (cwd, argv) to pr-calls.jsonl and prints
+// It also stands in for `gh`: `pr list --state merged ...` appends (cwd, argv) to merged-calls.jsonl, apart from the open-list calls, and prints
+//   merged.json's list for its cwd (`[]` when none is set; a null entry or `{ fail: text }` fails as below), after merged-delay ms when that file is set (its pid goes to merged.pids). Any other `pr list ...` appends (cwd, argv) to pr-calls.jsonl and prints
 //   prs.json's list for its cwd, each PR as given, `statusCheckRollup` included (`[]` when none is set; a null entry fails with a network error, `{ fail: text }` fails with `text` on stderr, both exit 1).
 const fs = process.getBuiltinModule("fs");
 const path = process.getBuiltinModule("path");
@@ -67,13 +68,20 @@ if (argv[0] === "--version") {
   fs.writeFileSync(file("list.tmp"), JSON.stringify(rest));
   fs.renameSync(file("list.tmp"), file("list.json"));
 } else if (argv[0] === "pr" && argv[1] === "list") {
-  fs.appendFileSync(file("pr-calls.jsonl"), JSON.stringify({ cwd: process.cwd(), argv }) + "\n");
-  const prs = JSON.parse(read("prs.json", "{}"))[process.cwd()];
-  if (prs === null || (prs && prs.fail !== undefined)) {
-    process.stderr.write((prs === null ? "error connecting to api.github.com" : prs.fail) + "\n");
-    process.exit(1);
-  }
-  out(JSON.stringify(prs ?? []));
+  const merged = argv[argv.indexOf("--state") + 1] === "merged";
+  fs.appendFileSync(file(merged ? "merged-calls.jsonl" : "pr-calls.jsonl"), JSON.stringify({ cwd: process.cwd(), argv }) + "\n");
+  const prs = JSON.parse(read(merged ? "merged.json" : "prs.json", "{}"))[process.cwd()];
+  const answer = () => {
+    if (prs === null || (prs && prs.fail !== undefined)) {
+      process.stderr.write((prs === null ? "error connecting to api.github.com" : prs.fail) + "\n");
+      process.exit(1);
+    }
+    out(JSON.stringify(prs ?? []));
+  };
+  const delay = merged ? Number(read("merged-delay", "0")) : 0;
+  if (merged) fs.appendFileSync(file("merged.pids"), `${process.pid}\n`);
+  if (delay > 0) setTimeout(answer, delay);
+  else answer();
 } else if (argv[0] === "attach") {
   const id = argv[1];
   process.stdin.setRawMode(true);

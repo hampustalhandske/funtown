@@ -27,7 +27,8 @@ leaving your own hooks as they were.
 
 Funtown listens on 127.0.0.1 only and sends nothing off your machine itself; a planned
 opt-in "Suggest" button will show the exact text before sending it. It runs `gh pr list`
-in each project every minute, so GitHub sees those requests, and it starts one steward
+in each project every minute, and a second `gh pr list --state merged` every 10 minutes
+for the merged-PR numbers on the stats panel, so GitHub sees those requests, and it starts one steward
 session in `~/.funtown/steward` to review the pull requests you ask it to (an empty
 `~/.funtown/steward.md` turns that off) and to give its word on a card when you ask for it
 (the card's text goes to that session; an empty `~/.funtown/steward-card.md`

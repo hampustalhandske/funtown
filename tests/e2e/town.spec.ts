@@ -3,6 +3,7 @@ import { watchProblems } from "./stream.ts";
 
 const town = {
   claude: { version: "2.1.325", problems: [] },
+  stats: { prs: {}, usage: {} },
   cards: [],
   houses: [
     {
@@ -64,7 +65,7 @@ test("loading_the_page_logs_no_failed_requests_such_as_a_favicon_404", async ({ 
     route.fulfill({
       status: 200,
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
-      body: `event: state\ndata: ${JSON.stringify({ claude: { version: "2.1.325", problems: [] }, houses: [], cards: [] })}\n\n`,
+      body: `event: state\ndata: ${JSON.stringify({ claude: { version: "2.1.325", problems: [] }, stats: { prs: {}, usage: {} }, houses: [], cards: [] })}\n\n`,
     }),
   );
   await page.goto("/work.html");
