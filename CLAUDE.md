@@ -9,7 +9,7 @@ note's Reproduce before relying on it.
 ## Map
 - `hooks/`: `funtown-hook.ts` (async, every event to `/events` with tty and `at`; 800 ms, exits 0);
   `funtown-hold.ts` (sync, 2 h, PermissionRequest, AskUserQuestion, ExitPlanMode: waits on `/hold`);
-  `funtown-status-line.ts` (a lead's status line, same 800 ms and log rule as the hook, no tty lookup: posts only the two usage windows and the request count to `/events`, prints nothing);
+  `funtown-status-line.ts` (a lead's status line, same 800 ms and log rule as the hook, no tty lookup: posts only the two usage windows and the request count to `/events`, prints nothing of its own; its arguments, when there are any, are the user's command: no shell, the same stdin bytes, 5 s, its output and exit code passed on, while a detached copy of the script without arguments posts, so a slow post never holds the line back);
   `letter.md` (printed at SessionStart; `~/.funtown/letter.md` overrides, empty = off); `ask.md` (the ask text, printed at
   SessionStart the same way; `~/.funtown/ask.md` overrides, empty = off); `install.ts`.
 - `server/` on 127.0.0.1:4777: `agents.ts` runs `claude`; `town.ts` merges the 2 s poll and hook
@@ -62,7 +62,7 @@ Contracts (source of truth: this list)
   `~/.funtown/steward.md`, empty = off), and one per asked card, only after `POST /word { card }` (`server/steward-card.md`; overridden
   by `~/.funtown/steward-card.md`, empty = off; before queued reviews; a reply counts as her word only with its three labelled parts), pasted only with no card and not working; a reply counts as a review only with its three labelled parts; the user's own prompt to it pauses requests until the next ask; `Parcel.review.state` is idle until asked.
 - `claude`: `--version` (min 2.1.325), `agents --json` (failed: keep the last list), `--bg`
-  (a lead's and the steward's settings: `bgIsolation: "none"` and a `statusLine` running `hooks/funtown-status-line.ts`, as `node` and its path, one single-quoted word; never the user's own settings), `--bg <prompt>` (a run, own worktree), `attach`, `stop <id>` (Close session; the conversation is kept); `gh` only `pr list`; env drops `CLAUDE*`/`AI_AGENT`
+  (a lead's and the steward's settings: `bgIsolation: "none"` and a `statusLine` running `hooks/funtown-status-line.ts`, as `node`, its path and the words of `FUNTOWN_STATUSLINE`, each one single-quoted word; never the user's own settings), `--bg <prompt>` (a run, own worktree), `attach`, `stop <id>` (Close session; the conversation is kept); `gh` only `pr list`; env drops `CLAUDE*`/`AI_AGENT`
   but `CLAUDE_CONFIG_DIR`; the ptys Funtown starts also drop the starting terminal's own variables
   (`TERM_PROGRAM`, `TERM_PROGRAM_VERSION` and the like) and get `TERM=xterm-256color`,
   `COLORTERM=truecolor`; its attach clients also get `CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0`. Page token in `<meta name="funtown-token">`: with the Origin for
@@ -79,7 +79,7 @@ Contracts (source of truth: this list)
   per project (`$SHELL -l`), kept when its socket closes, replay from a line start in the last 256 KB;
   ends on Close shell, `exit`, Remove project (asks first) or the server's close.
 - Env `FUNTOWN_` + `PORT`, `URL`, `CLAUDE`, `GH`, `STATE`, `ANSWERS`, `JOURNAL`, `LOG`, `RUN`,
-  `SWITCHES`, `STEWARD`, `PROJECTS`, `AVATAR` (paths default to `~/.funtown/`); `startServer` takes the paths as options.
+  `SWITCHES`, `STEWARD`, `PROJECTS`, `AVATAR` (paths default to `~/.funtown/`), `STATUSLINE` (the user's status line command, split at spaces, no shell; empty = none); `startServer` takes the paths and `statusLine` as options.
 Commands: `npm start` (reinstalls hooks, serves); `npm run install-hooks`/`uninstall-hooks`; `npm test`.
 Decisions that bind
 - Funtown sends nothing but the opt-in "Suggest"; the `claude` and `gh` it runs talk to Anthropic and

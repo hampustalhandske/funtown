@@ -45,6 +45,8 @@ type Request = { kind: "review"; cwd: string; pr: Pr } | { kind: "word"; card: C
 export function createSteward(opts: {
   claude: string;
   dir: string;
+  /** The program and arguments of the user's status line command, which her session runs; empty = none. */
+  statusLine: string[];
   prompt?: string;
   cardPrompt?: string;
   town: TownState;
@@ -57,7 +59,7 @@ export function createSteward(opts: {
   answerMs: number;
   changed: () => void;
 }) {
-  const { claude, dir, prompt, cardPrompt, town, lists, cards, journal, logError, retryMs, readyMs, answerMs, changed } = opts;
+  const { claude, dir, statusLine, prompt, cardPrompt, town, lists, cards, journal, logError, retryMs, readyMs, answerMs, changed } = opts;
   // card id -> its word once asked; queued words wait in the order they were asked (a re-ask goes last)
   const words = new Map<string, Word>();
   // PR number and head commit -> when its request was sent; a re-ask forgets it
@@ -113,7 +115,7 @@ export function createSteward(opts: {
     busy = true;
     try {
       mkdirSync(dir, { recursive: true });
-      stewardId = await startBackground(claude, dir);
+      stewardId = await startBackground(claude, dir, { statusLine });
       startedAt = Date.now();
       wasListed = false;
       failing.delete("start");

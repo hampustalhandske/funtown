@@ -3,7 +3,7 @@
 The usage left in the five-hour window and the week reaches Funtown only through the status line
 of a lead Funtown starts. A lead's `claude --bg` call carries `--settings` with a `statusLine`
 that runs `hooks/funtown-status-line.ts`, which posts the two windows and the request count to
-`/events` and prints nothing. Funtown never reads or writes the user's own Claude settings for
+`/events` and prints nothing of its own. Funtown never reads or writes the user's own Claude settings for
 this. A run (`--bg <prompt>`) gets no settings and reports nothing.
 
 Context: Claude Code gives usage nowhere else in a form Funtown may take. "No reading Claude's
@@ -22,9 +22,8 @@ We weighed one other way to get the numbers:
 ## Consequences
 
 - A lead started before this shipped doesn't report until it is started again.
-- A lead's status line is empty: `--settings` replaces the user's own `statusLine` for that
-  session, and the script prints nothing. Ticket 04's `FUNTOWN_STATUSLINE` is how the user gets a
-  line back.
+- A lead's status line is empty until `FUNTOWN_STATUSLINE` names a command: `--settings` replaces
+  the user's own `statusLine` for that session, and the script prints nothing of its own.
 - Usage can go old while the user works elsewhere, so the page judges a number by its age and
   greys it, rather than the server judging it.
 - The script sends only the session id, the two windows and the request count, and only to this

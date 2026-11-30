@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-11-30 18:30 · Your own status line in the leads Funtown starts, and the steward's: set `FUNTOWN_STATUSLINE` to your command and they show its output. It gets what Claude Code sends, its output and exit code are passed on, and a slow or hung Funtown never holds the line back; empty until set.
 - 2026-11-30 18:20 · A parcel coin in the town's top-left corner shows your PRs merged today and in all, over every project and each counted once (from a second `gh pr list --state merged` every 10 minutes); a number Funtown isn't sure of is grey with its age or a dash, GitHub failing shows a crossed-out cloud, and the words are in a card on hover or focus.
 - 2026-11-30 18:01 · Leads Funtown starts, and the steward, report their usage: each starts with a status line script that sends the five-hour and weekly windows and the request count to Funtown on this Mac and shows nothing; the stats panel will read them.
 - 2026-11-30 06:56 · The town in its new look: a low-poly island with a harbour village and the castle on its hill, light that follows the hour with lamps lit from dusk, animal folk dressed by their role (leads are cats in a captain's cap), a line up the castle stair to your table where the loud one waves a red and white flag, walks by the lanes between houses and castle, finished PRs carried up to the pile by the Queen, flames and smoke on a house with a failed PR, the Queen waving when the loud ask is her own, and 60 frames a second only while something moves or you use the town.

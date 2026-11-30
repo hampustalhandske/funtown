@@ -93,7 +93,8 @@ describe("the steward", () => {
   it("a_requested_pr_starts_one_steward_in_its_folder_pastes_the_prompt_filled_with_number_title_and_url_journals_both_and_detaches", async () => {
     const p = paths();
     const seven = pr(7, { title: "Fix $& paths" });
-    const s = await startSteward(p, fakeWith(p, [seven]));
+    // Her status line runs the user's command too, as a lead's does.
+    const s = await startSteward(p, fakeWith(p, [seven]), { statusLine: "/my/line.sh it's" });
     await ask(s, p, 7);
     const st = await stewardStarted(s.fake, p);
     await until(() => pastes(s.fake.attachInput(st.short)).length === 1, 8000);
@@ -106,7 +107,7 @@ describe("the steward", () => {
     expect(more).toEqual([]);
     expect(call.cwd).toBe(p.stewardDir);
     expect(call.argv.slice(0, 2)).toEqual(["--bg", "--settings"]);
-    await expectLeadSettings(call.argv[2]);
+    await expectLeadSettings(call.argv[2], ["/my/line.sh", "it's"]);
     await until(() => jsonLines(p.journal).some((e) => e.kind === "review"));
     expect(jsonLines(p.journal).filter((e) => e.kind === "steward" || e.kind === "review")).toEqual([
       { kind: "steward", at: expect.any(Number), shortId: st.short },

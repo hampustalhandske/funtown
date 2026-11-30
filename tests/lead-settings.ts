@@ -23,13 +23,13 @@ export async function wordsOf(command: string): Promise<string[]> {
 
 /**
  * Checks the `--settings` argument of a lead's `claude --bg` call: no worktree, and a status
- * line command that a shell reads as `node` and the script's path, one word.
+ * line command that a shell reads as `node`, the script's path and the `words` of the user's command.
  */
-export async function expectLeadSettings(arg: string): Promise<void> {
+export async function expectLeadSettings(arg: string, words: string[] = []): Promise<void> {
   const settings = JSON.parse(arg);
   expect(settings).toEqual({
     worktree: { bgIsolation: "none" },
     statusLine: { type: "command", command: expect.any(String) },
   });
-  expect(await wordsOf(settings.statusLine.command)).toEqual([STATUS_LINE_SCRIPT]);
+  expect(await wordsOf(settings.statusLine.command)).toEqual([STATUS_LINE_SCRIPT, ...words]);
 }

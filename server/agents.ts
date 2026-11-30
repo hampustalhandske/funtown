@@ -29,14 +29,16 @@ const STATUS_LINE_SCRIPT = join(import.meta.dirname, "..", "hooks", "funtown-sta
 
 /**
  * The settings a lead's `claude --bg` gets: no worktree, and a status line that runs `script`,
- * which reports the session's usage to this server. Claude Code runs `command` in its own
- * shell, so each word is single-quoted: a path with a space or a quote stays one word.
- * Replaces the user's own `statusLine` for that session only; their settings are never read.
+ * which reports the session's usage to this server and runs the user's own status line
+ * command, `userCommand` (a program and its arguments; empty = none). Claude Code runs
+ * `command` in its own shell, so each word is single-quoted: whatever a word holds, it stays
+ * one word and none of it runs. Replaces the user's own `statusLine` for that session only;
+ * their settings are never read.
  */
-export function leadSettings(script = STATUS_LINE_SCRIPT) {
+export function leadSettings(userCommand: string[], script = STATUS_LINE_SCRIPT) {
   return {
     worktree: { bgIsolation: "none" },
-    statusLine: { type: "command", command: ["node", shellQuote(script)].join(" ") },
+    statusLine: { type: "command", command: ["node", ...[script, ...userCommand].map(shellQuote)].join(" ") },
   };
 }
 
@@ -111,13 +113,14 @@ export async function listAgents(claude: string): Promise<Listed[]> {
 
 /**
  * Starts `claude --bg` in `cwd` and gives the short id it prints; rejects with the reason.
- * Without a `prompt` it is an empty session with no worktree; with one, a run of that prompt
- * (one argument) in its own worktree, Claude Code's default isolation.
+ * A lead is an empty session with no worktree, whose status line also runs `statusLine` (see
+ * `leadSettings`); a run gets its `prompt` (one argument) in its own worktree, Claude Code's
+ * default isolation.
  */
-export async function startBackground(claude: string, cwd: string, prompt?: string): Promise<string> {
+export async function startBackground(claude: string, cwd: string, as: { statusLine: string[] } | { prompt: string }): Promise<string> {
   let out: string;
   try {
-    out = await run(claude, prompt === undefined ? ["--bg", "--settings", JSON.stringify(leadSettings())] : ["--bg", prompt], cwd, 120_000);
+    out = await run(claude, "prompt" in as ? ["--bg", as.prompt] : ["--bg", "--settings", JSON.stringify(leadSettings(as.statusLine))], cwd, 120_000);
   } catch (err) {
     throw new Error(reasonOf(err), { cause: err });
   }

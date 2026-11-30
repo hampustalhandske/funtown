@@ -1,14 +1,21 @@
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { claudeEnv } from "../server/agents.ts";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 
 // A lead Funtown started runs this as its status line. Claude Code gives it the session's
-// state as JSON on stdin and shows whatever it prints, so it prints nothing. It tells the
-// local server the usage windows and the request count, and nothing else.
+// state as JSON on stdin and shows whatever it prints. It tells the local server the usage
+// windows and the request count, and nothing else. It prints nothing of its own: its
+// arguments, if any, are the user's own status line command, whose output and exit code
+// become the script's.
+const [program, ...args] = process.argv.slice(2);
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
-const STEP = "status line";
+const log = (err: unknown, about?: string) => appendError(logPath, "hook", "status line", err, about);
 
 const deadline = Date.now() + 800;
+/** Milliseconds left before the post's deadline, at least 1: Node warns about a negative timer. */
+const remaining = () => Math.max(1, deadline - Date.now());
 
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -35,20 +42,74 @@ function eventOf(input: Fields): Fields {
   };
 }
 
-// The script must never fail or stall a session: any error is logged and the exit code stays 0.
-let posting = false;
-try {
-  const input: unknown = JSON.parse(readFileSync(0, "utf8"));
-  if (!isObject(input)) throw new Error("input is not an object");
-  posting = true;
-  const res = await fetch(`${url}/events`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(eventOf(input)),
-    signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-  });
-  if (!res.ok) appendError(logPath, "hook", STEP, `returned ${res.status}`);
-} catch (err) {
-  if (!(posting && isRefused(err))) appendError(logPath, "hook", STEP, err);
+/** Posts the event for `bytes`, the script's input; logs a failure, unless it is Funtown not running. */
+async function post(bytes: Buffer): Promise<void> {
+  let posting = false;
+  try {
+    const input: unknown = JSON.parse(bytes.toString());
+    if (!isObject(input)) throw new Error("input is not an object");
+    posting = true;
+    const res = await fetch(`${url}/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(eventOf(input)),
+      signal: AbortSignal.timeout(remaining()),
+    });
+    if (!res.ok) log(`returned ${res.status}`);
+  } catch (err) {
+    if (!(posting && isRefused(err))) log(err);
+  }
 }
-process.exit(0);
+
+/**
+ * Starts this script again without a command, so it only posts, and resolves once it has been
+ * given `bytes`; rejects when it can't be. In a process of its own, so this one can exit the
+ * moment the user's command does: Claude Code waits for that, and the post can take 800 ms.
+ * Detached, so a signal to this script's process group leaves the post running.
+ */
+function postApart(bytes: Buffer): Promise<void> {
+  return new Promise((done, fail) => {
+    const poster = spawn(process.execPath, [import.meta.filename], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+    poster.on("error", fail);
+    poster.stdin.on("error", fail);
+    poster.stdin.on("finish", done);
+    poster.stdin.end(bytes);
+    setTimeout(() => fail(new Error("the post did not take its input in 800 ms")), remaining());
+  });
+}
+
+/**
+ * Runs the user's command on `bytes`, its output going straight to Claude Code, and gives its
+ * exit code; rejects when it can't start or is killed, also by this script after 5 s.
+ */
+function runCommand(bytes: Buffer): Promise<number> {
+  return new Promise((done, fail) => {
+    // Claude Code cancels a running status line when it needs a new one.
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit());
+    // Inherited, not copied: the bytes are unchanged, and nothing is left to copy when the command exits.
+    const command = spawn(program, args, { env: claudeEnv(), stdio: ["pipe", "inherit", "inherit"] });
+    process.on("exit", () => command.kill("SIGKILL")); // Nothing happens when it has already exited.
+    setTimeout(() => fail(new Error("still running after 5 s, so it was killed")), 5_000);
+    command.on("error", fail);
+    command.on("exit", (code, signal) => (code === null ? fail(new Error(`killed by ${signal}`)) : done(code)));
+    command.stdin.on("error", () => {}); // A command need not read its input.
+    command.stdin.end(bytes);
+  });
+}
+
+// Funtown's own failures must never fail or stall a session: each is logged and the exit code stays 0.
+let exitCode = 0;
+try {
+  const input = readFileSync(0);
+  if (program === undefined) await post(input);
+  else {
+    const ran = runCommand(input).catch((err) => {
+      log(err, program);
+      return 0;
+    });
+    [exitCode] = await Promise.all([ran, postApart(input).catch((err) => log(err))]);
+  }
+} catch (err) {
+  log(err);
+}
+process.exit(exitCode);

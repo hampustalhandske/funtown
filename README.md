@@ -23,6 +23,19 @@ Early and in progress.
 `npm run install-hooks` does only that step. `npm run uninstall-hooks` removes them again,
 leaving your own hooks as they were.
 
+### Your own status line
+
+The status line of a lead Funtown starts, and of the steward, is empty until you name a
+command, such as the one in your own Claude Code settings:
+
+    FUNTOWN_STATUSLINE="/path/to/status-line.sh --short" npm start
+
+Funtown splits it at spaces and runs it without a shell, so quotes, pipes, variables and `~`
+do nothing. If you need them, put them in a script of your own that starts with a `#!` line
+and is executable, and name its full path. The command gets the input Claude Code sends, and
+5 seconds; if it can't start or is killed, `~/.funtown/errors.log` says why. A lead keeps the
+command it started with, so a change only applies to leads started after you restart Funtown.
+
 ## Privacy
 
 Funtown listens on 127.0.0.1 only and sends nothing off your machine itself; a planned
@@ -38,7 +51,7 @@ Code's own files. The only Claude Code file Funtown touches is `settings.json`, 
 installer adds and removes its own hook entries. Every lead Funtown starts, and the steward,
 runs a small status line script (`hooks/funtown-status-line.ts`) that sends this Mac's own
 server the two usage windows (the share used and when each resets) and the session's request
-count, nothing else, and prints nothing; leads you start elsewhere don't report. Each ask of a session you've added adds a line
+count, nothing else. It prints only what your own status line command prints, if you named one. Leads you start elsewhere don't report. Each ask of a session you've added adds a line
 to `~/.funtown/answers.jsonl`: where it was answered (on a card in Funtown, in Funtown's own
 terminal, elsewhere, or never shown because it came from a terminal session or no page was
 open), with its kind, how serious it was and whether you asked the Queen for her word.

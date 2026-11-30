@@ -132,7 +132,9 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * login shell, `shell` (an executable) started there on first connect; `POST /shells/close`
  * or removing the project ends it. `avatar` (a path) holds the id chosen with `POST /avatar { id }`
  * (page Origin and token; 400 for an id not matching /^[a-z0-9-]{1,32}$/, 500 without a path or
- * when the file can't be written), which the State carries as `avatar`.
+ * when the file can't be written), which the State carries as `avatar`. `statusLine` is the
+ * user's status line command, split at spaces into a program and its arguments (empty or only
+ * spaces = none), which each lead and the steward started here runs.
  */
 export async function startServer(opts: {
   port: number;
@@ -156,9 +158,11 @@ export async function startServer(opts: {
   projects?: string;
   avatar?: string;
   shell?: string;
+  statusLine?: string;
 }): Promise<{ url: string; claude: Town["claude"]; close(): Promise<void> }> {
   const run = opts.run ?? defaultRun;
   const claude = opts.claude ?? "claude";
+  const statusLine = (opts.statusLine ?? "").split(" ").filter((word) => word !== "");
   const pollMs = opts.pollMs ?? 2_000;
   const dist = normalize(join(opts.distDir ?? DEFAULT_DIST, "/"));
   const version = await checkVersion(claude);
@@ -221,6 +225,7 @@ export async function startServer(opts: {
       ? createSteward({
           claude,
           dir: opts.stewardDir,
+          statusLine,
           prompt,
           cardPrompt,
           town,
@@ -556,7 +561,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        const id = await startBackground(claude, cwd);
+        const id = await startBackground(claude, cwd, { statusLine });
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start session", err, cwd);
@@ -608,7 +613,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        const id = await startBackground(claude, cwd, prompt);
+        const id = await startBackground(claude, cwd, { prompt });
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start run", err, cwd);
