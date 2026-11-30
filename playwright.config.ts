@@ -13,9 +13,16 @@ export default defineConfig({
   workers: 1,
   // On CI a committed `test.only` fails the run instead of skipping every other test.
   forbidOnly: !!process.env.CI,
+  // CI's log gives each test's time, and a failed test there leaves a trace: its steps, network calls and console, without
+  // pictures of the page, which take time to record.
+  reporter: process.env.CI ? "list" : undefined,
   // Chromium draws WebGL on the Mac's GPU through Metal, as the app does; headless it would fall back to a software
   // renderer, where one frame of the island takes about 450 ms and blocks the page between frames.
-  use: { baseURL: E2E_URL, launchOptions: { args: ["--use-angle=metal"] } },
+  use: {
+    baseURL: E2E_URL,
+    launchOptions: { args: ["--use-angle=metal"] },
+    trace: process.env.CI ? { mode: "retain-on-failure", screenshots: false, snapshots: false, sources: false } : "off",
+  },
   webServer: {
     command: "vite build && node server/main.ts",
     url: E2E_URL,
