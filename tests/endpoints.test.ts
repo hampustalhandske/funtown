@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 import { leadsOf, listed, realDir, start, tokenOf, townWhere } from "./helpers.ts";
-
-const BG_SETTINGS = '{"worktree":{"bgIsolation":"none"}}';
+import { expectLeadSettings } from "./lead-settings.ts";
 
 it("the_served_page_carries_the_exact_csp_and_a_fresh_hex_token_per_server_start", async () => {
   const a = await start();
@@ -48,7 +47,9 @@ it("sessions_starts_claude_bg_without_a_worktree_in_the_houses_folder_and_replie
   const [call, ...more] = s.fake.started();
   expect(more).toEqual([]);
   expect(call.cwd).toBe(s.cwd);
-  expect(call.argv.slice(0, 3)).toEqual(["--bg", "--settings", BG_SETTINGS]);
+  expect(call.argv.slice(0, 2)).toEqual(["--bg", "--settings"]);
+  expect(call.argv).toHaveLength(3);
+  await expectLeadSettings(call.argv[2]);
   const town = await townWhere(s.url, (t) => leadsOf(t).some((l) => l.kind === "background"));
   expect(leadsOf(town).find((l) => l.kind === "background")).toMatchObject({ shortId: id });
 });

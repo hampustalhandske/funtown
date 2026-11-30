@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
+import { join } from "node:path";
 import { promisify } from "node:util";
+import { shellQuote } from "./shell-quote.ts";
 import type { Town } from "./types.ts";
 
 export const execFileAsync = promisify(execFile);
@@ -23,7 +25,20 @@ const FEATURES = [
   "Live terminal (claude attach)",
   "New session (claude --bg)",
 ];
-const BG_SETTINGS = JSON.stringify({ worktree: { bgIsolation: "none" } });
+const STATUS_LINE_SCRIPT = join(import.meta.dirname, "..", "hooks", "funtown-status-line.ts");
+
+/**
+ * The settings a lead's `claude --bg` gets: no worktree, and a status line that runs `script`,
+ * which reports the session's usage to this server. Claude Code runs `command` in its own
+ * shell, so each word is single-quoted: a path with a space or a quote stays one word.
+ * Replaces the user's own `statusLine` for that session only; their settings are never read.
+ */
+export function leadSettings(script = STATUS_LINE_SCRIPT) {
+  return {
+    worktree: { bgIsolation: "none" },
+    statusLine: { type: "command", command: ["node", shellQuote(script)].join(" ") },
+  };
+}
 
 /**
  * The server's environment without the `CLAUDE*` (except `CLAUDE_CONFIG_DIR`) and `AI_AGENT`
@@ -102,7 +117,7 @@ export async function listAgents(claude: string): Promise<Listed[]> {
 export async function startBackground(claude: string, cwd: string, prompt?: string): Promise<string> {
   let out: string;
   try {
-    out = await run(claude, prompt === undefined ? ["--bg", "--settings", BG_SETTINGS] : ["--bg", prompt], cwd, 120_000);
+    out = await run(claude, prompt === undefined ? ["--bg", "--settings", JSON.stringify(leadSettings())] : ["--bg", prompt], cwd, 120_000);
   } catch (err) {
     throw new Error(reasonOf(err), { cause: err });
   }
