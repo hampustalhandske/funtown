@@ -1,22 +1,21 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ComponentType, type ReactNode } from "react";
 import { DataTexture, MeshToonMaterial, NearestFilter, RedFormat } from "three";
 import type { ThreeElements } from "@react-three/fiber";
 import { Outlines } from "@react-three/drei";
+import { GOLD } from "../colours.ts";
 
 /** The outline colour every part shares. */
 export const INK = "#2b2230";
 
 /** Fixed clay colours the parts use for materials that don't carry a project colour. */
 export const TONES = {
-  grass: "#9cc48a",
   soil: "#b08b62",
   wood: "#a0714f",
   stone: "#c9c2b6",
-  roof: "#c4664e",
   skin: "#f1c9a5",
   paper: "#e8d3a9",
   string: "#e6e1d6",
-  gold: "#e8b84a",
+  gold: GOLD,
   silver: "#cfd6de",
   white: "#f7f4ee",
   charcoal: "#4a4652",
@@ -38,12 +37,18 @@ const clay = (colour: string) => {
 
 type ClayProps = ThreeElements["mesh"] & { colour: string; children: ReactNode };
 
-/** One clay mesh with an ink outline 2.5 px wide at any distance; `children` is its geometry. */
+/** The classroom's and the kit page's outline: 2.5 px wide at any distance. */
+const PixelInk = () => <Outlines thickness={2.5} color={INK} />;
+/** The outline each `Clay` inside draws as a child of its mesh; the town's people give the town's own. */
+export const ClayInk = createContext<ComponentType>(PixelInk);
+
+/** One clay mesh with an ink outline (`ClayInk`); `children` is its geometry. */
 export function Clay({ colour, children, ...mesh }: ClayProps) {
+  const Ink = useContext(ClayInk);
   return (
     <mesh castShadow receiveShadow material={clay(colour)} {...mesh}>
       {children}
-      <Outlines thickness={2.5} color={INK} />
+      <Ink />
     </mesh>
   );
 }

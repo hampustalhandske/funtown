@@ -7,17 +7,22 @@ import { Hat } from "./hats.tsx";
 import type { HatKind } from "./palette.ts";
 import { Figure } from "./parts.tsx";
 import type { Pose, Spot } from "../layout.ts";
-
-export const WALK_SPEED = 2.4;
+import { WALK_SPEED } from "../folk.ts";
+import { motion } from "../Pace.tsx";
 
 // Plates go in their own element beside the React root: drei's default target changes once the canvas connects.
 export const plates = { current: document.getElementById("plates")! };
 
 /** The shortest signed turn from angle `from` to `to`. */
-const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+export const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-/** Walks its children to `to` at `speed` units a second, facing the way it goes, then turns to `facing`; it appears at `from`, else at its first `to`. */
-export function Mover({ to, from, speed = WALK_SPEED, facing, children }: { to: Spot; from?: Spot; speed?: number; facing: number; children: ReactNode }) {
+type MoverProps = { to: Spot; from?: Spot; speed?: number; facing: number; children: ReactNode };
+
+/**
+ * Walks its children to `to` at `speed` units a second, facing the way it goes, then turns to `facing`; it appears at `from`,
+ * else at its first `to`.
+ */
+export function Mover({ to, from, speed = WALK_SPEED, facing, children }: MoverProps) {
   const ref = useRef<Group>(null);
   const [start] = useState({ ...(from ?? to), facing });
   useFrame(({ clock }, delta) => {
@@ -27,6 +32,7 @@ export function Mover({ to, from, speed = WALK_SPEED, facing, children }: { to: 
     const d = Math.hypot(dx, dz);
     const walking = d > 0.01;
     if (walking) {
+      motion.walking = true;
       const step = Math.min(d, speed * dt);
       g.position.x += (dx / d) * step;
       g.position.z += (dz / d) * step;
@@ -129,10 +135,10 @@ export function Pennant() {
   );
 }
 
-type PickProps = { id: string; height: number; plate: string | null; disabled?: boolean; onPick: () => void; onHover: (id: string | null) => void; children: ReactNode };
+type PickProps = { id: string; height: number; plate: string | null; /** Where the plate floats instead of `height` above the middle: [across, up, forward]. */ offset?: [number, number, number]; disabled?: boolean; onPick: () => void; onHover: (id: string | null) => void; children: ReactNode };
 
-/** Makes its children hoverable and clickable as `id` (not when `disabled`); shows `plate`, when given, as a name plate `height` above them that moves with them. */
-export function Pick({ id, height, plate, disabled = false, onPick, onHover, children }: PickProps) {
+/** Makes its children hoverable and clickable as `id` (not when `disabled`); shows `plate`, when given, as a name plate `height` above them (or at `offset`) that moves with them. */
+export function Pick({ id, height, plate, offset, disabled = false, onPick, onHover, children }: PickProps) {
   const stop = (e: ThreeEvent<PointerEvent | MouseEvent>) => e.stopPropagation();
   return (
     <group
@@ -147,7 +153,7 @@ export function Pick({ id, height, plate, disabled = false, onPick, onHover, chi
       onPointerOut={disabled ? undefined : () => onHover(null)}>
       {children}
       {plate !== null && (
-        <Html center portal={plates} zIndexRange={[100, 1]} className="plate" position={[0, height, 0]}>
+        <Html center portal={plates} zIndexRange={[100, 1]} className="plate" position={offset ?? [0, height, 0]}>
           {plate}
         </Html>
       )}

@@ -9,11 +9,24 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { needOf, NotifyButton, Toasts, type Entry, type Lettered } from "../needs.tsx";
 import { boardOf, interior, type Board, type InPlaced } from "./interior.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
+import { useDeparted } from "./Folk.tsx";
 import { keyOf, layout, type Placed } from "./layout.ts";
+import type { InLine } from "./line.ts";
 import { nextHouse, type Direction, type Door, type Move } from "./mark.ts";
+import { gaitOf, walkWords, type Gait } from "./walk.ts";
+import { useWalks } from "./Walker.tsx";
 import { Village } from "./Village.tsx";
 
 const REVIEW_WORDS = { idle: "review not asked", queued: "review queued", reviewing: "reviewing", ready: "review ready" } as const;
+
+/** What the Queen is doing, in words for the town list. */
+const QUEEN_WORDS = { idle: "sitting still", asked: "writing your word", busy: "reading a parcel", ready: "her word is ready" } as const;
+
+/** "2nd", "3rd", "11th": `n` as an ordinal. */
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+/** Where a character in the line stands, in words: at the table or its place in the line, and whether it waves the flag. */
+const lineWords = ({ place, flag }: InLine) => [place === 0 ? "at the table" : `in the line, ${ordinal(place + 1)}`, ...(flag === "wave" ? ["waving the flag"] : [])];
 
 /** A character's stage in words: working, done, stuck with its reason, or what it needs from you. */
 const stageWords = (c: Character) => (c.stage !== "needs_you" ? c.stage : c.needs === "stuck" ? needOf(c) : `needs you: ${needOf(c)}`);
@@ -54,28 +67,41 @@ function houseLabel(house: House, now: number): string[] {
 
 /** What a placed thing is called, for its hover plate. */
 function nameOf(p: Placed | InPlaced, index: TownIndex): string {
-  if (p.kind === "observer") return "You";
+  if (p.kind === "observer" || p.kind === "you") return "You";
   if (p.kind === "building") return index.houses.get(p.cwd)?.project ?? p.cwd;
   if (p.kind === "parcel") return `#${p.number} ${index.houses.get(p.cwd)?.parcels?.find((x) => x.number === p.number)?.title ?? ""}`.trim();
+  if (p.id === null) return "Queen";
   return index.characters.get(p.id)?.character.name ?? p.id;
 }
 
-/** A placed thing's label for the town list: name, project, role, stage (a PR: review and checks). `now` is the page's clock, which a house's state words are judged by. */
-function labelOf(p: Placed | InPlaced, index: TownIndex, now: number): string {
+/**
+ * A placed thing's label for the town list: name, project, role, stage (a PR: review and checks). `now` is the page's clock,
+ * which a house's state words are judged by; `gait` is how a character is walking, which the list says ("walking up" in place
+ * of its line place, as it is not in the line yet; "walking home").
+ */
+function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gait): string {
   if (p.kind === "observer") return "you, observer";
+  if (p.kind === "you") return "you, on your throne";
   if (p.kind === "building" || p.kind === "parcel") {
     const house = index.houses.get(p.cwd);
     const project = house?.project ?? p.cwd;
     if (p.kind === "building") return [project, "house", ...(house ? houseLabel(house, now) : [])].join(", ");
     const parcel = house?.parcels?.find((x) => x.number === p.number);
     const state = parcel?.review ? REVIEW_WORDS[parcel.review.state] : parcel?.draft ? "draft" : "open";
-    return [nameOf(p, index), project, "pull request", state, ...(parcel ? [checkWords(parcel, now)] : [])].join(", ");
+    // A parcel in a classroom lies on its table and has no place in the town.
+    const where = !("place" in p) ? [] : [p.place === "pile" ? "at the castle" : "at its house"];
+    return [nameOf(p, index), project, "pull request", state, ...(parcel ? [checkWords(parcel, now)] : []), ...where].join(", ");
   }
+  if (p.kind === "queen" && p.id === null) return `Queen, no steward session, ${QUEEN_WORDS[p.state]}`;
+  if (p.id === null) return "Queen";
   const found = index.characters.get(p.id);
   if (!found) return p.id;
   const { character, house } = found;
-  const role = p.kind === "steward" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
-  return `${character.name}, ${house.project}, ${role}, ${stageWords(character)}`;
+  const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
+  const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
+  const walking = walkWords(gait);
+  const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking])].map((w) => `, ${w}`).join("");
+  return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
 }
 
 /** The whiteboard's lines as the hidden list shows them: project, phase, note, then each step with its state. */
@@ -166,10 +192,15 @@ export function TownPage() {
   const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, current, toasts, drop } = useSelection(town, lostAt);
   const [settings, setSettings] = useState(false);
   const closeSettings = useCallback(() => setSettings(false), []);
-  const placed = useMemo(() => (town ? layout(town, waiting) : []), [town]);
-  const index = useMemo(() => indexOf(town), [town]);
+  const lost = fog?.why === "lost";
   // The house the keys last reached: it shows its name plate, as a hover does. Gone with its house.
   const [marked, setMarked] = useState<string | null>(null);
+  // `waiting` follows from the town and the clock, so these are all it changes with.
+  const placed = useMemo(() => (town ? layout(town, waiting, now, lost, marked) : []), [town, now, lost, marked]);
+  // Who just left, still walking off, and every walk going: the town draws them and the list says them.
+  const drawn = useDeparted(placed);
+  const walks = useWalks(drawn);
+  const index = useMemo(() => indexOf(town), [town]);
   // Where the mark last landed, kept after Esc clears it: the first arrow returns there, and the way back follows it.
   const [last, setLast] = useState<Move | null>(null);
   const doors = useRef<(() => Door[]) | null>(null);
@@ -247,7 +278,8 @@ export function TownPage() {
     (p: Placed | InPlaced) => {
       if (p.kind === "building") go(p.cwd);
       else if (p.kind === "parcel") openParcel(p.cwd, p.number);
-      else if (p.kind !== "observer") setSelection({ lead: p.kind === "hat" ? p.lead : p.id, id: p.id });
+      else if (p.kind === "lead" || p.kind === "hat") setSelection({ lead: p.kind === "hat" ? p.lead : p.id, id: p.id });
+      else if (p.kind === "queen" && p.id !== null) setSelection({ lead: p.id, id: p.id });
     },
     [go, openParcel, setSelection],
   );
@@ -260,7 +292,7 @@ export function TownPage() {
   return (
     <>
       <div className="village" aria-hidden="true">
-        <Village index={index} avatar={town?.avatar} marked={marked} placed={placed} name={name} onPick={pick} inside={inside} doors={doors} />
+        <Village avatar={town?.avatar} placed={placed} drawn={drawn} walks={walks} name={name} onPick={pick} inside={inside} doors={doors} lost={lost} />
       </div>
       <ul className="town-list" aria-label="Town">
         {inside
@@ -274,7 +306,7 @@ export function TownPage() {
             ]
           : placed.map((p) => (
               <li key={keyOf(p)}>
-                <button type="button" onClick={() => pick(p)}>{labelOf(p, index, now)}</button>
+                {p.kind === "you" || (p.kind === "queen" && p.id === null) ? <span>{labelOf(p, index, now)}</span> : <button type="button" onClick={() => pick(p)}>{labelOf(p, index, now, gaitOf(walks, keyOf(p), Date.now()))}</button>}
               </li>
             ))}
       </ul>

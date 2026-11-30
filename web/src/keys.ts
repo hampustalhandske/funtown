@@ -20,6 +20,8 @@ let walk: Walk | null = null;
 /** The single-character keys pages registered: per lowercased key the handlers, the latest registered last (it runs). */
 const keys = new Map<string, (() => void)[]>();
 let listening = false;
+/** The last key press, as it was before anything acted on it. */
+let press: { at: number; name: string; elsewhere: boolean } | null = null;
 /** The arm clocks of the cards on screen: each starts its second again on a restart. */
 const armClocks = new Set<() => void>();
 /** The sends waiting in an undo window: Space sends them at once before it walks on. */
@@ -47,7 +49,7 @@ function textBox(target: EventTarget | null): target is HTMLElement {
 const presses = (target: EventTarget | null): boolean => target instanceof Element && target.closest("button, a[href], summary") !== null;
 
 /** Whether `target` is somewhere typing goes (a text box, or a terminal), so Funtown takes no key there. */
-const typingPlace = (target: EventTarget | null): boolean => inTerminal(target) || textBox(target);
+export const typingPlace = (target: EventTarget | null): boolean => inTerminal(target) || textBox(target);
 
 /** What Esc does for a press at `target`: closes the highest layer (the latest opened of its kind), or the focused text box. */
 function escapeAction(target: EventTarget | null): (() => void) | undefined {
@@ -57,7 +59,16 @@ function escapeAction(target: EventTarget | null): (() => void) | undefined {
   return top?.close;
 }
 
+/**
+ * The last key press on the page, if any: when (on `performance.now()`'s clock), the key's `name`, and whether something other
+ * than the page under the panes takes it (a typing place, an open pane with its card, the key sheet, the undo window, or
+ * the browser with Cmd, Ctrl or Option).
+ */
+export const lastPress = () => press;
+
 function onKeyDown(event: KeyboardEvent) {
+  const covered = layers.some((l) => RANK[l.kind] <= RANK.pane);
+  press = { at: performance.now(), name: event.key, elsewhere: covered || typingPlace(event.target) || event.metaKey || event.ctrlKey || event.altKey };
   // The browser's own keys, a composition or dead key in progress, and a held key are never Funtown's.
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.isComposing || event.key === "Dead" || event.keyCode === 229 || event.repeat) return;
