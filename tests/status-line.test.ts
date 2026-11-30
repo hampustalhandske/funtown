@@ -201,13 +201,13 @@ it("status_line_logs_one_line_with_the_status_when_the_server_answers_an_error",
   expect(r.lines[0].message).toContain("500");
 });
 
-it("status_line_logs_one_line_and_posts_nothing_when_the_input_is_not_json", async () => {
-  // Breaks if garbage on stdin crashes the script (a non-zero exit) or is posted on.
+it("status_line_logs_one_line_and_posts_nothing_when_the_input_is_not_a_json_object", async () => {
+  // Breaks if garbage on stdin crashes the script (a non-zero exit), is posted on or gets anything but a fixed log line.
   const { url, got } = await recordingServer();
-  for (const text of ["not json {", "null"]) {
+  for (const text of ["made-up {", "\"made-up\"", "null"]) {
     const r = await run(url, text);
     expect(r).toMatchObject({ code: 0, out: "" });
-    expect(r.lines).toEqual([expect.objectContaining({ source: "hook", step: "status line" })]);
+    expect(r.lines).toEqual([{ source: "hook", step: "status line", message: "Error: input is not a JSON object" }]);
   }
   expect(got).toEqual([]);
 });

@@ -163,8 +163,10 @@ export class FakeClaude {
     if (v !== null) this.put("version", v);
     return this;
   }
-  failBg(on = true): this {
+  /** Makes `--bg` print `stderr` and exit 1; false turns it off. */
+  failBg(on = true, stderr = "bg failed\n"): this {
     this.flag("bg-fail", on);
+    if (on) this.put("bg-fail", stderr);
     return this;
   }
   /** Makes `stop` fail without removing anything. */

@@ -75,11 +75,12 @@ it("hold_hook_prints_nothing_exits_0_and_logs_post_hold_when_the_server_drops_th
   expect(r.lines).toEqual([expect.objectContaining({ source: "hold", step: "post /hold" })]);
 });
 
-it("hold_hook_prints_nothing_exits_0_logs_read_event_and_posts_nothing_when_stdin_is_not_json", async () => {
+it.each(["made-up {", "\"made-up\""])("hold_hook_prints_nothing_exits_0_logs_a_fixed_read_event_line_and_posts_nothing_when_stdin_is_%s", async (text) => {
+  // Catches input that is not a JSON object stopping the hook (Claude would show no dialog), being posted on, or getting anything but a fixed log line.
   const s = await serve(200, '{"must":"not be printed"}');
-  const r = await runScript(HOLD, s.url, "not json {");
+  const r = await runScript(HOLD, s.url, text);
   expect(r).toMatchObject({ code: 0, out: "" });
-  expect(r.lines).toEqual([expect.objectContaining({ source: "hold", step: "read event" })]);
+  expect(r.lines).toEqual([{ source: "hold", step: "read event", message: "Error: input is not a JSON object" }]);
   expect(s.got).toEqual([]);
 });
 

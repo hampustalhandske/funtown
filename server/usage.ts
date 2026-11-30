@@ -1,9 +1,8 @@
+import { isObject } from "./json.ts";
 import type { UsageWindow } from "./types.ts";
 
 /** Claude Code's two usage windows, by the key it gives each under `rate_limits` and by the name the State gives it. */
 const WINDOWS = [["five_hour", "fiveHour"], ["seven_day", "sevenDay"]] as const;
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * The usage windows the leads' status line events bring, for the stats panel.

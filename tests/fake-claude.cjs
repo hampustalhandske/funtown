@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for the `claude` executable. State lives in files next to this script:
 //   list.json (the `agents --json` output, written raw), version, and the switches
-//   list-fail, version-fail, bg-fail; list-delay (ms `agents --json` waits before printing
+//   list-fail, version-fail, bg-fail (what it prints on stderr); list-delay (ms `agents --json` waits before printing
 //   what list.json held when it was asked) and list-asks (one character per `agents --json`
 //   call; its pid goes to agents.pids). `--bg` appends (cwd, argv, CLAUDE*/AI_AGENT variable names) to started.json and lists a new background session (none
 //   with bg-unlisted); `attach <id>` prints its TERM, COLORTERM, TERM_PROGRAM and the names of the terminal-program variables it got, echoes every input chunk as `got:<JSON string>` and appends it to attach-<id>.input, records the environment it saw in attach-<id>.env, and
@@ -39,7 +39,7 @@ if (argv[0] === "--version") {
   else out(text);
 } else if (argv[0] === "--bg") {
   if (fs.existsSync(file("bg-fail"))) {
-    process.stderr.write("bg failed\n");
+    process.stderr.write(read("bg-fail", ""));
     process.exit(1);
   }
   const id = crypto.randomBytes(4).toString("hex");

@@ -68,15 +68,24 @@ export function attachEnv(): NodeJS.ProcessEnv {
   return { ...ptyEnv(), CLAUDE_CODE_ENABLE_AWAY_SUMMARY: "0" };
 }
 
-/** Why a failed `claude` run failed: its stderr when it printed any, else the error's message. */
+/** Why a `claude` call failed: its stderr when it printed any, else its exit code, the signal that killed it or the error's code. */
 const reasonOf = (err: unknown): string => {
-  const { stderr, message } = err as { stderr?: string; message: string };
-  return stderr?.trim() || message;
+  const { stderr, code, signal } = err as { stderr?: string; code?: string | number | null; signal?: string | null };
+  if (stderr?.trim()) return stderr.trim();
+  if (signal) return `claude was killed by ${signal}`;
+  return typeof code === "number" ? `claude exited with code ${code}` : `claude failed (${code})`;
 };
 
-/** Runs `claude` with `args` (never through a shell) and gives its stdout; kills it after `timeout` ms. */
+/**
+ * Runs `claude` with `args` (never through a shell) and gives its stdout; kills it after `timeout` ms. Rejects with
+ * `reasonOf` alone.
+ */
 async function run(claude: string, args: string[], cwd?: string, timeout = 30_000): Promise<string> {
-  return (await execFileAsync(claude, args, { env: claudeEnv(), cwd, timeout })).stdout;
+  try {
+    return (await execFileAsync(claude, args, { env: claudeEnv(), cwd, timeout })).stdout;
+  } catch (err) {
+    throw new Error(reasonOf(err));
+  }
 }
 
 /** True when dotted version `a` is lower than `b`. */
@@ -98,7 +107,7 @@ export async function checkVersion(claude: string): Promise<Town["claude"]> {
     if (version && !older(version, MIN_VERSION)) return { version, problems: [] };
     reason = version ? `Claude Code ${version} is older than ${MIN_VERSION}` : "`claude --version` printed no version";
   } catch (err) {
-    reason = `\`claude --version\` failed: ${reasonOf(err).replace(/\s*\n\s*/g, " ")}`;
+    reason = `\`claude --version\` failed: ${(err as Error).message.replace(/\s*\n\s*/g, " ")}`;
   }
   return { version, problems: FEATURES.map((f) => `${f} won't work: ${reason}.`) };
 }
@@ -118,12 +127,7 @@ export async function listAgents(claude: string): Promise<Listed[]> {
  * default isolation.
  */
 export async function startBackground(claude: string, cwd: string, as: { statusLine: string[] } | { prompt: string }): Promise<string> {
-  let out: string;
-  try {
-    out = await run(claude, "prompt" in as ? ["--bg", as.prompt] : ["--bg", "--settings", JSON.stringify(leadSettings(as.statusLine))], cwd, 120_000);
-  } catch (err) {
-    throw new Error(reasonOf(err), { cause: err });
-  }
+  const out = await run(claude, "prompt" in as ? ["--bg", as.prompt] : ["--bg", "--settings", JSON.stringify(leadSettings(as.statusLine))], cwd, 120_000);
   const id = /\b[0-9a-f]{8}\b/.exec(out)?.[0];
   if (!id) throw new Error(`claude --bg printed no session id: ${out.trim()}`);
   return id;
@@ -131,9 +135,5 @@ export async function startBackground(claude: string, cwd: string, as: { statusL
 
 /** Runs `claude stop` on the background session with this short id; rejects with the reason. */
 export async function stopBackground(claude: string, shortId: string): Promise<void> {
-  try {
-    await run(claude, ["stop", shortId], undefined, 30_000);
-  } catch (err) {
-    throw new Error(reasonOf(err), { cause: err });
-  }
+  await run(claude, ["stop", shortId]);
 }

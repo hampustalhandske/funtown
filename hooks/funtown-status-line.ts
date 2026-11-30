@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { claudeEnv } from "../server/agents.ts";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
+import { isObject, parseObject } from "../server/json.ts";
 
 // A lead Funtown started runs this as its status line. Claude Code gives it the session's
 // state as JSON on stdin and shows whatever it prints. It tells the local server the usage
@@ -18,7 +19,6 @@ const deadline = Date.now() + 800;
 const remaining = () => Math.max(1, deadline - Date.now());
 
 type Fields = Record<string, unknown>;
-const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The listed fields of `from` that are there, or undefined when `from` isn't an object or holds none of them. */
 function pick(from: unknown, keys: string[]): Fields | undefined {
@@ -46,8 +46,7 @@ function eventOf(input: Fields): Fields {
 async function post(bytes: Buffer): Promise<void> {
   let posting = false;
   try {
-    const input: unknown = JSON.parse(bytes.toString());
-    if (!isObject(input)) throw new Error("input is not an object");
+    const input = parseObject(bytes.toString());
     posting = true;
     const res = await fetch(`${url}/events`, {
       method: "POST",

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
+import { parseObject } from "../server/json.ts";
 
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
@@ -29,7 +30,7 @@ function post(body: string): Promise<{ status: number; text: string }> {
 // Claude shows its own dialog whenever this prints nothing, so every failure logs and exits 0.
 let step = "read event";
 try {
-  const event = JSON.parse(readFileSync(0, "utf8"));
+  const event = parseObject(readFileSync(0, "utf8"));
   event.funtown = { at: Date.now() };
   step = "post /hold";
   const { status, text } = await post(JSON.stringify(event));
