@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-11-30 19:44 · In a window 860 px wide or narrower, a shown terminal keeps its size and stays inside the window (its box grew by about 60 rows a second and resized the session each time).
 - 2026-11-30 19:02 · The stats panel fits the town at any window size and hour: it moves below the icon buttons only under 600 px wide (it did at exactly 600), Morning draws over the coins (it drew under them), and the panel dims by the town's own light, with all six states, the narrow layouts and the layers over it tested in the town page.
 - 2026-11-30 18:38 · Two usage coins, an hourglass and a calendar, show the share left of the five-hour window and the week, with a ring that empties as you work; a number turns grey with its age after 30 minutes, amber under 15% left, and a dash with a reset badge once its window resets. Only a lead's reply brings a new reading, so an idle lead never makes a number look fresh.
 - 2026-11-30 18:30 · Your own status line in the leads Funtown starts, and the steward's: set `FUNTOWN_STATUSLINE` to your command and they show its output. It gets what Claude Code sends, its output and exit code are passed on, and a slow or hung Funtown never holds the line back; empty until set.
