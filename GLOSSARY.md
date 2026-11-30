@@ -237,8 +237,9 @@ lead, a handled fire, the marked house.
 How a fire under fog shows: the quiet fire, frozen, never loud.
 
 **Stats panel**:
-The round coins in the town's top-left corner: numbers and pictures only, with words in a card on
-hover or focus. It holds the parcel coin (the PRs merged today and in all) and two usage coins.
+The round coins in the town's top-left corner: numbers and pictures only, with words in a hover
+card on hover or keyboard focus. It holds the parcel coin (the PRs merged today and in all) and two
+usage coins.
 _Avoid_: dashboard, HUD (the HUD is the icon buttons)
 
 **Old number**:

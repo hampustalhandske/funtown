@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { house, lead, noDialog, panel, stubStream, town, visibleWords, waiting } from "./stream.ts";
 
 /** The page's clock stands still at 14:01 local on a fixed day once a page is up. */
@@ -17,6 +17,8 @@ const win = (left: number, readAt: number, resetsAt: number): Window => ({ left,
 const MONDAY = new Date(2026, 10, 30, 9, 0, 0).getTime();
 /** The sketch's fresh numbers at 14:01: 41% of the five-hour window left (read 13:55, resets 17:40) and 64% of the week (resets Monday 09:00). */
 const USAGE: Usage = { fiveHour: win(41, at(13, 55), at(17, 40)), sevenDay: win(64, at(13, 55), MONDAY) };
+/** Both windows read at 11:56, over 2 hours before 14:01. */
+const OLD_USAGE: Usage = { fiveHour: win(41, at(11, 56), at(17, 40)), sevenDay: win(64, at(11, 56), MONDAY) };
 /** The numbers of a fresh read at 13:57 (4 minutes old at 14:01). */
 const FRESH: Prs = { today: 3, total: 128, at: at(13, 57) };
 
@@ -35,6 +37,14 @@ const tag = (page: Page, i = 0) => coin(page, i).locator(".tag");
 const card = (page: Page, i = 0) => coin(page, i).locator(".card");
 /** The tag's text with its whitespace squeezed: "3 128" for today 3 and 128 in all. */
 const tagText = async (page: Page, i = 0) => (await tag(page, i).innerText()).replace(/\s+/g, " ").trim();
+const GREEN = "rgb(79, 154, 139)";
+const AMBER = "rgb(211, 154, 44)";
+const DARK_AMBER = "rgb(138, 90, 12)";
+const INK = "rgb(43, 34, 48)";
+/** An old or unknown coin's number and icon, and an old total and its crates. */
+const GREY = "rgb(141, 133, 146)";
+/** An old coin's age. */
+const AGE_GREY = "rgb(109, 101, 115)";
 const FRESH_CARD = "3 of your PRs merged today, 128 in all. Read 13:57, 4 min ago. Checked every 10 minutes.";
 
 test("a_fresh_number_shows_today_and_the_total_in_ink_with_the_card_sentences_as_the_coins_name", async ({ page }) => {
@@ -62,11 +72,23 @@ test("numbers_never_read_are_a_dash_and_with_an_error_a_crossed_out_cloud_whose_
   await expect(coin(quiet)).toHaveAccessibleName("PRs merged: not known yet.");
 });
 
+/** Passes when the total and its crates have `colour`, each as the page computes it. */
+async function totalIs(page: Page, colour: string) {
+  await expect(tag(page).locator(".mini")).toHaveCSS("color", colour);
+  await expect(tag(page).locator(".mini rect").first()).toHaveCSS("stroke", colour);
+}
+
 test("an_old_number_is_grey_with_its_age_and_says_old", async ({ page }) => {
-  // Catches an old number that looks fresh.
-  await open(page, withStats({ ...FRESH, at: at(13, 9) }));
+  // Catches an old number, total or icon that looks fresh, and an age lighter than the one chosen to be read.
+  await open(page, withStats({ ...FRESH, at: at(13, 9) }, undefined, OLD_USAGE));
   expect(await tagText(page)).toBe("3 128 52 min");
-  await expect(tag(page)).toHaveCSS("color", "rgb(141, 133, 146)");
+  await expect(tag(page)).toHaveCSS("color", GREY);
+  await totalIs(page, GREY);
+  for (const i of [0, 1, 2]) {
+    await expect(coin(page, i).locator(".coin .ic path").first()).toHaveCSS("stroke", GREY);
+    await expect(tag(page, i).locator(".age")).toHaveCSS("color", AGE_GREY);
+    await expect(tag(page, i).locator(".age circle")).toHaveCSS("stroke", AGE_GREY);
+  }
   await expect(coin(page)).toHaveAccessibleName("3 of your PRs merged today, 128 in all. Old: read 13:09, 52 min ago.");
 });
 
@@ -75,6 +97,7 @@ test("an_old_number_read_before_midnight_shows_a_dash_for_today_and_keeps_the_to
   const night = new Date(DAY[0], DAY[1], DAY[2] + 1, 0, 30, 0);
   await open(page, withStats({ today: 3, total: 128, at: at(23, 50) }), "/", night);
   expect(await tagText(page)).toBe("– 128 40 min");
+  await totalIs(page, GREY);
   await expect(coin(page)).toHaveAccessibleName("128 of your PRs merged in all; today's are not known. Old: read 23:50, 40 min ago.");
 });
 
@@ -118,7 +141,7 @@ test("the_panel_has_numbers_and_pictures_outside_its_card_and_nothing_moves_and_
 });
 
 test("hovering_the_coin_shows_its_card_and_leaving_hides_it_and_a_click_does_nothing", async ({ page }) => {
-  // Catches a card that never shows, one that stays, and a click that opens a pane or leaves the page.
+  // Catches a card that never shows, one that a click keeps open (or a click and then a key, which makes Chromium show focus), and a click that opens a pane or leaves the page.
   await open(page, withStats(FRESH));
   const url = page.url();
   await coin(page).hover();
@@ -129,16 +152,26 @@ test("hovering_the_coin_shows_its_card_and_leaving_hides_it_and_a_click_does_not
   await noDialog(page);
   expect(page.url()).toBe(url);
   await page.mouse.move(600, 500);
-  await page.locator("body").click({ position: { x: 600, y: 500 } });
+  await expect(card(page)).toBeHidden();
+  await page.keyboard.press("Shift");
   await expect(card(page)).toBeHidden();
 });
 
+/** Presses Tab until `target` has the focus, at most 20 times. */
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+  }
+  throw new Error("20 Tabs never reached it");
+}
+
 test("tab_reaches_the_coin_and_shows_its_card_and_space_still_walks_the_urgency_list_from_it", async ({ page }) => {
-  // Catches a coin that takes Space (it would press or scroll), and one Tab cannot reach.
+  // Catches a coin Tab cannot reach, one whose card Tab doesn't show, and one that takes Space (it would press or scroll).
   const asks = [house("alpha", [waiting("s1", "lead-1", NOW - 300_000, { needs: "permission" })]), house("beta", [waiting("s2", "lead-2", NOW - 200_000)])];
   await open(page, withStats(FRESH, asks));
-  await coin(page).focus();
-  await expect(coin(page)).toBeFocused();
+  await expect(coin(page)).toBeVisible();
+  await tabTo(page, coin(page));
   await expect(card(page)).toBeVisible();
   await page.keyboard.press("Space");
   await expect(panel(page, "lead-1")).toBeVisible();
@@ -148,20 +181,25 @@ test("tab_reaches_the_coin_and_shows_its_card_and_space_still_walks_the_urgency_
   await expect(panel(page, "lead-1")).toBeVisible();
 });
 
-test("a_focused_row_of_the_hidden_town_list_draws_over_the_coin", async ({ page }) => {
-  // Catches the coin hiding the plate that shows where the keyboard is.
-  await open(page, withStats(FRESH));
-  await expect(page.locator("ul.town-list button").first()).toBeAttached();
-  await page.keyboard.press("Tab");
-  const row = page.locator(".town-list button:focus");
-  await expect(row).toBeFocused();
-  // The plate and the coin share the corner: the point at the coin's centre must be the plate's.
-  const hit = await page.evaluate(() => {
-    const coin = document.querySelector(".coin-row .coin")!.getBoundingClientRect();
-    const top = document.elementFromPoint(coin.left + coin.width / 2, coin.top + coin.height / 2);
-    return top?.closest(".town-list button:focus") !== null;
+test("a_focused_row_of_the_hidden_town_list_draws_over_the_coin_and_under_the_icon_buttons", async ({ page }) => {
+  // Catches the coin hiding the plate that shows where the keyboard is, and a long plate over the icon buttons, whose layer Morning opens in.
+  await page.setViewportSize({ width: 700, height: 800 });
+  await open(page, withStats(FRESH, [house("alpha", [lead({ name: "a-lead-with-a-long-name-".repeat(5) })])]));
+  await tabTo(page, page.locator(".town-list").getByRole("button", { name: /^a-lead-with/ }));
+  // The plate covers the coin and the first icon button: which of them is drawn at each one's centre?
+  const drawn = await page.evaluate(() => {
+    const plate = document.querySelector(".town-list button:focus")!;
+    const box = plate.getBoundingClientRect();
+    return [".coin-row .coin", ".hud .icon, .hud .slot"].map((selector) => {
+      const el = document.querySelector(selector)!;
+      const r = el.getBoundingClientRect();
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return "not covered";
+      const top = document.elementFromPoint(x, y);
+      return plate.contains(top) ? "plate" : el.contains(top) ? "itself" : "something else";
+    });
   });
-  expect(hit).toBe(true);
+  expect(drawn).toEqual(["plate", "itself"]);
 });
 
 test("a_number_turns_old_while_the_page_has_lost_the_server", async ({ page }) => {
@@ -236,11 +274,6 @@ const ringOf = (page: Page, i: number) =>
       outline: getComputedStyle(bg).strokeDasharray.replace(/px/g, ""),
     };
   });
-const GREEN = "rgb(79, 154, 139)";
-const AMBER = "rgb(211, 154, 44)";
-const DARK_AMBER = "rgb(138, 90, 12)";
-const INK = "rgb(43, 34, 48)";
-const GREY = "rgb(141, 133, 146)";
 
 test("fresh_usage_shows_the_share_left_in_ink_with_a_green_ring_of_that_share_and_the_card_sentences_as_the_name", async ({ page }) => {
   // Catches a number or ring that shows what is used (59%), a ring that is not the share, a fresh number in grey, and a name that differs from the card.
@@ -271,6 +304,13 @@ test("a_window_under_15_percent_is_amber_with_running_low_while_15_and_an_old_on
   expect(await ringOf(old, 1)).toMatchObject({ colour: "rgb(176, 169, 180)" });
   await expect(tag(old, 1)).toHaveCSS("color", GREY);
   await expect(coin(old, 1)).not.toHaveAccessibleName(/Running low/);
+});
+
+test("a_window_with_nothing_left_has_no_ring_fresh_or_old", async ({ page }) => {
+  // Catches the dot a ring's round end leaves at 0%, and an old coin's dashed ring drawn all the way round.
+  await open(page, withStats(FRESH, undefined, { fiveHour: win(0, at(13, 55), at(17, 40)), sevenDay: win(0, at(11, 56), MONDAY) }));
+  expect([await tagText(page, 1), await tagText(page, 2)]).toEqual(["0%", "0% 2 h"]);
+  for (const i of [1, 2]) expect(await ringOf(page, i)).toMatchObject({ share: 0, colour: null });
 });
 
 test("an_old_window_is_grey_with_a_dashed_ring_its_age_and_the_old_sentence_with_no_newer_reading", async ({ page }) => {
@@ -397,9 +437,12 @@ test("at_390_px_with_the_fog_and_restart_icons_and_the_longest_tags_nothing_over
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-for (const [width, narrow] of [[599, true], [600, false], [860, false]] as const) {
+/** `LONGEST` with the widest numbers measured for the first coin, so its card starts furthest right. */
+const WIDEST = { ...LONGEST, stats: { ...LONGEST.stats, prs: { today: 999, total: 99_999, at: at(13, 2), error: ERROR } } };
+
+for (const [width, narrow, lower] of [[599, true, true], [600, false, true], [700, false, true], [860, false, true], [879, false, true], [880, false, false]] as const) {
   test(`at_${width}_px_the_panel_is_${narrow ? "below" : "beside"}_the_icon_buttons_with_nothing_overlapping`, async ({ page }) => {
-    // Catches a breakpoint at the wrong width (the spec says narrow is under 600, so 600 is wide), and the longest coin row meeting the longest icon row.
+    // Catches a breakpoint at the wrong width (the spec says narrow is under 600, so 600 is wide; a card opens beside its coin from 880), the longest coin row meeting the longest icon row, and a card under the icon buttons.
     await page.setViewportSize({ width, height: 800 });
     await openJammed(page, LONGEST);
     const { icons, rows } = await boxes(page);
@@ -412,8 +455,18 @@ for (const [width, narrow] of [[599, true], [600, false], [860, false]] as const
       await coin(page, i).hover();
       const box = (await card(page, i).boundingBox())!;
       expect(box.x + box.width, `card ${i}`).toBeLessThanOrEqual(width);
+      for (const icon of icons) expect(apart(box, icon), `card ${i} under an icon button`).toBe(true);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    const widest = await page.context().newPage();
+    await widest.setViewportSize({ width, height: 800 });
+    await openJammed(widest, WIDEST);
+    expect(await tagText(widest)).toBe("999 99999 59 min");
+    await coin(widest).hover();
+    const box = (await card(widest).boundingBox())!;
+    for (const icon of (await boxes(widest)).icons) expect(apart(box, icon), "the widest coin's card under an icon button").toBe(true);
+    expect(box.y > hud.y + hud.height, "the first coin's card opens below the icon buttons").toBe(lower);
   });
 }
 
