@@ -3,8 +3,8 @@ import { groundHeight, lotOf } from "./island.ts";
 import type { Spot } from "./layout.ts";
 
 /**
- * The toy-harbour house, as numbers: which of five looks a folder gets, which way each lot faces, and where the house's door,
- * pennant pole and chimney stand on the ground. Pure; the drawing is in `houseParts.ts`. A house's frame has its front wall on
+ * The toy-harbour house, as numbers: which of five looks a folder gets, which way each lot faces, and where the house's door and
+ * chimney are. Pure; the drawing is in `houseParts.ts`. A house's frame has its front wall on
  * +z, turned by the lot's `facing`; places in it are `[across, up, forward]`.
  */
 
@@ -12,8 +12,8 @@ import type { Spot } from "./layout.ts";
 export const VARIANTS = ["porch", "dormer", "lean-to", "storey", "balcony"] as const;
 export type Variant = (typeof VARIANTS)[number];
 
-/** A 32-bit FNV-1a hash of `text`. */
-function hash(text: string): number {
+/** A 32-bit FNV-1a hash of `text`: the same on every load. */
+export function hash(text: string): number {
   let h = 0x811c9dc5;
   for (const ch of text) h = Math.imul(h ^ ch.codePointAt(0)!, 0x01000193);
   return h >>> 0;
@@ -30,7 +30,7 @@ export const paintOf = (cwd: string) => ({ wall: WALLS[(hash(cwd) >>> 5) % WALLS
 /** The two shores the houses look toward: the cove's middle, and the west lobe's inner shore. */
 const HARBOURS: [number, number][] = [[4.6, 11], [-14, 6]];
 /** What each of the first twelve lots looks at, with its own small turn: [x, z, turn]. */
-const LOOKS: [number, number, number][] = [
+const AIMS: [number, number, number][] = [
   [5, 10, 0.1], [5, 10, -0.1], [5, 8, 0.05], [6, 12, 0], [8, 10, 0.1], [8, 13, -0.1],
   [5, 8, -0.05], [6, 8, 0.1], [-14, 6, 0.2], [-14, 6, -0.1], [-12, 6, 0.15], [12, 6, 0],
 ];
@@ -38,26 +38,42 @@ const LOOKS: [number, number, number][] = [
 /** The yaw that turns the house on lot `i` to face its harbour, with a little jitter so the rows are never a grid. */
 export function facingOf(i: number): number {
   const lot = lotOf(i);
-  if (i < LOOKS.length) {
-    const [x, z, turn] = LOOKS[i];
+  if (i < AIMS.length) {
+    const [x, z, turn] = AIMS[i];
     return Math.atan2(x - lot.x, z - lot.z) + turn;
   }
   const [x, z] = [...HARBOURS].sort((a, b) => Math.hypot(a[0] - lot.x, a[1] - lot.z) - Math.hypot(b[0] - lot.x, b[1] - lot.z))[0];
   return Math.atan2(x - lot.x, z - lot.z) + (((i * 37) % 11) - 5) * 0.03;
 }
 
-/** The size of a house, which its variant changes: the plan, and how high the walls reach before the roof. */
+/** The ground floor's size, the same for every house. */
+const WIDTH = 2.2;
+const DEPTH = 1.9;
+
+/**
+ * The size of a house, which its variant changes: the ground floor (`width`, `depth`, `lower` high), the upper floor's height
+ * (`upperHeight`, there when `upper`) and how far it juts out in front (`jetty`), the roof's plan (`roofWidth`, `roofDepth`,
+ * its middle `roofForward` of the house's), the height it starts at (`eaves`) and how high it rises (`roofHeight`).
+ */
 export function planOf(variant: Variant) {
   const upper = variant === "storey" || variant === "balcony";
   const jetty = variant === "storey" ? 0.2 : 0;
-  const [w, d, h1, h2] = [2.2, 1.9, 1.05, 0.95];
-  const rw = upper ? w + 0.2 : w;
-  const rd = d + jetty;
-  return { upper, jetty, w, d, h1, h2, rw, rd, rz: jetty / 2, top: upper ? 0.25 + h1 + 0.1 + h2 : 0.25 + h1, rh: Math.min(1.35, rw * 0.6) };
+  const [lower, upperHeight] = [1.05, 0.95];
+  const roofWidth = upper ? WIDTH + 0.2 : WIDTH;
+  return {
+    upper, jetty, width: WIDTH, depth: DEPTH, lower, upperHeight, roofWidth, roofDepth: DEPTH + jetty, roofForward: jetty / 2,
+    eaves: upper ? 0.25 + lower + 0.1 + upperHeight : 0.25 + lower, roofHeight: Math.min(1.35, roofWidth * 0.6),
+  };
 }
 
-/** The door's place in the house's frame: left of the front's middle, out past its step. */
-export const DOOR = { across: -0.528, forward: 1.31 };
+/** The door's place in the house's frame: left of the front's middle, `forward` out past its step. */
+export const DOOR = { across: -WIDTH * 0.24, forward: DEPTH / 2 + 0.36 };
+
+/** Where the chimney leaves the roof, in the frame of a house of `variant`: across, up, forward. */
+export function chimneyFoot(variant: Variant): [number, number, number] {
+  const p = planOf(variant);
+  return [p.roofWidth * 0.27, p.eaves + p.roofHeight * 0.45, p.roofForward - p.roofDepth * 0.2];
+}
 
 /** Where `local` ([across, up, forward] in the frame of a house at `at`, turned `facing`) is in the world, up from the ground there. */
 export function houseToWorld({ at, facing }: { at: Spot; facing: number }, [across, up, forward]: [number, number, number]): { x: number; y: number; z: number } {
@@ -66,21 +82,35 @@ export function houseToWorld({ at, facing }: { at: Spot; facing: number }, [acro
   return { x, y: groundHeight(at.x, at.z) + up, z };
 }
 
+/** Where the world point `p` is in the frame of a house at `at`, turned `facing`: [across, forward] (see `houseToWorld`). */
+export function worldToHouse({ at, facing }: { at: Spot; facing: number }, p: Spot): [across: number, forward: number] {
+  const [sin, cos] = [Math.sin(facing), Math.cos(facing)];
+  const [dx, dz] = [p.x - at.x, p.z - at.z];
+  return [dx * cos - dz * sin, dx * sin + dz * cos];
+}
+
+/**
+ * The ground a house of `variant` covers in its own frame, roof overhang and feature included but not its doorstep: from
+ * `across[0]` to `across[1]` and from `forward[0]` to `forward[1]`. Nobody stands in it.
+ */
+export function footprintOf(variant: Variant): { across: [number, number]; forward: [number, number] } {
+  const p = planOf(variant);
+  const [side, reach] = [p.roofWidth / 2 + 0.35, (p.roofDepth + 0.66) / 2];
+  return {
+    across: [-side, variant === "lean-to" ? p.width / 2 + 1.33 : side],
+    forward: [p.roofForward - reach, p.roofForward + reach + (variant === "balcony" ? 0.2 : 0)],
+  };
+}
+
 /** Where a house's front door is, a step out from the front wall, on the ground. */
 export function doorOf(b: { at: Spot; facing: number }): Spot {
   const { x, z } = houseToWorld(b, [DOOR.across, 0, DOOR.forward]);
   return { x, z };
 }
-/** The foot of the house's pennant pole: on the roof's front left corner. */
-export function pennantOf(b: { at: Spot; facing: number; variant: Variant }) {
-  const p = planOf(b.variant);
-  return houseToWorld(b, [-p.rw / 2 + 0.05, p.top + p.rh * 0.15, p.rz + p.rd / 2 + 0.2]);
-}
-
 /** Where the chimney's mouth is, which its smoke leaves from. */
 export function chimneyOf(b: { at: Spot; facing: number; variant: Variant }) {
-  const p = planOf(b.variant);
-  return houseToWorld(b, [p.rw * 0.27, p.top + p.rh * 0.45 + 1.4, p.rz - p.rd * 0.2]);
+  const [across, up, forward] = chimneyFoot(b.variant);
+  return houseToWorld(b, [across, up + 1.4, forward]);
 }
 
 /**

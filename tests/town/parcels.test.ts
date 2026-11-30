@@ -1,28 +1,23 @@
 import { describe, expect, test } from "vitest";
-import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
+import type { House, Lead, Parcel, Town } from "../../server/types.ts";
+import { dist, house as houseOf, lead, parcel as pr, town as townOf } from "./fixtures.ts";
 import { urgencyList } from "../../web/src/needs.tsx";
-import { PILE_AT, PILE_DROP, pileSpot } from "../../web/src/town/court.ts";
+import { PILE_DROP, pileSpot } from "../../web/src/town/court.ts";
 import { onPlateau } from "../../web/src/town/hill.ts";
 import { doorOf } from "../../web/src/town/houses.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { colourFor } from "../../web/src/town/kit/palette.ts";
-import { actOf, pose, PROPS, restPosture } from "../../web/src/town/acts.ts";
-import { QUEEN_TEAL, type Prop } from "../../web/src/town/folk-dress.ts";
-import { costumeOf } from "../../web/src/town/folk.ts";
-import { rigOf } from "../../web/src/town/rig.ts";
+import { actOf, propsFor } from "../../web/src/town/acts.ts";
+import { WALK_SPEED } from "../../web/src/town/folk.ts";
 import { along, carrying, drawnFlag, gaitOf, nextChange, routeLength, stepOf, walkEnd, walksAfter, walkWords, type Walks } from "../../web/src/town/walk.ts";
 
 const NOW = 100 * 60_000;
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}): Lead => ({ ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [], ...over });
-const pr = (number: number, over: Partial<Parcel> = {}): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks: "green", ...over });
-const house = (project: string, leads: Lead[], parcels: Parcel[]): House => ({ project, cwd: `/work/${project}`, leads, parcels, parcelsAt: NOW });
-const town = (houses: House[]): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] }, listedAt: NOW });
+const house = (project: string, leads: Lead[], parcels: Parcel[]): House => houseOf(project, leads, { parcels, parcelsAt: NOW });
+const town = (houses: House[]): Town => townOf(houses, { listedAt: NOW });
 const place = (t: Town) => layout(t, urgencyList(t, NOW), NOW, false);
 type Placed = ReturnType<typeof place>[number];
 type Box = Extract<Placed, { kind: "parcel" }>;
 const boxes = (t: Town): Box[] => place(t).filter((p): p is Box => p.kind === "parcel");
-const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 /** A town of one house holding `parcels`, its lead working. */
 const one = (parcels: Parcel[]) => town([house("alpha", [lead("a1")], parcels)]);
 
@@ -36,7 +31,7 @@ describe("the pile and the doorstep", () => {
     const door = doorOf(place(t).find((p) => p.kind === "building")! as never);
     for (const n of [1, 2]) {
       expect(onPlateau(by[n].at.x, by[n].at.z), `#${n} up at the castle`).toBe(true);
-      expect(dist(by[n].at, PILE_AT), `#${n} by the Queen's seat`).toBeLessThan(1.5);
+      expect(dist(by[n].at, pileSpot(0)), `#${n} by the Queen's seat`).toBeLessThan(1.5);
     }
     for (const n of [3, 4]) expect(dist(by[n].at, door), `#${n} at its house's door`).toBeLessThan(2.5);
   });
@@ -97,14 +92,14 @@ describe("stacking", () => {
     expect(five.map((b) => b.lift > 0 ? 1 : 0)).toEqual([0, 0, 1, 1, 1]);
     expect(Math.max(...five.map((b) => b.lift))).toBeGreaterThan(five[2].lift);
     expect(new Set(five.map((b) => `${b.at.x},${b.at.z},${b.lift}`)).size).toBe(5);
-    for (const b of five) expect(dist(b.at, PILE_AT)).toBeLessThan(1.5);
+    for (const b of five) expect(dist(b.at, pileSpot(0))).toBeLessThan(1.5);
   });
 
   test("the_pile_spot_of_each_place_is_on_the_forecourt_and_the_carrier_stops_before_it_on_the_forecourt_too", () => {
     for (let k = 0; k < 12; k++) expect(onPlateau(pileSpot(k).x, pileSpot(k).z)).toBe(true);
     expect(onPlateau(PILE_DROP.x, PILE_DROP.z)).toBe(true);
-    expect(dist(PILE_DROP, PILE_AT)).toBeGreaterThan(0.8);
-    expect(dist(PILE_DROP, PILE_AT)).toBeLessThan(2);
+    expect(dist(PILE_DROP, pileSpot(0))).toBeGreaterThan(0.8);
+    expect(dist(PILE_DROP, pileSpot(0))).toBeLessThan(2);
   });
 });
 
@@ -148,7 +143,7 @@ describe("the carry", () => {
   const stay = (...parcels: Parcel[]) => town([house("alpha", [lead("a1")], parcels), house("beta", [lead("b1")], [])]);
   const A1 = "character:a1";
   const P1 = "parcel:/work/alpha#1";
-  const speed = 2.4;
+  const speed = WALK_SPEED;
   const folk = (all: Placed[], id: string) => all.find((p) => (p.kind === "lead" || p.kind === "hat") && p.id === id)!;
   const carry = (before: Town, after: Town, t = NOW, then: Walks = new Map()) => walksAfter(then, place(before), place(after), t);
 
@@ -254,31 +249,19 @@ describe("the carry", () => {
     expect(walkWords("back")).toBe("walking home");
   });
 
-  test("a_carrier_holds_the_parcel_in_both_arms_with_no_flag_and_nothing_is_loud", () => {
+  test("a_carrier_goes_up_carrying_and_home_walking_with_no_flag_either_way", () => {
     // Catches a carrier that waves or holds a flag: a parcel is never loud.
     const cat = { pose: "work" as const, animal: "cat" as const };
     expect(actOf(cat, "carry")).toBe("carry");
     expect(actOf(cat, "back"), "home again with empty hands").toBe("walk");
-    expect(PROPS.walk).toEqual([]);
     expect(drawnFlag(cat, "back")).toBeNull();
-    expect(PROPS.carry).toEqual(["parcel"]);
     expect(drawnFlag(cat, "carry")).toBeNull();
-    const p = restPosture();
-    pose(p, "carry", 1, 0);
-    expect(p.armL.up).toBeLessThan(-0.9);
-    expect(p.armR.up).toBe(p.armL.up);
-    expect(p.legL).not.toBe(0);
-    for (const placed of place(stay(pr(1)))) if (placed.kind === "parcel") expect(placed).not.toHaveProperty("flag");
   });
 
-  test("a_carried_parcel_with_a_ready_review_holds_her_note_too", () => {
-    const colours = (props: Prop[]) => rigOf(costumeOf(undefined, true), "#7b5aa6", 1, props).parts.map((p) => p.colour.getHexString());
-    const [bare, boxed, noted] = [colours([]), colours(["parcel"]), colours(["parcel", "parcel-note"])];
-    const [teal, tie] = [QUEEN_TEAL.slice(1), "7b5aa6"];
-    expect(boxed.length).toBeGreaterThan(bare.length);
-    expect(boxed.filter((c) => c === tie).length, "tied in its project's colour").toBeGreaterThan(bare.filter((c) => c === tie).length);
-    expect(boxed).not.toContain(teal);
-    expect(noted.length).toBeGreaterThan(boxed.length);
-    expect(noted).toContain(teal);
+  test("a_lead_holds_the_parcel_while_it_carries_it_with_her_note_when_its_review_is_ready_and_nothing_on_the_way_home", () => {
+    // Catches a carrier with empty paws, her note lost on the way up, and a parcel that walks home again.
+    expect(propsFor("carry", false)).toEqual(["parcel"]);
+    expect(propsFor("carry", true)).toEqual(["parcel", "parcel-note"]);
+    expect(propsFor("walk", true)).toEqual([]);
   });
 });

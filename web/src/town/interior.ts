@@ -1,5 +1,5 @@
 import type { House } from "../../../server/types.ts";
-import { keyOf, poseOf, type Pose, type Spot } from "./layout.ts";
+import { keyOf, poseOf, type Placed, type Pose, type Spot } from "./layout.ts";
 import { colourFor, hatFor, type HatKind } from "./kit/palette.ts";
 
 /** A place in a classroom; +z faces the camera, the front of the room (leads, whiteboard) is at -z. */
@@ -21,10 +21,10 @@ export const BOARD: Spot = { x: 0, z: -4.6 };
 export const TABLE: Spot = { x: 4.1, z: 3.4 };
 /** Where the user, the king, stands: the back centre, in the aisle between the desk columns. */
 export const OBSERVER: Spot = { x: 0, z: 5.2 };
+/** How long a figure that has left is still drawn, walking off: to the door in a classroom, down the lane in the town. */
+export const LEAVE_MS = 2500;
 /** Just inside the room's door, on the right wall at the table's depth: where figures come in and leave. */
 export const DOOR: Spot = { x: 5.1, z: TABLE.z };
-/** How long a figure that has left stays in the scene, walking to the door. */
-export const LEAVE_MS = 2500;
 
 const LEAD_GAP = 1.5;
 const DESKS_PER_ROW = 4;
@@ -87,16 +87,25 @@ export function boardOf(house: House): Board {
 }
 
 /**
+ * `placed` as drawn now, plus each lead or hat in `before` that is no longer in it: as `leave` makes it from how it was drawn
+ * and when it left (its earlier `leftAt`, else `now`), kept while that is under `LEAVE_MS` ago. Nothing else is ever kept.
+ * The classroom and the town share it. Pure.
+ */
+export function withLeavers<D extends (InPlaced | Placed) & { leftAt?: number }>(
+  before: D[], placed: D[], now: number, leave: (p: Extract<D, { kind: "lead" | "hat" }>, leftAt: number) => D,
+): D[] {
+  const here = new Set(placed.map(keyOf));
+  const left = before.flatMap((p) => {
+    if ((p.kind !== "lead" && p.kind !== "hat") || here.has(keyOf(p))) return [];
+    const leftAt = p.leftAt ?? now;
+    return now - leftAt < LEAVE_MS ? [leave(p as Extract<D, { kind: "lead" | "hat" }>, leftAt)] : [];
+  });
+  return [...placed, ...left];
+}
+
+/**
  * `placed` as drawn now, plus each lead or hat in `before` that is no longer in `placed`: standing at
  * DOOR with `leftAt` (its earlier `leftAt`, else `now`), kept while `now - leftAt < LEAVE_MS`.
  * Parcels and the observer are never kept. Pure.
  */
-export function drawn(before: Drawn[], placed: InPlaced[], now: number): Drawn[] {
-  const here = new Set(placed.map(keyOf));
-  const left = before.flatMap((p): Drawn[] => {
-    if ((p.kind !== "lead" && p.kind !== "hat") || here.has(keyOf(p))) return [];
-    const leftAt = p.leftAt ?? now;
-    return now - leftAt < LEAVE_MS ? [{ ...p, at: DOOR, leftAt }] : [];
-  });
-  return [...placed, ...left];
-}
+export const drawn = (before: Drawn[], placed: InPlaced[], now: number): Drawn[] => withLeavers<Drawn>(before, placed, now, (p, leftAt) => ({ ...p, at: DOOR, leftAt }));

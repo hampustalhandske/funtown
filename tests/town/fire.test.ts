@@ -1,24 +1,19 @@
 import { describe, expect, test } from "vitest";
-import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
+import type { House, Lead, Parcel, Town } from "../../server/types.ts";
 import { urgencyList } from "../../web/src/needs.tsx";
 import { bucketOf, LOOKS, roofOf, splashOf } from "../../web/src/town/fire.ts";
 import { groundHeight } from "../../web/src/town/island.ts";
-import { actOf, PROPS } from "../../web/src/town/acts.ts";
+import { actOf } from "../../web/src/town/acts.ts";
 import { planOf, VARIANTS } from "../../web/src/town/houses.ts";
 import { layout, type Placed } from "../../web/src/town/layout.ts";
+import { char, house as houseOf, lead, parcel, town as townOf } from "./fixtures.ts";
 
 const NOW = 1_000_000;
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
-  ...char(id), cwd: "/work/alpha", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
-});
-const parcel = (number: number, over: Partial<Parcel> = {}): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks: "green", ...over });
 const red = (number: number, redAt = 1) => parcel(number, { checks: "red", redAt });
 /** A house whose PR list was read a second ago, unless `over` says otherwise (`parcelsAt: undefined` is fog). */
-const house = (project: string, leads: Lead[], parcels: Parcel[] = [], over: Partial<House> = {}): House => ({
-  project, cwd: `/work/${project}`, leads: leads.map((l) => ({ ...l, cwd: `/work/${project}` })), parcels, parcelsAt: NOW - 1000, ...over,
-});
-const town = (houses: House[], over: Partial<Town> = {}): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] }, listedAt: NOW, ...over });
+const house = (project: string, leads: Lead[], parcels: Parcel[] = [], over: Partial<House> = {}): House =>
+  houseOf(project, leads.map((l) => ({ ...l, cwd: `/work/${project}` })), { parcels, parcelsAt: NOW - 1000, ...over });
+const town = (houses: House[], over: Partial<Town> = {}): Town => townOf(houses, { listedAt: NOW, ...over });
 const asks = (since: number): Partial<Lead> => ({ stage: "needs_you", needs: "permission", since });
 const resting = (id: string) => lead(id, { stage: "needs_you", needs: "turn ended", since: 1 });
 
@@ -66,7 +61,7 @@ const at = (all: Placed[], project: string) => all.find((p): p is Extract<Placed
 
 describe("how each form looks", () => {
   test("the_loud_fire_is_the_biggest_with_the_tallest_dark_column_and_the_quiet_burning_plume_stays_under_two_house_heights", () => {
-    const height = Math.min(...VARIANTS.map((v) => planOf(v).top + planOf(v).rh));
+    const height = Math.min(...VARIANTS.map((v) => planOf(v).eaves + planOf(v).roofHeight));
     expect(LOOKS["burning-loud"].rise).toBeGreaterThan(LOOKS.burning.rise * 2);
     expect(LOOKS["burning-loud"].flame).toBeGreaterThan(LOOKS.burning.flame);
     expect(LOOKS.burning.rise).toBeLessThan(2 * height);
@@ -85,9 +80,9 @@ describe("how each form looks", () => {
     }
   });
 
-  test("only_a_fire_last_seen_is_frozen_and_it_has_no_glow_and_the_burning_size", () => {
+  test("only_a_fire_last_seen_is_frozen_and_it_has_no_glow", () => {
     expect(Object.entries(LOOKS).filter(([, l]) => l.frozen).map(([form]) => form)).toEqual(["last-seen"]);
-    expect(LOOKS["last-seen"]).toEqual({ ...LOOKS.burning, glow: 0, frozen: true });
+    expect(Object.entries(LOOKS).filter(([, l]) => l.glow === 0).map(([form]) => form)).toEqual(["last-seen"]);
   });
 });
 
@@ -97,10 +92,10 @@ describe("where a fire sits", () => {
     const all = place(t);
     const b = at(all, "handled");
     const roof = roofOf(b);
-    const { top, rh } = planOf(b.variant);
+    const { eaves, roofHeight } = planOf(b.variant);
     expect(Math.hypot(roof.x - b.at.x, roof.z - b.at.z)).toBeLessThan(0.5);
-    expect(roof.y - groundHeight(b.at.x, b.at.z)).toBeGreaterThan(top);
-    expect(roof.y - groundHeight(b.at.x, b.at.z)).toBeLessThan(top + rh);
+    expect(roof.y - groundHeight(b.at.x, b.at.z)).toBeGreaterThan(eaves);
+    expect(roof.y - groundHeight(b.at.x, b.at.z)).toBeLessThan(eaves + roofHeight);
     // The thrower is out in front of the house, so the water flies back across to the roof.
     const thrower = folk(all, "a");
     const hand = bucketOf(thrower);
@@ -121,7 +116,13 @@ describe("the lead at a handled fire", () => {
     expect(folk(all, "a").at).toEqual(worker.at);
     expect(Math.cos(folk(all, "a").facing - worker.facing)).toBeCloseTo(-1);
     expect(actOf({ pose: "bucket", animal: "cat" })).toBe("bucket");
-    expect(PROPS.bucket).toEqual(["bucket"]);
+  });
+
+  test("only_the_first_working_lead_of_a_handled_house_throws_water_and_the_other_working_leads_keep_working", () => {
+    // Catches a whole house of leads throwing buckets at one fire.
+    const t = town([house("handled", [lead("rests", { stage: "needs_you", needs: "turn ended", since: 1 }), lead("a"), lead("b"), lead("c")], [red(4)])]);
+    const all = place(t);
+    expect(["rests", "a", "b", "c"].map((id) => folk(all, id).pose)).toEqual(["rest", "bucket", "work", "work"]);
   });
 
   test("a_lead_that_does_not_work_holds_no_bucket_and_a_fire_nobody_handles_throws_none", () => {

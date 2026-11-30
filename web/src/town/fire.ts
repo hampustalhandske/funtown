@@ -45,27 +45,27 @@ export const LOOKS: Record<Exclude<FireForm, "none">, FireLook> = {
   "last-seen": { flame: 0.95, puffs: 12, rise: 3.6, width: 1.4, smoke: "#7a7476", glow: 0, frozen: true },
 };
 
-/** A point in the world: x and z on the ground plane, y up. */
-export type Point = { x: number; y: number; z: number };
+/** A place in the air: x and z on the ground plane, y up. */
+export type AirPoint = { x: number; y: number; z: number };
 type Lot = { at: Spot; facing: number; variant: Variant };
 
 /** Where a house's fire sits: on the roof's ridge, a little forward of its middle. */
-export const roofOf = (b: Lot): Point => {
+export const roofOf = (b: Lot): AirPoint => {
   const p = planOf(b.variant);
-  return houseToWorld(b, [0.1, p.top + p.rh - 0.15, 0.15]);
+  return houseToWorld(b, [0.1, p.eaves + p.roofHeight - 0.15, 0.15]);
 };
 
 /** Where the water thrown at a house lands: the roof's left slope. */
-export const splashOf = (b: Lot): Point => {
+export const splashOf = (b: Lot): AirPoint => {
   const p = planOf(b.variant);
-  return houseToWorld(b, [-0.5, p.top + p.rh * 0.6, 0.2]);
+  return houseToWorld(b, [-0.5, p.eaves + p.roofHeight * 0.6, 0.2]);
 };
 
 /** How far in front of a thrower, and how high above the ground, its bucket is held: where the water leaves from. */
 const BUCKET = { forward: 0.45, up: 1.05 };
 
 /** Where the water leaves a folk standing at `at` and turned `facing`: out of its bucket, in front of it. */
-export const bucketOf = ({ at, facing }: { at: Spot; facing: number }): Point => ({
+export const bucketOf = ({ at, facing }: { at: Spot; facing: number }): AirPoint => ({
   x: at.x + Math.sin(facing) * BUCKET.forward,
   y: groundHeight(at.x, at.z) + BUCKET.up,
   z: at.z + Math.cos(facing) * BUCKET.forward,

@@ -41,7 +41,9 @@ const OWN: Partial<Record<PartKind, MeshToonMaterial>> = { pane: GLASS };
 
 /** One part: its kind, where it is (a world matrix) and its colour. */
 export type Part = { kind: PartKind; matrix: Matrix4; colour: string };
-type Put = { r?: [number, number, number]; s?: number | [number, number, number]; c?: string };
+/** A place, a turn or a size as x, y, z. */
+export type Vec = [number, number, number];
+type Put = { r?: Vec; s?: number | Vec; c?: string };
 
 const turn = new Euler(0, 0, 0, "YXZ");
 const spin = new Quaternion();
@@ -58,7 +60,7 @@ export class PartList {
   }
 
   /** Adds a part at `pos` in the current frame, turned by `r` (x, y, z, tilt then yaw), scaled by `s`, in colour `c`. */
-  put(kind: PartKind, pos: [number, number, number], { r = [0, 0, 0], s = 1, c = "#ffffff" }: Put = {}): void {
+  put(kind: PartKind, pos: Vec, { r = [0, 0, 0], s = 1, c = "#ffffff" }: Put = {}): void {
     const size = typeof s === "number" ? new Vector3(s, s, s) : new Vector3(...s);
     const matrix = new Matrix4().compose(new Vector3(...pos), spin.setFromEuler(turn.set(r[0], r[1], r[2])).clone(), size).premultiply(this.frame);
     this.parts.push({ kind, matrix, colour: c });

@@ -23,33 +23,41 @@ export const actOf = ({ pose, animal, line }: { pose: FolkPose; animal: Animal; 
   gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" ? "walk" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
 
 /** What each act holds or works at. */
-export const PROPS: Record<Act, Prop[]> = {
+const PROPS: Record<Act, Prop[]> = {
   plane: ["bench", "plane"], hammer: ["hammer", "crate"], clipboard: ["clipboard"], track: ["stick"], glass: ["glass"],
-  bucket: ["bucket"], stand: [], rest: ["letter"], stuck: [], wait: ["slip"], walk: [], home: [], carry: ["parcel"], wave: [], tap: ["slip"], sit: ["slip"], asleep: ["slip"],
+  bucket: ["bucket"], stand: [], rest: ["letter"], stuck: [], wait: ["slip"], walk: [], home: [], carry: ["parcel"], wave: ["slip"], tap: ["slip"], sit: ["slip"], asleep: ["slip"],
 };
 
-/** What `act` holds or works at, with the Queen's note when she has one for it: on the slip a folk holds, or on the parcel it carries. */
-export const propsFor = (act: Act, note: boolean): Prop[] =>
-  note && PROPS[act].includes("slip") ? [...PROPS[act], "note"] : note && PROPS[act].includes("parcel") ? [...PROPS[act], "parcel-note"] : PROPS[act];
+/** Whether a folk going `gait` has its slip laid on the table: the head of the line once it is there, not on its way. */
+export const atTable = (p: { line?: InLine }, gait?: Gait): boolean => p.line?.place === 0 && gait === undefined;
+
+/**
+ * What `act` holds or works at, with the Queen's note when she has one for it: on the slip a folk holds, or on the parcel it
+ * carries. With `laid` its slip lies on the table (see `atTable`), out of its paws, and her note with it.
+ */
+export function propsFor(act: Act, note: boolean, laid = false): Prop[] {
+  const props = laid ? PROPS[act].filter((p) => p !== "slip") : PROPS[act];
+  return note && props.includes("slip") ? [...props, "note"] : note && props.includes("parcel") ? [...props, "parcel-note"] : props;
+}
 
 /** The right arm holding a still flag up at the folk's side; the flag turns back by it to stand upright. */
 export const FLAG_ARM = { up: -0.45, out: 0.35 } as const;
 /** The right arm holding the furled flag at the folk's side like a staff; the flag turns back by it to stand upright. */
 export const FURLED_ARM = { up: -0.35, out: 0.35 } as const;
 /** The right arm waving the flag: raised high, swinging out from upright to well out to the side and back. */
-const WAVE = { up: -2.75, out: 0.4, swing: 0.42, speed: 2.3 } as const;
+export const WAVE = { up: -2.75, out: 0.4, swing: 0.42, speed: 2.3 } as const;
 
 /**
  * A folk's joint angles. The root moves the whole folk within its spot (`x`, `y`, `z`, in its own frame), leans it forward
  * (`lean`) and turns it (`yaw`); the head nods (`nod`); an arm is raised forward (`up`, radians) and swung out from the body
  * (`out`, negative swings it in); a leg is raised forward.
  */
-export type Posture = {
+export type Angles = {
   x: number; y: number; z: number; lean: number; yaw: number; nod: number;
   armL: { up: number; out: number }; armR: { up: number; out: number }; legL: number; legR: number;
 };
 
-export const restPosture = (): Posture => ({
+export const restAngles = (): Angles => ({
   x: 0, y: 0, z: 0, lean: 0, yaw: 0, nod: 0, armL: { up: 0, out: 0.3 }, armR: { up: 0, out: 0.3 }, legL: 0, legR: 0,
 });
 
@@ -57,7 +65,7 @@ export const restPosture = (): Posture => ({
 const TRACK = 0.9;
 
 /** Swings the legs and arms of `p` in step at time `t`, as walking does. */
-export function walkLegs(p: Posture, t: number) {
+export function walkLegs(p: Angles, t: number) {
   const w = Math.sin(t * 9);
   p.legL = w * 0.5;
   p.legR = -w * 0.5;
@@ -65,8 +73,8 @@ export function walkLegs(p: Posture, t: number) {
 }
 
 /** Sets `p` to `act` at time `t` (seconds, already offset by the folk's own phase); `sitDrop` is how far the body drops to sit. */
-export function pose(p: Posture, act: Act, t: number, sitDrop: number) {
-  Object.assign(p, restPosture());
+export function pose(p: Angles, act: Act, t: number, sitDrop: number) {
+  Object.assign(p, restAngles());
   switch (act) {
     case "stand":
       return;

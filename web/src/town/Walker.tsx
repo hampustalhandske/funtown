@@ -3,12 +3,10 @@ import { useFrame } from "@react-three/fiber";
 import type { Group } from "three";
 import type { Drawn } from "./folk.ts";
 import { groundHeight } from "./island.ts";
+import { turn } from "./kit/actors.tsx";
 import { motion } from "./Pace.tsx";
 import type { Spot } from "./layout.ts";
 import { nextChange, stepOf, walkEnd, walksAfter, type Walk, type Walks } from "./walk.ts";
-
-/** The shortest signed turn from angle `from` to `to`. */
-const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 /**
  * The walks going now, kept as the drawn things change: each render works out what `drawn` changed from the last one
@@ -39,10 +37,7 @@ export function Walker({ at, facing, walk, children }: WalkerProps) {
   const ref = useRef<Group>(null);
   const latest = useRef(walk);
   latest.current = walk;
-  const [start] = useState(() => {
-    const now = walk !== undefined && Date.now() < walkEnd(walk) ? stepOf(walk, Date.now()) : { ...at, y: groundHeight(at.x, at.z), yaw: facing };
-    return now;
-  });
+  const [start] = useState(() => (walk !== undefined && Date.now() < walkEnd(walk) ? stepOf(walk, Date.now()) : { ...at, y: groundHeight(at.x, at.z), yaw: facing }));
   useFrame((_, delta) => {
     const g = ref.current!;
     const dt = Math.min(delta, 0.1);

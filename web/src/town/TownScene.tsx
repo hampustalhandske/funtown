@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
 import { useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { actOf } from "./acts.ts";
-import { Animal, FolkLayer, seedOf } from "./Folk.tsx";
+import { actOf, atTable } from "./acts.ts";
+import { Animal, FolkLayer } from "./Folk.tsx";
 import type { Drawn } from "./folk.ts";
 import { Pick } from "./kit/actors.tsx";
 import { avatarFor } from "./kit/avatars.ts";
-import { CASTLE_HEIGHT, castleHill } from "./castle.ts";
-import { CASTLE, CASTLE_TURN, HILL, castleAt } from "./hill.ts";
+import { castleHill } from "./castle.ts";
+import { CASTLE_TURN, HILL } from "./hill.ts";
 import { SEAT_TOP, QUEEN_SEAT, YOUR_THRONE } from "./court.ts";
 import { courtFurniture } from "./furniture.ts";
 import { Queen, You } from "./People.tsx";
 import { Glows, useLight } from "./Glow.tsx";
 import { World } from "./World.tsx";
 import { houseParts } from "./houseParts.ts";
-import { chimneyOf, doorOf, planOf } from "./houses.ts";
+import { chimneyOf, doorOf, hash, planOf } from "./houses.ts";
 import { groundHeight } from "./island.ts";
 import { keyOf, type Placed, type Spot } from "./layout.ts";
 import { HandFlag } from "./Flag.tsx";
@@ -28,10 +28,7 @@ import { PARCEL, parcelParts, tiltOf } from "./parcels.ts";
 import { carrying, drawnFlag, gaitOf, type Walks } from "./walk.ts";
 import { Walker } from "./Walker.tsx";
 import type { Door } from "./mark.ts";
-import type { Bounds } from "./stage.tsx";
 
-/** The ground the camera always takes in: the village round the square, the harbour and the castle on its hill. */
-const VILLAGE = { minX: -6, maxX: 15, minZ: CASTLE.z - 3, maxZ: 11 };
 /** The village's boats and the parts of it that stay put, built once: the quay, the square and the lanes, the castle's stonework and the forecourt's furniture. */
 const HARBOUR = village();
 const STONEWORK = [...castleHill().parts, ...courtFurniture().parts, ...HARBOUR.parts.parts];
@@ -41,27 +38,6 @@ const PLATE_BESIDE: [number, number, number] = [2.9, 1.7, 0];
 const seated = ({ x, z }: Spot): [number, number, number] => [x, HILL.top + SEAT_TOP, z];
 /** Where something at (x, z) stands: the ground's height there. */
 const on = ({ x, z }: Spot): [number, number, number] => [x, groundHeight(x, z), z];
-
-/** The ground everything in `placed` needs, the village and the castle included, seen from high in front. */
-export function boundsOf(placed: Placed[]): Bounds {
-  let { minX, maxX, minZ, maxZ } = VILLAGE;
-  for (const p of placed) {
-    const [w, back, front] = p.kind === "building" ? [2.4, 2, 3.3] : [0.8, 0.8, 0.8];
-    minX = Math.min(minX, p.at.x - w);
-    maxX = Math.max(maxX, p.at.x + w);
-    minZ = Math.min(minZ, p.at.z - back);
-    maxZ = Math.max(maxZ, p.at.z + front);
-  }
-  // The tips of the castle's towers at the back, and a house's height at the front.
-  const tops: Bounds["tops"] = [
-    ...[-2.3, 2.3].map((u): [number, number, number] => {
-      const [x, z] = castleAt(u, -1.4);
-      return [x, HILL.top + CASTLE_HEIGHT, z];
-    }),
-    [minX, 2, maxZ], [maxX, 2, maxZ],
-  ];
-  return { minX, maxX, minZ, maxZ, tops, margin: [0.92, 0.84], rise: 1, key: [minX, maxX, minZ, maxZ].join() };
-}
 
 /** How high above the ground a house's door is read on the screen. */
 const DOOR_HEIGHT = 0.3;
@@ -143,7 +119,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
 
   // The line's still things, which change only when the line does: each flagged house's flag and the head's slip on the table.
   // The head's slip lies on the table only once it has got there; on its way it still carries it.
-  const head = placed.find((p): p is Extract<Placed, { kind: "lead" | "hat" }> => (p.kind === "lead" || p.kind === "hat") && p.line?.place === 0 && gaitOf(walks, keyOf(p), Date.now()) === undefined);
+  const head = placed.find((p): p is Extract<Placed, { kind: "lead" | "hat" }> => (p.kind === "lead" || p.kind === "hat") && atTable(p, gaitOf(walks, keyOf(p), Date.now())));
   const note = placed.find((p): p is Extract<Placed, { kind: "queen" }> => p.kind === "queen")?.note ?? null;
   const flagged = buildings.filter((b) => b.flag);
   const lineKey = [...flagged.map((b) => `${b.at.x}|${b.at.z}|${b.facing}|${b.variant}`), head ? `${head.colour}|${note === head.id}` : ""].join("\n");
@@ -184,13 +160,13 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
     switch (p.kind) {
       case "building": {
         // The house itself is instanced parts, which take no clicks; an unseen box round it takes them.
-        const { top, rh, w, d } = planOf(p.variant);
+        const { eaves, roofHeight, width, depth } = planOf(p.variant);
         return (
           <group position={on(p.at)}>
             {pick(
               p,
-              <mesh visible={false} position={[0, (top + rh) / 2 - 0.3, 0]} rotation-y={p.facing}>
-                <boxGeometry args={[w + 1, top + rh + 0.6, d + 1.3]} />
+              <mesh visible={false} position={[0, (eaves + roofHeight) / 2 - 0.3, 0]} rotation-y={p.facing}>
+                <boxGeometry args={[width + 1, eaves + roofHeight + 0.6, depth + 1.3]} />
               </mesh>,
             )}
           </group>
@@ -215,7 +191,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
       case "queen":
         return (
           <group position={seated(p.at)} rotation-y={CASTLE_TURN + QUEEN_SEAT.yaw}>
-            {p.id === null ? <Queen state={p.state} /> : pick(p, <Queen state={p.state} />)}
+            {p.id === null ? <Queen state={p.state} /> : pick(p, <Queen state={p.state} flag={p.flag} />)}
           </group>
         );
       case "lead":
@@ -228,7 +204,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
         const flag = mode === null ? undefined : <HandFlag mode={mode} />;
         return (
           <Walker at={p.at} facing={p.facing} walk={walks.get(keyOf(p))}>
-            {pick(p, <Animal costume={p} colour={p.colour} act={actOf(p, gait)} seed={seedOf(p.id)} note={gait === "carry" ? heldBy(keyOf(p))?.note === true : note === p.id} held={flag} />, leaving)}
+            {pick(p, <Animal costume={p} colour={p.colour} act={actOf(p, gait)} seed={hash(p.id)} note={gait === "carry" ? heldBy(keyOf(p))?.note === true : note === p.id} laid={atTable(p, gait)} held={flag} />, leaving)}
           </Walker>
         );
       }

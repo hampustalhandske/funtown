@@ -55,6 +55,22 @@ export const withPrs = (project: string, leads: unknown[], parcels: unknown[], o
  * far ahead, so the page never judges the stubbed list old, however long a test runs or whatever its clock says.
  */
 export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.325", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER });
+/** A card held for the lead `lead`'s question "Which way for <project>?" in `/work/<project>`. */
+export const askCard = (lead: string, project: string) => ({
+  id: `card-${lead}`, lead, agent: null, kind: "question", tool: "AskUserQuestion", cwd: `/work/${project}`, at: Date.now(),
+  input: { questions: [{ question: `Which way for ${project}?`, header: "Way", multiSelect: false, options: [{ label: "Left", description: "" }, { label: "Right", description: "" }] }] },
+  severity: { level: "low", reason: "", source: "kind" },
+});
+/** Gathers every console error, uncaught error and failed request of `page` from now on, in the list it gives. */
+export function watchProblems(page: Page): string[] {
+  const problems: string[] = [];
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
+  return problems;
+}
+/** The button named `name` on the town's hidden list, which says what the picture shows. */
+export const item = (page: Page, name: RegExp) => page.getByRole("list", { name: "Town" }).getByRole("button", { name });
 /** The panel of the character named `name`. */
 export const panel = (page: Page, name: string) => page.getByRole("dialog", { name: `${name} details` });
 /** Passes when no pane is open. */
@@ -117,7 +133,7 @@ export const removeProjectFolder = (cwd: string) => pagePost("/projects/remove",
 /** Presses "Show terminal" in a background lead's panel, which reveals its live terminal (and connects it, if the panel was open under 300 ms). */
 export const showTerminal = (panel: Locator) => panel.getByRole("button", { name: /show terminal/i }).click();
 
-/** The text a viewer can see on the page: text nodes of at least 3 px that are not clipped, transparent or hidden. */
+/** The text a viewer can see on the page: text nodes that are not transparent, hidden or clipped to a box of 2 px or less (a small box that does not clip hides nothing). */
 export function visibleWords(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const seen: string[] = [];
@@ -125,11 +141,12 @@ export function visibleWords(page: Page): Promise<string[]> {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.textContent?.trim();
       if (!text) continue;
-      let hidden = false;
+      const own = getComputedStyle(n.parentElement!);
+      let hidden = own.fontSize === "0px" || /^rgba\(.*, 0\)$/.test(own.color) || own.visibility === "hidden";
       for (let el = n.parentElement; el && !hidden; el = el.parentElement) {
         const r = el.getBoundingClientRect();
         const css = getComputedStyle(el);
-        hidden = css.fontSize === "0px" || /, 0\)$/.test(css.color) || r.width <= 2 || r.height <= 2 || css.visibility === "hidden" || css.display === "none" || css.opacity === "0";
+        hidden = (css.overflow !== "visible" && (r.width <= 2 || r.height <= 2)) || css.display === "none" || css.opacity === "0";
       }
       if (!hidden && !["SCRIPT", "STYLE", "NOSCRIPT"].includes(n.parentElement!.tagName)) seen.push(text);
     }

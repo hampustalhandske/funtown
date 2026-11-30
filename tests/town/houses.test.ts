@@ -1,17 +1,14 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Town } from "../../server/types.ts";
+import { char, house as houseOf, lead, town } from "./fixtures.ts";
 import { layout } from "../../web/src/town/layout.ts";
-import { doorOf, facingOf, VARIANTS, variantOf } from "../../web/src/town/houses.ts";
+import { houseFlagOf } from "../../web/src/town/flag.ts";
+import { doorOf, facingOf, footprintOf, VARIANTS, variantOf, worldToHouse } from "../../web/src/town/houses.ts";
 import { onPlateau, onStair } from "../../web/src/town/hill.ts";
 import { groundHeight, lotOf, SQUARE } from "../../web/src/town/island.ts";
 import { treesFor } from "../../web/src/town/village.ts";
 
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
-  ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
-});
-const house = (project: string, leads: Lead[], added = false): House => ({ project, cwd: `/work/${project}`, leads, added });
-const town = (houses: House[]): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] } });
+const house = (project: string, leads: Lead[], added = false): House => houseOf(project, leads, { added });
 const resting = (id: string, subagents: Character[] = []) => lead(id, { stage: "needs_you", needs: "turn ended", since: 1 }, subagents);
 
 const buildings = (t: Town, marked: string | null = null) =>
@@ -85,10 +82,27 @@ describe("where a house stands", () => {
     expect(after["/work/beta"].variant).toBe(first["/work/beta"].variant);
   });
 
-  test("the_five_variants_all_turn_up_among_projects_and_one_folder_always_gives_the_same", () => {
+  test("the_five_variants_all_turn_up_among_projects", () => {
     const names = Array.from({ length: 40 }, (_, i) => `/work/proj-${i}`);
     expect(new Set(names.map(variantOf))).toEqual(new Set(VARIANTS));
-    expect(variantOf("/work/proj-3")).toBe(variantOf("/work/proj-3"));
+  });
+});
+
+describe("a house's ask flag", () => {
+  test("flies_over_its_own_house_on_every_lot_whatever_its_variant_and_facing", () => {
+    // Catches a cloth that floats over the neighbour's roof and names the wrong house.
+    const lots = Array.from({ length: 12 }, (_, i) => lotOf(i));
+    for (const [i, at] of lots.entries()) {
+      for (const variant of VARIANTS) {
+        const house = { at, facing: facingOf(i), variant };
+        const { across, forward } = footprintOf(variant);
+        for (const end of Object.values(houseFlagOf(house))) {
+          const [a, f] = worldToHouse(house, end);
+          expect(a >= across[0] && a <= across[1] && f >= forward[0] && f <= forward[1], `lot ${i}, ${variant}, at ${a}, ${f}`).toBe(true);
+          for (const other of lots) if (other !== at) expect(Math.hypot(end.x - at.x, end.z - at.z)).toBeLessThan(Math.hypot(end.x - other.x, end.z - other.z));
+        }
+      }
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useThree } from "@react-three/fiber";
-import { typingPlace } from "../keys.ts";
+import { lastPress } from "../keys.ts";
 import { framePace } from "./pace.ts";
 
 /**
@@ -15,8 +15,7 @@ const SLACK_MS = 4;
 /**
  * Draws the town's frames at the pace `framePace` gives, in place of the canvas's own loop (which must be `frameloop="never"`):
  * 60 or 30 a second, none while the window is hidden or `lost` (the page has lost the server), and one frame when the canvas is
- * resized, which would otherwise be left blank. The pointer over the canvas and the keys outside typing places count as
- * using the town.
+ * resized, which would otherwise be left blank. The pointer over the canvas and the town's own keys count as using the town.
  */
 export function Pace({ lost }: { lost: boolean }) {
   const advance = useThree((s) => s.advance);
@@ -27,19 +26,16 @@ export function Pace({ lost }: { lost: boolean }) {
 
   useEffect(() => {
     let pointerAt: number | null = null;
-    let key: { at: number; typing: boolean } | null = null;
     const onPointer = () => (pointerAt = performance.now());
-    const onKey = (event: KeyboardEvent) => (key = { at: performance.now(), typing: typingPlace(event.target) });
     const pointer = ["pointermove", "pointerdown", "pointerup", "wheel"] as const;
     for (const name of pointer) canvas.addEventListener(name, onPointer, { passive: true });
-    window.addEventListener("keydown", onKey, true);
 
     let last = -Infinity;
     let tick = 0;
     const loop = () => {
       tick = requestAnimationFrame(loop);
       const now = performance.now();
-      const pace = framePace({ now, hidden: document.visibilityState === "hidden", lost: lostNow.current, ...motion, pointerAt, key });
+      const pace = framePace({ now, hidden: document.visibilityState === "hidden", lost: lostNow.current, ...motion, pointerAt, key: lastPress() });
       if (pace === 0 || now - last < 1000 / pace - SLACK_MS) return;
       last = now;
       motion.walking = motion.easing = false;
@@ -49,7 +45,6 @@ export function Pace({ lost }: { lost: boolean }) {
     return () => {
       cancelAnimationFrame(tick);
       for (const name of pointer) canvas.removeEventListener(name, onPointer);
-      window.removeEventListener("keydown", onKey, true);
     };
   }, [advance, canvas]);
 

@@ -1,11 +1,10 @@
 import { hatFor, type HatKind } from "./kit/palette.ts";
 import { SQUARE } from "./island.ts";
-import { keyOf, type Placed, type Spot } from "./layout.ts";
+import { withLeavers } from "./interior.ts";
+import type { Placed, Spot } from "./layout.ts";
 
 /** How fast the town's folk walk, in units a second. */
 export const WALK_SPEED = 2.4;
-/** How long a character that left the town is still drawn, walking off down the lane. */
-export const LEAVE_MS = 2500;
 /** How far down the lane a leaver walks before it is gone. */
 export const LANE = 3.5;
 
@@ -45,18 +44,6 @@ function downTheLane(from: Spot): Spot {
   return { x: from.x + dx * k, z: from.z + dz * k };
 }
 
-/**
- * `placed` as drawn now, plus each character in `before` that is no longer in `placed` (a done subagent, an unlisted lead):
- * walking `LANE` down the lane toward the square with pose `leave` and `leftAt` (its earlier `leftAt`, else `now`), kept
- * while `now - leftAt < LEAVE_MS`. Houses and parcels are never kept. Pure.
- */
-export function departed(before: Drawn[], placed: Placed[], now: number): Drawn[] {
-  const here = new Set(placed.map(keyOf));
-  const left = before.flatMap((p): Drawn[] => {
-    if ((p.kind !== "lead" && p.kind !== "hat") || here.has(keyOf(p))) return [];
-    const leftAt = p.leftAt ?? now;
-    if (now - leftAt >= LEAVE_MS) return [];
-    return [p.leftAt === undefined ? { ...p, pose: "leave", at: downTheLane(p.at), leftAt } : p];
-  });
-  return [...placed, ...left];
-}
+/** `placed` as the town draws it now: a character that left it walks `LANE` down the lane toward the square with pose `leave`. Pure. */
+export const departed = (before: Drawn[], placed: Placed[], now: number): Drawn[] =>
+  withLeavers<Drawn>(before, placed, now, (p, leftAt) => (p.leftAt === undefined ? { ...p, pose: "leave", at: downTheLane(p.at), leftAt } : p));

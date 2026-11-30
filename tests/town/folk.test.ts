@@ -1,20 +1,13 @@
 import { describe, expect, test } from "vitest";
-import type { Character, Lead, Town } from "../../server/types.ts";
+import type { Character, Town } from "../../server/types.ts";
 import { urgencyList } from "../../web/src/needs.tsx";
 import { costumeOf, departed } from "../../web/src/town/folk.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { SQUARE } from "../../web/src/town/island.ts";
 
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, subagents: Character[]): Lead => ({
-  ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents,
-});
-const town = (subagents: Character[]): Town => ({
-  houses: [{ project: "app", cwd: "/work/app", leads: [lead("l1", subagents)], parcels: [{ number: 1, title: "PR", url: "https://example.test/1", draft: false, checks: "none" }] }],
-  cards: [],
-  started: 1,
-  claude: { version: "2.1.325", problems: [] },
-});
+import { char, house, lead, parcel, town as townOf } from "./fixtures.ts";
+
+const town = (subagents: Character[]): Town => townOf([house("app", [lead("l1", {}, subagents)], { parcels: [parcel(1, { checks: "none" })] })]);
 const place = (t: Town) => layout(t, urgencyList(t, 0), 0, false);
 const toSquare = (p: { x: number; z: number }) => Math.hypot(p.x - SQUARE.x, p.z - SQUARE.z);
 

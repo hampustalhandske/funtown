@@ -1,26 +1,18 @@
 import { describe, expect, test } from "vitest";
-import type { Card, Character, House, Lead, Town, Word } from "../../server/types.ts";
+import type { Lead, Town, Word } from "../../server/types.ts";
 import { urgencyList } from "../../web/src/needs.tsx";
+import { TABLE } from "../../web/src/town/court.ts";
 import { castleLocal, HILL, onPlateau } from "../../web/src/town/hill.ts";
 import { avatarFor } from "../../web/src/town/kit/avatars.ts";
 import { layout } from "../../web/src/town/layout.ts";
 
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
-  ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
-});
-const steward = (over: Partial<Lead> = {}, subagents: Character[] = []) =>
-  lead("st1", { name: "steward", kind: "background", shortId: "st1short", steward: true, ...over }, subagents);
-const house = (project: string, leads: Lead[], over: Partial<House> = {}): House => ({ project, cwd: `/work/${project}`, leads, ...over });
-const card = (leadId: string, word?: Word, over: Partial<Card> = {}): Card => ({
-  id: `c-${leadId}`, lead: leadId, agent: null, kind: "question", tool: "AskUserQuestion", input: {}, cwd: "/work/alpha", at: 1,
-  severity: { level: "low", reason: "", source: "kind" }, ...(word ? { word } : {}), ...over,
-});
-const town = (houses: House[], cards: Card[] = [], over: Partial<Town> = {}): Town => ({ houses, cards, started: 1, claude: { version: "2.1.325", problems: [] }, ...over });
+import { card as cardOf, char, house, lead, of, steward, town as townOf } from "./fixtures.ts";
+
+/** A question card from `leadId` carrying `word`. */
+const card = (leadId: string, word?: Word, over: Parameters<typeof cardOf>[1] = {}) => cardOf(leadId, { ...(word ? { word } : {}), ...over });
+const town = (houses: Parameters<typeof townOf>[0], cards: Town["cards"] = [], over: Partial<Town> = {}) => townOf(houses, { cards, ...over });
 
 const place = (t: Town) => layout(t, urgencyList(t, 1_000_000), 1_000_000, false);
-type Placed = ReturnType<typeof place>[number];
-const of = <K extends Placed["kind"]>(all: Placed[], kind: K) => all.filter((p): p is Extract<Placed, { kind: K }> => p.kind === kind);
 const queenOf = (t: Town) => of(place(t), "queen")[0];
 /** A town whose steward is listed (working unless said), with an asker `a1` whose card has `word`. */
 const withWord = (word: Word | undefined, st: Partial<Lead> = {}) =>
@@ -37,14 +29,15 @@ describe("the Queen's state", () => {
     expect(queenOf(withWord(undefined, { stage: "working" })).state).toBe("busy");
   });
 
-  test("busy_outranks_a_ready_word_and_asked_outranks_both", () => {
+  test("busy_outranks_a_ready_word_and_asked_outranks_both_but_a_ready_word_keeps_its_note_on_the_slip_whatever_her_pose", () => {
+    // Catches a ready word whose note vanishes from the slip while the steward works on something else.
     const t = town(
       [house("alpha", [lead("a1", { stage: "needs_you", needs: "question", since: 5 }), lead("a2", { stage: "needs_you", needs: "question", since: 6 })]), house("steward", [steward()])],
       [card("a1", { state: "ready", letter: "L1" }), card("a2", { state: "queued" })],
     );
-    expect(queenOf(t).state).toBe("asked");
+    expect([queenOf(t).state, queenOf(t).note]).toEqual(["asked", "a1"]);
     const ready = town(t.houses, [t.cards[0]]);
-    expect(queenOf(ready).state).toBe("busy");
+    expect([queenOf(ready).state, queenOf(ready).note]).toEqual(["busy", "a1"]);
   });
 
   test("a_ready_word_with_the_steward_at_rest_is_ready_and_names_the_character_whose_slip_carries_her_note", () => {
@@ -74,6 +67,18 @@ describe("the Queen's state", () => {
     expect([queen.state, queen.note, queen.id]).toEqual(["idle", null, null]);
   });
 
+  test("the_steward_asking_as_the_head_of_the_urgency_list_makes_the_queen_wave_the_ask_flag_from_her_seat", () => {
+    // Catches the steward's own ask, the loud thing, shown by nobody: the steward never joins the line.
+    const asking = { stage: "needs_you" as const, needs: "permission", since: 3 };
+    const t = town([house("alpha", [lead("a1", { stage: "needs_you", needs: "question", since: 9 })]), house("steward", [steward(asking)])]);
+    expect(queenOf(t).flag).toBe("wave");
+    // Behind an older ask, or while the page has lost the server, she is not the loud thing.
+    const behind = town([house("alpha", [lead("a1", { stage: "needs_you", needs: "question", since: 1 })]), house("steward", [steward(asking)])]);
+    expect(queenOf(behind).flag).toBeNull();
+    expect(of(layout(t, urgencyList(t, 1_000_000), 1_000_000, true), "queen")[0].flag).toBeNull();
+    expect(queenOf(withWord(undefined, { stage: "working" })).flag).toBeNull();
+  });
+
   test("with_a_steward_listed_the_queen_is_that_lead_wherever_its_folder_is", () => {
     const t = town([house("elsewhere", [steward()]), house("alpha", [lead("a1")])]);
     expect(of(place(t), "queen").map((q) => q.id)).toEqual(["st1"]);
@@ -100,10 +105,14 @@ describe("you", () => {
     expect(avatarFor(undefined).id).toBe("king");
   });
 
-  test("you_are_placed_once_with_no_projects_and_stand_left_of_the_queen_behind_the_line", () => {
-    const [you] = of(place(town([])), "you");
-    const queen = queenOf(town([]));
-    expect(castleLocal(you.at.x, you.at.z)[0]).toBeLessThan(castleLocal(queen.at.x, queen.at.z)[0]);
+  test("you_are_placed_once_and_sit_behind_the_table_that_the_head_of_the_line_stands_before", () => {
+    for (const t of [town([]), town([house("alpha", [lead("a1", { stage: "needs_you", needs: "question", since: 1 })])])]) {
+      const all = place(t);
+      expect(of(all, "you")).toHaveLength(1);
+      const w = ({ x, z }: { x: number; z: number }) => castleLocal(x, z)[1];
+      expect(w(of(all, "you")[0].at)).toBeLessThan(TABLE.w - TABLE.depth / 2);
+      for (const head of of(all, "lead")) expect(w(head.at)).toBeGreaterThan(TABLE.w + TABLE.depth / 2);
+    }
   });
 });
 

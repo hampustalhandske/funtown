@@ -1,6 +1,8 @@
 import { BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, Matrix4, MeshBasicMaterial, MeshToonMaterial, Quaternion, SphereGeometry, TorusGeometry, Vector3, type Material } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { STEPS } from "./parts.tsx";
+import { INK } from "./kit/clay.tsx";
+import { STEPS, type Vec } from "./parts.tsx";
+import { inkMaterial } from "./shaders.ts";
 
 /**
  * The part kinds the animal folk are made of, and the builder that collects a folk's parts. A folk is built once into a list
@@ -8,11 +10,13 @@ import { STEPS } from "./parts.tsx";
  * before `FOLK_SCALE`); `Folk.tsx` draws them, one instanced mesh per kind, and an act (`acts.ts`) turns the joints.
  */
 
-/** The folk's size: 1.2 times the old town figures, on the sketch's 1.05. */
+/** How many times the size they are built at the folk are drawn. */
 export const FOLK_SCALE = 1.26;
+/** The ink outline round the town's characters, 0.02 units wide; drawn on a hull (`hullOf`). */
+export const OUTLINE = inkMaterial(INK, 0.02);
 
 /** Every part kind, unit-sized: spheres and rings of radius 1, cylinders and cones of radius 1 and height 1, all centred. */
-const GEOMETRIES = {
+const SHAPES = {
   sph: new SphereGeometry(1, 16, 12),
   dome: new SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
   cyl: new CylinderGeometry(1, 1, 1, 20),
@@ -27,9 +31,9 @@ const GEOMETRIES = {
   /** Pupils, noses, cheeks, whiskers and teeth: flat colour, no shading. */
   dot: new SphereGeometry(1, 10, 8),
 };
-export type FolkKind = keyof typeof GEOMETRIES;
-export const KINDS = Object.keys(GEOMETRIES) as FolkKind[];
-export const geometryOf = (kind: FolkKind): BufferGeometry => GEOMETRIES[kind];
+export type FolkKind = keyof typeof SHAPES;
+export const KINDS = Object.keys(SHAPES) as FolkKind[];
+export const geometryOf = (kind: FolkKind): BufferGeometry => SHAPES[kind];
 
 const toon = new MeshToonMaterial({ color: "#ffffff", gradientMap: STEPS });
 const MATERIALS: Partial<Record<FolkKind, Material>> = {
@@ -45,12 +49,11 @@ export const inked = (kind: FolkKind) => kind !== "shell" && kind !== "spike" &&
 export type Joint = "root" | "head" | "armL" | "armR" | "legL" | "legR";
 export type RigPart = { kind: FolkKind; joint: Joint; local: Matrix4; colour: Color };
 /**
- * A built folk: its parts (in its own frame), the point each joint turns about, where each hand and the hat are, and how far
+ * A built folk: its parts (in its own frame), the point each joint turns about, where each hand is, and how far
  * its body drops to sit.
  */
-export type Rig = { parts: RigPart[]; joints: Record<Joint, Vector3>; hands: { L: Vector3; R: Vector3 }; hat: Vector3; sitDrop: number };
+export type Rig = { parts: RigPart[]; joints: Record<Joint, Vector3>; hands: { L: Vector3; R: Vector3 }; sitDrop: number };
 
-export type Vec = [number, number, number];
 type Put = { r?: Vec; s?: number | Vec; c: string };
 const euler = new Euler();
 const turn = new Quaternion();
@@ -77,15 +80,4 @@ export class RigBuilder {
     this.parts.push({ kind, joint: this.joint, local, colour: new Color(c) });
     return this;
   }
-}
-
-/** A seeded random stream in [0, 1), so a folk's fur and spikes are the same on every build. */
-export function seeded(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), s | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }

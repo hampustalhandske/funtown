@@ -1,7 +1,9 @@
-import { Color, Euler, Quaternion, Vector3 } from "three";
+import { Euler, Quaternion, Vector3 } from "three";
+import { GOLD, shade } from "./colours.ts";
 import type { Animal, Clothing, Costume } from "./folk.ts";
 import { hatParts, propParts, type Prop } from "./folk-dress.ts";
-import { RigBuilder, seeded, type Joint, type Rig } from "./folk-parts.ts";
+import { FOLK_SCALE, RigBuilder, type Joint, type Rig } from "./folk-parts.ts";
+import { rng } from "./noise.ts";
 
 /** Each animal's build: body, head and leg sizes, its fur (a cat's is picked by its seed) and its belly. */
 const ANIMALS: Record<Animal, { body: number; head: number; leg: number; fur: string | null; belly: string }> = {
@@ -11,9 +13,18 @@ const ANIMALS: Record<Animal, { body: number; head: number; leg: number; fur: st
   hedgehog: { body: 0.24, head: 0.26, leg: 0.06, fur: "#e8d6bc", belly: "#f4ece0" },
   owl: { body: 0.3, head: 0.28, leg: 0.06, fur: "#a08a74", belly: "#e8dcc8" },
 };
+/**
+ * The pointer's target for a folk of `animal`, in the town's units: an upright cylinder as wide as its body or head, whichever
+ * is wider, and as tall as the top of its head. It holds only its own body, so it never reaches over a neighbour.
+ */
+export function hitOf(animal: Animal): { radius: number; height: number } {
+  const a = ANIMALS[animal];
+  const top = a.leg + a.body * 1.05 + a.body + a.head * 1.7;
+  return { radius: Math.max(a.body, a.head * 1.08) * FOLK_SCALE, height: top * FOLK_SCALE };
+}
+
 const CAT_FUR = ["#e39a5a", "#9a9590", "#4a4446", "#efe2c8", "#b08a64", "#d9b48a"];
 const PINK = "#f0b8b0";
-const shade = (c: string, l: number) => `#${new Color(c).offsetHSL(0, 0, l).getHexString()}`;
 
 /** Two eyes on a head of radius `h`: whites with dark pupils looking ahead, each with a shine. */
 function eyes(b: RigBuilder, h: number, { spread, y, size, tall = 1.25, z }: { spread: number; y: number; size: number; tall?: number; z?: number }) {
@@ -41,7 +52,7 @@ function dress(b: RigBuilder, wear: Clothing[], body: number, by: number, colour
 
 /** A hedgehog's spikes over the back of its head (centred at `head`, radius `h`) and body (centred at `body`, radius `r`). */
 function spikes(b: RigBuilder, seed: number, head: Vector3, h: number, body: Vector3, r: number) {
-  const random = seeded(seed);
+  const random = rng(seed);
   const up = new Vector3(0, 1, 0);
   const tilt = new Euler();
   for (let k = 0; k < 90; k++) {
@@ -90,7 +101,7 @@ export function rigOf({ animal, hat, clothes }: Costume, colour: string, seed: n
   if (animal === "owl") {
     for (const sx of [-1, 1]) b.put("sph", [sx * H * 0.36, H * 0.02, H * 0.8], { s: [H * 0.42, H * 0.46, H * 0.2], c: a.belly });
     eyes(b, H, { spread: H * 0.37, y: H * 0.04, size: 1.3, z: H * 0.98 });
-    b.put("cone", [0, -H * 0.2, H * 0.98], { r: [Math.PI / 2 + 0.6, 0, 0], s: [0.045, 0.12, 0.045], c: "#e8b84a" });
+    b.put("cone", [0, -H * 0.2, H * 0.98], { r: [Math.PI / 2 + 0.6, 0, 0], s: [0.045, 0.12, 0.045], c: GOLD });
     for (const sx of [-1, 1]) {
       b.put("cone", [sx * H * 0.62, H * 0.82, 0], { r: [0, 0, -sx * 0.5], s: [0.07, 0.2, 0.07], c: dark });
       // The reviewer's round spectacles.
@@ -137,7 +148,7 @@ export function rigOf({ animal, hat, clothes }: Costume, colour: string, seed: n
   const hands = { L: hand(-1), R: hand(1) };
   for (const prop of props) propParts(b, prop, { hands }, colour);
   const joints: Record<Joint, Vector3> = { root: new Vector3(), head, armL: shoulder(-1), armR: shoulder(1), legL: hip(-1), legR: hip(1) };
-  return { parts: b.parts, joints, hands, hat: hatAt, sitDrop: a.leg * 0.9 };
+  return { parts: b.parts, joints, hands, sitDrop: a.leg * 0.9 };
 }
 
 /** A hat on its own, its base at the origin: for the kit page. */
@@ -147,5 +158,5 @@ export function hatRig(hat: Costume["hat"], colour: string): Rig {
   hatParts(b, hat, colour, origin);
   for (const p of b.parts) p.joint = "root";
   const joints: Record<Joint, Vector3> = { root: origin, head: origin, armL: origin, armR: origin, legL: origin, legR: origin };
-  return { parts: b.parts, joints, hands: { L: origin, R: origin }, hat: origin, sitDrop: 0 };
+  return { parts: b.parts, joints, hands: { L: origin, R: origin }, sitDrop: 0 };
 }

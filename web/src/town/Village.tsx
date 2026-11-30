@@ -8,8 +8,9 @@ import type { Drawn } from "./folk.ts";
 import { keyOf, type Placed } from "./layout.ts";
 import type { Walks } from "./walk.ts";
 import type { Door } from "./mark.ts";
-import { FOV, GROUND, Rig, Sun } from "./stage.tsx";
-import { TownScene, boundsOf } from "./TownScene.tsx";
+import { GROUND, Rig, Sun } from "./stage.tsx";
+import { TownScene } from "./TownScene.tsx";
+import { boundsOf, FOV } from "./view.ts";
 
 type Props = {
   /** The id of the king's chosen preset (`Town.avatar`); absent or unknown shows the default. */

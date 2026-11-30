@@ -1,26 +1,21 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
+import { char, folkOf as folk, house as houseOf, lead, town as townOf } from "./fixtures.ts";
 import { urgencyList, type Entry } from "../../web/src/needs.tsx";
 import { castleLocal, HILL, onPlateau, onStair, TREAD } from "../../web/src/town/hill.ts";
 import { HEAD_AT } from "../../web/src/town/court.ts";
-import { landHeight } from "../../web/src/town/island.ts";
+import { landHeight, SQUARE } from "../../web/src/town/island.ts";
 import { layout } from "../../web/src/town/layout.ts";
 
 const NOW = 100 * 60_000;
 const MIN = 60_000;
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
-  ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
-});
-const house = (project: string, leads: Lead[], parcels?: Parcel[]): House => ({ project, cwd: `/work/${project}`, leads, parcels, parcelsAt: NOW });
-const town = (houses: House[], over: Partial<Town> = {}): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] }, listedAt: NOW, ...over });
+const house = (project: string, leads: Lead[], parcels?: Parcel[]): House => houseOf(project, leads, { parcels, parcelsAt: NOW });
+const town = (houses: House[], over: Partial<Town> = {}): Town => townOf(houses, { listedAt: NOW, ...over });
 /** Asking for the user since `minutesAgo` minutes before NOW. */
 const asks = (minutesAgo: number, over: Partial<Character> = {}): Partial<Character> => ({ stage: "needs_you", needs: "question", since: NOW - minutesAgo * MIN, ...over });
 
 const place = (t: Town, lost = false, waiting: Entry[] = urgencyList(t, NOW)) => layout(t, waiting, NOW, lost);
 type Placed = ReturnType<typeof place>[number];
-type Folk = Extract<Placed, { kind: "lead" | "hat" }>;
-const folk = (all: Placed[]) => all.filter((p): p is Folk => p.kind === "lead" || p.kind === "hat");
 /** The characters in the line, head first. */
 const lineOf = (all: Placed[]) => folk(all).filter((f) => f.line).sort((a, b) => a.line!.place - b.line!.place);
 /** `n` leads asking, one per house, the first the oldest. */
@@ -59,6 +54,14 @@ describe("the line", () => {
     }
     const spots = line.map((f) => `${f.at.x.toFixed(3)},${f.at.z.toFixed(3)}`);
     expect(new Set(spots).size).toBe(spots.length);
+  });
+
+  test("a_line_of_twenty_four_stays_on_dry_land_and_out_of_the_well", () => {
+    // Catches rows that run through the well or on into the cove.
+    for (const f of lineOf(place(askers(24))).slice(7)) {
+      expect(landHeight(f.at.x, f.at.z), `${f.id} on land`).toBeGreaterThan(0.2);
+      expect(Math.hypot(f.at.x - SQUARE.x, f.at.z - SQUARE.z), `${f.id} out of the well`).toBeGreaterThan(0.9);
+    }
   });
 
   test("only_the_head_waves_its_flag_and_the_rest_hold_theirs_still", () => {

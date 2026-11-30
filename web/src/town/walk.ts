@@ -1,11 +1,13 @@
-import { LANE, LEAVE_MS, WALK_SPEED, type Drawn } from "./folk.ts";
+import { LANE, WALK_SPEED, type Drawn } from "./folk.ts";
+import { LEAVE_MS } from "./interior.ts";
 import { doorOf } from "./houses.ts";
 import { keyOf, type FolkPose } from "./layout.ts";
-import type { FlagMode, InLine } from "./line.ts";
+import { FOOT_PLACES, type FlagMode, type InLine } from "./line.ts";
 import { PILE_DROP } from "./court.ts";
-import { castleAt, castleLocal, HILL, onPlateau, onStair } from "./hill.ts";
-import { groundHeight, landHeight, SQUARE } from "./island.ts";
+import { castleLocal, castleSpot, HILL, onPlateau, onStair } from "./hill.ts";
+import { groundHeight, landHeight, squareEdge } from "./island.ts";
 import type { Spot } from "./layout.ts";
+import { LANES, laneLine } from "./village.ts";
 
 /**
  * The walks: how a folk gets from one place to another when its place changes between two layouts. A route is a short list
@@ -21,30 +23,21 @@ const GATE_U = 0.6;
 /** How far from its door a folk still counts as at its house, so its walk starts at the door. */
 const DOORYARD = 3;
 
-/** The village's three lanes, from their far ends in toward the square (see `lanes` in `village.ts`). */
-const LANES: Spot[][] = [
-  [{ x: -13.4, z: 1.6 }, { x: -6, z: 1.3 }, { x: 2.8, z: 1.0 }],
-  [{ x: -4.8, z: 15 }, { x: -2.7, z: 8.8 }, { x: -0.6, z: 2.6 }],
-  [{ x: 14.2, z: -1 }, { x: 10.3, z: -0.1 }, { x: 6.4, z: 0.8 }],
-];
+/** The ways in along the village's lanes: each lane's middle line from where a walker joins it (any of its points) to the square. */
+const WAYS_IN: Spot[][] = LANES.flatMap((lane) => {
+  const inward = laneLine(lane, 8).reverse();
+  return inward.slice(0, -1).map((_, k) => inward.slice(k));
+});
+/** From the line's rows at the stair's foot a place this near is a step up the line, straight; one further off is climbed to. */
+const STEP_UP = 2;
 /** Ground at least this high is dry enough to walk on. */
 const DRY = 0.1;
 
-/** Whether `s` is up at the castle: on its stair or its forecourt. */
-const castleSide = (s: Spot) => onStair(s.x, s.z) || onPlateau(s.x, s.z);
 const near = (a: Spot, b: Spot, d: number) => Math.hypot(a.x - b.x, a.z - b.z) < d;
-const spot = (u: number, w: number): Spot => {
-  const [x, z] = castleAt(u, w);
-  return { x, z };
-};
-
-/** The edge of the square on the way to `p` from its middle, or nothing when `p` is already inside it. */
-function squareEdge(p: Spot): Spot[] {
-  const d = Math.hypot(p.x - SQUARE.x, p.z - SQUARE.z);
-  const r = SQUARE.radius + 0.3;
-  return d <= r ? [] : [{ x: SQUARE.x + ((p.x - SQUARE.x) / d) * r, z: SQUARE.z + ((p.z - SQUARE.z) / d) * r }];
-}
-
+/** Whether `s` is in one of the line's places on the square, at the stair's foot. */
+const atFoot = (s: Spot) => FOOT_PLACES.some((place) => near(s, place, 0.7));
+/** Whether `s` is on the castle's side of the square: its forecourt, its stair or the line's rows at the stair's foot. */
+const castleSide = (s: Spot) => onStair(s.x, s.z) || onPlateau(s.x, s.z) || atFoot(s);
 /** The lowest ground along the legs from `start` through `stops`, sampled every quarter unit. */
 function lowest(start: Spot, stops: Spot[]): number {
   const route = [start, ...stops];
@@ -58,31 +51,36 @@ function lowest(start: Spot, stops: Spot[]): number {
 
 /**
  * The stops from `door` to the square's edge: straight when that stays dry, else the shortest of the lanes that does (in from
- * its far end), else whichever stays highest.
+ * any point of it), else whichever stays highest.
  */
 function wayToSquare(door: Spot): Spot[] {
-  const ways = [[], ...LANES].map((lane) => [...lane, ...squareEdge(lane[lane.length - 1] ?? door)]);
+  const ways = [[], ...WAYS_IN].map((lane) => {
+    const edge = squareEdge(lane[lane.length - 1] ?? door);
+    return edge === null ? lane : [...lane, edge];
+  });
   const scored = ways.map((stops) => ({ stops, low: lowest(door, stops), length: routeLength([door, ...stops]) }));
   const dry = scored.filter((w) => w.low >= DRY).sort((a, b) => a.length - b.length);
   return (dry[0] ?? scored.sort((a, b) => b.low - a.low)[0]).stops;
 }
 
 /**
- * The stops of a walk from `from` to `to`. Between the village and the castle: `door` first (when `from` stands by it), the
- * edge of the square toward it, the stair's foot, the stair's right half up to the tread of `to` (or the forecourt's edge), and
- * `to`; coming down is that backwards. Anywhere else it is straight. `door` is the walker's house door, null for none.
+ * The stops of a walk from `from` to `to`. Between the village and the castle's side: `door` first (when `from` stands by it),
+ * a lane when the straight way is wet, the edge of the square, and then `to` when it is a place in the line at the stair's foot;
+ * else the stair's foot, its right half up to the tread of `to` (or the forecourt's edge), and `to`. Coming down is that
+ * backwards. Between the stair's foot and a place further up than the next, the same right half. Anywhere else it is straight. `door` is the walker's house door, null for none.
  */
 export function routeOf(from: Spot, to: Spot, door: Spot | null): Spot[] {
   const [up, high] = [castleSide(to), castleSide(from)];
-  if (up === high) return [from, to];
-  if (high) return [...routeOf(to, from, door)].reverse();
+  if (up === high && (!up || atFoot(from) === atFoot(to) || near(from, to, STEP_UP))) return [from, to];
+  if (up === high ? atFoot(to) : high) return [...routeOf(to, from, door)].reverse();
   const stops = [from];
-  if (door !== null && near(from, door, DOORYARD)) {
+  if (!high && door !== null && near(from, door, DOORYARD)) {
     if (!near(from, door, 1e-6)) stops.push(door);
     stops.push(...wayToSquare(door));
   }
-  stops.push(spot(GATE_U, HILL.stair.foot + 0.8));
-  stops.push(spot(GATE_U, onStair(to.x, to.z) ? castleLocal(to.x, to.z)[1] : HILL.edge - 0.1));
+  if (atFoot(to)) return [...stops, to];
+  stops.push(castleSpot(GATE_U, HILL.stair.foot + 0.8));
+  stops.push(castleSpot(GATE_U, onStair(to.x, to.z) ? castleLocal(to.x, to.z)[1] : HILL.edge - 0.1));
   stops.push(to);
   return stops;
 }
@@ -146,8 +144,6 @@ export function carrying(walks: Walks, now: number): Map<string, string> {
   for (const [key, walk] of walks) if (going(walks, key, now) !== undefined && walk.carry !== undefined && now < dropEnd(walk)!) held.set(walk.carry.parcel, key);
   return held;
 }
-/** Whether any walk is going at `now`: the signal the frame pace reads. */
-export const anyWalking = (walks: Walks, now: number): boolean => [...walks.keys()].some((key) => going(walks, key, now) !== undefined);
 /** The next moment after `now` when what a walk shows changes (a parcel laid, a walk over), in ms; Infinity when none will. The page draws again then. */
 export const nextChange = (walks: Walks, now: number): number =>
   Math.min(...[...walks.values()].flatMap((walk) => [dropEnd(walk) ?? 0, walkEnd(walk)].filter((t) => t > now)), Infinity);
@@ -224,5 +220,5 @@ export function drawnFlag(p: { pose: FolkPose; line?: InLine }, gait: Gait | und
   return gait === "up" ? "still" : gait === "home" ? "furled" : (p.line?.flag ?? null);
 }
 
-/** What the hidden list says of a folk that goes `gait`: whether it climbs or heads home; null for any other. */
+/** What the hidden list says of a folk that goes `gait`: that it climbs, heads home or carries a parcel; null for any other. */
 export const walkWords = (gait: Gait | undefined): string | null => (gait === "up" ? "walking up" : gait === "home" ? "walking home" : gait === "carry" ? "carrying a parcel" : gait === "back" ? "walking home" : null);

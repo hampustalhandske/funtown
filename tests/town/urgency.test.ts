@@ -1,20 +1,14 @@
 import { describe, expect, test } from "vitest";
-import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
+import type { Character, House, Parcel, Town } from "../../server/types.ts";
+import { char, house, lead, parcel, town } from "./fixtures.ts";
 import { characterEntries, urgencyList } from "../../web/src/needs.tsx";
 import { layout } from "../../web/src/town/layout.ts";
 import { doorOf } from "../../web/src/town/houses.ts";
 
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
-  ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
-});
-const house = (project: string, leads: Lead[]): House => ({ project, cwd: `/work/${project}`, leads });
-const town = (houses: House[]): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] } });
 const needs = (need: string, since: number, over: Partial<Character> = {}): Partial<Character> => ({ stage: "needs_you", needs: need, since, ...over });
 
 const NOW = 1_000_000;
 const ids = (t: Town) => urgencyList(t, NOW).map((w) => (w.kind === "pr" ? w.key : w.id));
-const parcel = (number: number, over: Partial<Parcel> = {}): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks: "green", ...over });
 const withParcels = (h: House, parcels: Parcel[], over: Partial<House> = {}): House => ({ ...h, parcels, parcelsAt: NOW - 1000, ...over });
 
 /** Every tier at once; each id says its tier, `since` is the order inside it. */
@@ -88,19 +82,21 @@ describe("urgencyList", () => {
     expect(pose).toEqual({ rest: "rest", ask: "wait", limit: "stuck" });
   });
 
-  test("a_resting_lead_stands_by_its_own_door_clear_of_the_parcels_and_the_rack", async () => {
-    // Catches a resting lead placed off to one side, where it reads as any other lead at the house.
-    const t = town([
-      house("alpha", [lead("rest", needs("turn ended", 1), [char("hat")]), lead("worker")]),
-    ]);
-    t.houses[0].parcels = [{ number: 1, title: "PR", url: "https://example.test/1", draft: false, checks: "none" }];
+  test("a_resting_lead_stands_in_front_of_its_own_door_clear_of_the_parcels_and_its_house_folk_whichever_way_the_house_faces", async () => {
+    // Catches a resting lead placed off to one side, where it reads as any other lead at the house. Six houses face six ways.
+    const t = town(["alpha", "beta", "gamma", "delta", "epsilon", "zeta"].map((name, i) =>
+      house(name, [lead(`rest${i}`, needs("turn ended", 1), [char(`hat${i}`)]), lead(`worker${i}`)], { parcels: [parcel(i + 1, { checks: "running" })] })));
     const all = layout(t, urgencyList(t, NOW), NOW, false);
-    const building = all.find((p) => p.kind === "building")!;
-    const door = doorOf(building);
-    const rest = all.find((p) => p.kind === "lead" && p.id === "rest")!.at;
-    expect(Math.hypot(rest.x - door.x, rest.z - door.z)).toBeLessThan(0.7);
-    for (const p of all.filter((p) => p.kind === "parcel" || p.kind === "hat" || (p.kind === "lead" && p.id !== "rest"))) {
-      expect(Math.hypot(p.at.x - rest.x, p.at.z - rest.z), p.kind).toBeGreaterThanOrEqual(0.55);
+    for (const building of all.filter((p) => p.kind === "building")) {
+      const door = doorOf(building);
+      const rest = all.find((p) => p.kind === "lead" && p.cwd === building.cwd && p.id.startsWith("rest"))!.at;
+      expect(Math.hypot(rest.x - door.x, rest.z - door.z), `${building.cwd} by its door`).toBeLessThan(0.6);
+      // In front of the door: further out along the way the house faces than the door is.
+      const out = (p: { x: number; z: number }) => (p.x - building.at.x) * Math.sin(building.facing) + (p.z - building.at.z) * Math.cos(building.facing);
+      expect(out(rest), `${building.cwd} in front of its door`).toBeGreaterThan(out(door));
+      for (const p of all.filter((p) => "cwd" in p && p.cwd === building.cwd && (p.kind === "parcel" || p.kind === "hat" || (p.kind === "lead" && p.at !== rest)))) {
+        expect(Math.hypot(p.at.x - rest.x, p.at.z - rest.z), p.kind).toBeGreaterThanOrEqual(0.55);
+      }
     }
   });
 

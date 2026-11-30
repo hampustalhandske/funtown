@@ -17,7 +17,7 @@ export function useLight(): Light {
 
 let texture: CanvasTexture | null = null;
 /** A soft round glow, white at its heart and clear at its edge, drawn once on a canvas. */
-function glowTexture(): CanvasTexture {
+export function glowTexture(): CanvasTexture {
   if (texture) return texture;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 64;

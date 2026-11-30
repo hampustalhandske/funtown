@@ -35,6 +35,11 @@ const [sin, cos] = [Math.sin(CASTLE_TURN), Math.cos(CASTLE_TURN)];
 
 /** The world point [x, z] of a place in the castle's frame. */
 export const castleAt = (u: number, w: number): [number, number] => [CASTLE.x + cos * u + sin * w, CASTLE.z - sin * u + cos * w];
+/** The same as a spot on the ground. */
+export const castleSpot = (u: number, w: number) => {
+  const [x, z] = castleAt(u, w);
+  return { x, z };
+};
 /** The castle-frame place [u, w] of a world point. */
 export function castleLocal(x: number, z: number): [number, number] {
   const [dx, dz] = [x - CASTLE.x, z - CASTLE.z];

@@ -1,7 +1,5 @@
 import { smooth } from "./noise.ts";
-
-/** A direction as x, y, z: unit length. */
-export type Vec3 = [number, number, number];
+import type { Vec } from "./parts.tsx";
 
 /** The part of the day: night until 06:00, dawn to 07:00, day to 19:00, dusk to 20:00, then night. */
 export type Band = "night" | "dawn" | "day" | "dusk";
@@ -19,14 +17,14 @@ export type Light = {
    * The shadow-casting light: the sun by day and the moon by night, crossing over each other through dusk and dawn. It always
    * comes from the viewer's side (`from[2] > 0`) and above, so the faces the viewer sees are the lit ones.
    */
-  key: { from: Vec3; colour: string; intensity: number };
+  key: { from: Vec; colour: string; intensity: number };
   /** The hemisphere light that fills the shade: from the sky above, from the ground below. */
   fill: { sky: string; ground: string; intensity: number };
   /**
    * The sky dome and the haze the sea fades into (`horizon`). `sun` and `moon` are the discs' directions as drawn: in front of the
    * camera, which looks away from the viewer's side. `night` is how much of the moon's disc shows, 0 to 1.
    */
-  sky: { top: string; horizon: string; glow: string; sun: Vec3; moon: Vec3; night: number };
+  sky: { top: string; horizon: string; glow: string; sun: Vec; moon: Vec; night: number };
   /** The sea's colours and how much light it takes (1 by day). */
   sea: { deep: string; shallow: string; foam: string; light: number };
 };
@@ -71,7 +69,7 @@ function lookAt(day: number): Look {
   return out as Look;
 }
 
-const unit = ([x, y, z]: Vec3): Vec3 => {
+const unit = ([x, y, z]: Vec): Vec => {
   const length = Math.hypot(x, y, z);
   return [x / length, y / length, z / length];
 };
@@ -79,7 +77,7 @@ const unit = ([x, y, z]: Vec3): Vec3 => {
 const SUNRISE = 6.5 * 60;
 const SUNSET = 19.5 * 60;
 /** Where the sun or moon is `along` its way (0 rising in the east, 1 setting in the west) and how high it climbs: its direction from the town. */
-const course = (along: number, floor: number, climb: number): Vec3 => unit([0.45 + 1.1 * (2 * along - 1), floor + climb * Math.sin(Math.PI * along), 0.55]);
+const course = (along: number, floor: number, climb: number): Vec => unit([0.45 + 1.1 * (2 * along - 1), floor + climb * Math.sin(Math.PI * along), 0.55]);
 
 /**
  * The town's light at a local clock time, a pure function of the hour and minute. Night until 06:00, dawn from 06:00 to 07:00, day
@@ -96,7 +94,7 @@ export function lightAt(at: Date): Light {
   const sun = course(Math.min(1, Math.max(0, (minute - SUNRISE) / (SUNSET - SUNRISE))), 0.12, 0.88);
   const moon = course(Math.min(1, Math.max(0, ((minute - 1140 + 1440) % 1440) / 720)), 0.35, 0.45);
   const toMoon = 1 - smooth(0.3, 0.7, day);
-  const from = unit([0, 1, 2].map((i) => mixNumber(sun[i], moon[i], toMoon)) as Vec3);
+  const from = unit([0, 1, 2].map((i) => mixNumber(sun[i], moon[i], toMoon)) as Vec);
 
   const night = 1 - day;
   return {

@@ -9,15 +9,15 @@ import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 /**
  * The sea: deep blue far out, shallow teal near the land, rings of foam rolling in and a white edge at the shore, all read
  * from `heights`, the island's ground height over a `size`-wide square centred on the origin, stored as (height + 4) / 8.
- * It fogs itself into the horizon colour between `fog` near and far; set `time` and `camera` each frame.
+ * It fogs itself into the horizon colour from `uFogNear` to `uFogFar` away; set both, `uTime` and `uCam` each frame.
  */
-export function seaMaterial(heights: DataTexture, size: number, fog: [near: number, far: number]): ShaderMaterial {
+export function seaMaterial(heights: DataTexture, size: number): ShaderMaterial {
   heights.magFilter = heights.minFilter = LinearFilter;
   return new ShaderMaterial({
     uniforms: {
       uH: { value: heights }, uSize: { value: size }, uTime: { value: 0 }, uCam: { value: new Vector3() }, uLight: { value: 1 },
       uDeep: { value: new Color() }, uShallow: { value: new Color() }, uFoam: { value: new Color() },
-      uFogColor: { value: new Color() }, uFogNear: { value: fog[0] }, uFogFar: { value: fog[1] },
+      uFogColor: { value: new Color() }, uFogNear: { value: 0 }, uFogFar: { value: 1 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vW;
@@ -109,39 +109,31 @@ export function hullOf(geometry: BufferGeometry): BufferGeometry {
   return hull;
 }
 
-const inks = new Map<string, ShaderMaterial>();
 /**
  * The ink outline: the back faces of a hull (`hullOf`) pushed `width` world units out along their normals, in `colour`. One
  * material serves plain meshes and instanced ones (an InstancedMesh sharing its parts' instance matrices).
  */
-export function inkMaterial(colour: string, width: number): ShaderMaterial {
-  const key = `${colour}/${width}`;
-  let ink = inks.get(key);
-  if (!ink) {
-    ink = new ShaderMaterial({
-      side: BackSide,
-      uniforms: { uColor: { value: new Color(colour) }, uWidth: { value: width } },
-      vertexShader: /* glsl */ `
-        uniform float uWidth;
-        void main() {
-          vec3 p = position;
-          vec3 n = normal;
-          #ifdef USE_INSTANCING
-            p = (instanceMatrix * vec4(p, 1.0)).xyz;
-            n = mat3(instanceMatrix) * n;
-          #endif
-          vec4 world = modelMatrix * vec4(p, 1.0);
-          world.xyz += normalize(mat3(modelMatrix) * n) * uWidth;
-          gl_Position = projectionMatrix * viewMatrix * world;
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uColor;
-        void main() { gl_FragColor = vec4(uColor, 1.0); }`,
-    });
-    inks.set(key, ink);
-  }
-  return ink;
-}
+export const inkMaterial = (colour: string, width: number) =>
+  new ShaderMaterial({
+    side: BackSide,
+    uniforms: { uColor: { value: new Color(colour) }, uWidth: { value: width } },
+    vertexShader: /* glsl */ `
+      uniform float uWidth;
+      void main() {
+        vec3 p = position;
+        vec3 n = normal;
+        #ifdef USE_INSTANCING
+          p = (instanceMatrix * vec4(p, 1.0)).xyz;
+          n = mat3(instanceMatrix) * n;
+        #endif
+        vec4 world = modelMatrix * vec4(p, 1.0);
+        world.xyz += normalize(mat3(modelMatrix) * n) * uWidth;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      void main() { gl_FragColor = vec4(uColor, 1.0); }`,
+  });
 
 /**
  * One pass of the tilt-shift blur, for three's ShaderPass: a 9-tap Gaussian along `uDir`, none inside a band `uBand` either

@@ -1,13 +1,19 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas, useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { Html, OrbitControls } from "@react-three/drei";
-import { TONES } from "./kit/clay.tsx";
+import { castleHill } from "./castle.ts";
+import { CASTLE, CASTLE_TURN, HILL } from "./hill.ts";
+import { houseParts } from "./houseParts.ts";
+import { VARIANTS, type Variant } from "./houses.ts";
+import { groundHeight } from "./island.ts";
+import { PartList, Parts } from "./parts.tsx";
+import { Clay, TONES } from "./kit/clay.tsx";
 import { Hat } from "./kit/hats.tsx";
 import { PALETTE, ROLE_HATS, type HatKind } from "./kit/palette.ts";
 import { Door, Floor, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, Whiteboard } from "./kit/classroom.tsx";
-import { Castle, Desk, Figure, GroundTile, HouseModel, Parcel } from "./kit/parts.tsx";
+import { Figure, Parcel } from "./kit/parts.tsx";
 import { actOf, type Act } from "./acts.ts";
 import { costumeOf } from "./folk.ts";
 import { Animal, FolkLayer, HatModel } from "./Folk.tsx";
@@ -69,6 +75,33 @@ function FitWidth() {
   return null;
 }
 
+/** The castle hill's stonework, built once. */
+const CASTLE_PARTS = castleHill().parts;
+/** How big the castle is shown next to the other parts. */
+const CASTLE_SCALE = 0.4;
+
+/** A house of the village of `variant`, in the project `colour`, standing on the kit's floor. */
+function House({ variant, colour }: { variant: Variant; colour: string }) {
+  const parts = useMemo(() => {
+    const list = new PartList();
+    houseParts(list, { cwd: variant, colour, at: { x: 0, z: 0 }, facing: 0, variant });
+    return list.parts;
+  }, [variant, colour]);
+  return <group position={[0, -groundHeight(0, 0), 0]}><Parts parts={parts} /></group>;
+}
+
+/** The castle with its forecourt and grand stair, on a plain drum in place of its hill. */
+function CastleOnHill() {
+  return (
+    <group scale={CASTLE_SCALE}>
+      <Clay colour="#8cc06b" position={[0, HILL.top / 2 - 0.05, HILL.setBack]} scale={[HILL.across, 1, HILL.deep]}><cylinderGeometry args={[1, 1.2, HILL.top, 32]} /></Clay>
+      <group rotation={[0, -CASTLE_TURN, 0]}>
+        <group position={[-CASTLE.x, 0, -CASTLE.z]}><Parts parts={CASTLE_PARTS} /></group>
+      </group>
+    </group>
+  );
+}
+
 /** The kit preview: every part laid out in rows, tallest at the back, the camera slowly circling them. */
 function Preview() {
   return (
@@ -80,13 +113,11 @@ function Preview() {
         <planeGeometry args={[80, 80]} />
         <meshLambertMaterial color="#efe6d6" />
       </mesh>
-      <Row z={-8} gap={2.6} items={PALETTE.map((c) => [`house ${c}`, <HouseModel colour={c} />, 1.8])} />
-      <Row z={-3.5} gap={3.5} items={[
-        ["ground tile", <GroundTile />, 0], ["castle", <Castle />, 2.4], ["desk", <Desk />, 0.6], ["parcel", <Parcel />, 0.5],
-      ]} />
+      <group position={[3.5, 0, -6]}><Row z={0} gap={5} items={VARIANTS.map((variant, i) => [`house, ${variant}`, <House variant={variant} colour={PALETTE[i]} />, 3.6])} /></group>
+      <group position={[-13, 0, -12]}><Row z={0} gap={1} items={[["castle", <CastleOnHill />, 4.4]]} /></group>
       <Row z={-1} gap={3.5} items={[
         ["student desk", <><StudentDesk /><SeatedFigure colour={PALETTE[3]} hat="hardhat" /></>, 1.9], ["teacher's desk", <TeacherDesk width={2} />, 0.6],
-        ["table", <Table width={2} depth={0.8} />, 0.6], ["door", <Door />, 1.2], ["floor", <Floor width={2} depth={2} />, 0],
+        ["table", <Table width={2} depth={0.8} />, 0.6], ["door", <Door />, 1.2], ["floor", <Floor width={2} depth={2} />, 0], ["parcel", <Parcel />, 0.5],
       ]} />
       <Row z={-11.5} gap={7} items={[["whiteboard", <group position={[0, 1.4, 0]}><Whiteboard /></group>, 2.7], ["wall", <Wall length={2} height={1.6} />, 1.6]]} />
       <Row z={1} gap={2.6} items={HATS.map(([hat, role], i) => [role, <Figure colour={PALETTE[i]} hat={hat} />, 1.8])} />

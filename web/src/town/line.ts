@@ -1,6 +1,6 @@
 import type { Entry } from "../needs.tsx";
-import { HEAD } from "./court.ts";
-import { castleAt, CASTLE_TURN, HILL, TREAD } from "./hill.ts";
+import { HEAD_AT } from "./court.ts";
+import { castleSpot, CASTLE_TURN, HILL, TREAD } from "./hill.ts";
 import type { Spot } from "./layout.ts";
 
 /**
@@ -30,26 +30,32 @@ export function postureOf(since: number, now: number): Posture {
 }
 
 /** Where the line goes: the stair head's place, the tread places' `u` on the left half, and the foot rows on the square. */
-const LINE = { headW: HILL.edge - 0.4, u: -0.58, every: 3, firstTread: 2, foot: { w: HILL.stair.foot + 0.75, across: 3, u: -0.55, gap: 0.65 } };
+const LINE = { headW: HILL.edge - 0.4, u: -0.58, every: 3, firstTread: 2 };
+/**
+ * The places on the square, in order, as [u, how far past the stair's foot]: short rows round the well, its benches and the
+ * climbers' way to the stair, at least 0.9 apart and all on dry ground.
+ */
+const FOOT: [u: number, out: number][] = [
+  [-0.55, 0.6], [-1.45, 0.6], [-2.35, 0.6], [-1.45, 1.5], [-1.45, 2.4],
+  [-0.55, 3.3], [0.35, 3.3], [-1.45, 4.2], [-0.55, 4.2], [0.35, 4.2], [1.25, 4.2], [2.15, 4.2],
+  [-1.45, 5.1], [-0.55, 5.1], [0.35, 5.1], [1.25, 5.1], [2.15, 5.1],
+];
 /** How many places the stair holds: every third tread from the third, down to the bottom one. */
 const ON_STAIR = Math.floor((HILL.stair.steps - 1 - LINE.firstTread) / LINE.every) + 1;
 
-/** A castle-frame place as a spot on the ground. */
-const at = (u: number, w: number): Spot => {
-  const [x, z] = castleAt(u, w);
-  return { x, z };
-};
-
-/** The i-th place in the line: the table, the stair head, every third tread down the left half, then rows of three on the square below the stair's foot, stepping left. */
+/** The i-th place in the line: the table, the stair head, every third tread down the left half, then `FOOT` on the square. Anyone past its last place stands in the gaps between its places, from the first. */
 export function linePlace(i: number): Spot {
-  if (i === 0) return at(HEAD.u, HEAD.w);
-  if (i === 1) return at(LINE.u, LINE.headW);
+  if (i === 0) return HEAD_AT;
+  if (i === 1) return castleSpot(LINE.u, LINE.headW);
   const k = i - 2;
-  if (k < ON_STAIR) return at(LINE.u, HILL.edge + TREAD * (LINE.firstTread + 0.5 + LINE.every * k));
+  if (k < ON_STAIR) return castleSpot(LINE.u, HILL.edge + TREAD * (LINE.firstTread + 0.5 + LINE.every * k));
   const r = k - ON_STAIR;
-  const { foot } = LINE;
-  return at(foot.u - foot.gap * (r % foot.across), foot.w + foot.gap * Math.floor(r / foot.across));
+  const [u, out] = FOOT[r % FOOT.length];
+  const between = 0.45 * Math.floor(r / FOOT.length);
+  return castleSpot(u + between, HILL.stair.foot + out + between);
 }
+/** The line's places on the square, which stay clear of everyone who isn't in it. */
+export const FOOT_PLACES: Spot[] = FOOT.map(([u, out]) => castleSpot(u, HILL.stair.foot + out));
 
 /** Everyone in the line faces up the stair, toward the thrones. */
 export const LINE_FACING = CASTLE_TURN + Math.PI;

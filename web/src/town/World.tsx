@@ -13,17 +13,14 @@ import type { Light } from "./light.ts";
 import { rng } from "./noise.ts";
 import { GLASS, STEPS } from "./parts.tsx";
 import { TILT_SHIFT, heightTexture, seaMaterial, skyMaterial } from "./shaders.ts";
+import { FOCUS, groundDistance, hazeFor } from "./view.ts";
 
-/** Fog from this far out to that, in the horizon's colour, so the sea fades into haze. */
-const FOG: [number, number] = [70, 240];
 const SIZE = 2 * REACH;
 /** The terrain's cells along each side, about three to a unit. */
 const CELLS = 256;
 /** How far the key light (the sun or the moon) sits from the island's middle, and the half-width its shadow covers. */
 const SUN_DISTANCE = 70;
 const SHADOW_REACH = 34;
-/** The tilt-shift's sharp band: its middle and half-height as shares of the screen's height from the bottom. */
-const FOCUS = { middle: 0.56, band: 0.2 };
 
 let terrain: PlaneGeometry | null = null;
 /** The island's one terrain mesh: heights from `landHeight`, coloured by height and slope. Made once. */
@@ -41,8 +38,10 @@ function terrainGeometry(): PlaneGeometry {
 }
 
 let sea: ShaderMaterial | null = null;
+/** Where the camera looks, worked out each frame. */
+const facing = new Vector3();
 /** The sea's material, which reads the island's heights once. */
-const seaOf = () => (sea ??= seaMaterial(heightTexture(landHeight, SIZE, CELLS), SIZE, FOG));
+const seaOf = () => (sea ??= seaMaterial(heightTexture(landHeight, SIZE, CELLS), SIZE));
 
 const sky = skyMaterial();
 /** Seven hundred stars on the sky's upper half, the same every load. */
@@ -63,7 +62,7 @@ const GROUND_MATERIAL = new MeshToonMaterial({ vertexColors: true, gradientMap: 
 
 /**
  * The island's world in `light` (from `lightAt`): terrain, sea, sky with its stars and moon, one key light (the sun or the moon)
- * with its 4096 shadow map over the whole island, a sky-and-ground fill, fog in the horizon colour, the window glass lit as
+ * with its 4096 shadow map over the whole island, a sky-and-ground fill, fog in the horizon colour as far off as the camera's distance asks (`hazeFor`), the window glass lit as
  * `light.lamps` says, and the post passes (a multisampled target, the tilt-shift, the output pass). It takes over the canvas's
  * drawing while it is shown and gives it back, with the fog and tone mapping it changed, when it goes.
  */
@@ -77,7 +76,7 @@ export function World({ light }: { light: Light }) {
   useEffect(() => {
     const [toneMapping, fog] = [gl.toneMapping, scene.fog];
     gl.toneMapping = NoToneMapping;
-    scene.fog = new Fog(light.sky.horizon, ...FOG);
+    scene.fog = new Fog(light.sky.horizon);
     return () => {
       gl.toneMapping = toneMapping;
       scene.fog = fog;
@@ -135,6 +134,11 @@ export function World({ light }: { light: Light }) {
     stars.current!.position.copy(camera.position);
     water.uniforms.uTime.value = clock.elapsedTime;
     water.uniforms.uCam.value.copy(camera.position);
+    // The haze keeps its distance from the village however far back the camera stands.
+    const [near, far] = hazeFor(groundDistance(camera.position.y, camera.getWorldDirection(facing).y));
+    Object.assign(scene.fog as Fog, { near, far });
+    water.uniforms.uFogNear.value = near;
+    water.uniforms.uFogFar.value = far;
     composer.render(delta);
   }, 1);
 

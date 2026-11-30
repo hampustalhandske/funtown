@@ -27,6 +27,8 @@ test("an_arrow_marks_the_house_and_its_plate_names_it_and_escape_takes_it_away",
   await openOneHouse(page);
   await page.keyboard.press("ArrowRight");
   await expect(plate(page)).toHaveCount(1);
+  // The plate is on the page for all to read, so a check that finds no words would see it.
+  expect((await visibleWords(page)).join(" ")).toContain("harbour-house");
   await page.keyboard.press("Escape");
   await expect(plate(page)).toHaveCount(0);
 });

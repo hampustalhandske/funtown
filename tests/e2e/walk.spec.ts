@@ -1,26 +1,19 @@
-import { expect, test, type Page } from "@playwright/test";
-import { house, lead, panel, stubStream, town, waiting } from "./stream.ts";
+import { expect, test } from "@playwright/test";
+import { askCard, house, item, lead, panel, stubStream, town, waiting } from "./stream.ts";
 
 // The walk between a house and the castle. The town is a canvas, so these read the hidden list that says what the picture shows.
 
 const MIN = 60_000;
 const PROJECTS: [string, number][] = [["alpha", 14], ["beta", 6], ["gamma", 1]];
-/** A card held for lead `lead`'s question in `/work/<project>`. */
-const card = (id: string, project: string) => ({
-  id: `card-${id}`, lead: id, agent: null, kind: "question", tool: "AskUserQuestion", cwd: `/work/${project}`, at: Date.now(),
-  input: { questions: [{ question: `Which way for ${project}?`, header: "Way", multiSelect: false, options: [{ label: "Left", description: "" }, { label: "Right", description: "" }] }] },
-  severity: { level: "low", reason: "", source: "kind" },
-});
 /** The three houses; the leads of the projects in `asking` ask since their minutes, with a card each, the others work. */
 function state(asking: string[]) {
   const id = (project: string) => `${project.slice(0, 1)}1`;
   return town(
     PROJECTS.map(([project, minutes]) =>
       house(project, [asking.includes(project) ? waiting(id(project), `lead-${project}`, Date.now() - minutes * MIN, { needs: "question" }) : lead({ id: id(project), name: `lead-${project}` })])),
-    asking.map((project) => card(id(project), project)),
+    asking.map((project) => askCard(id(project), project)),
   );
 }
-const item = (page: Page, name: RegExp) => page.getByRole("list", { name: "Town" }).getByRole("button", { name });
 
 test("a_new_ask_opens_its_card_at_once_while_its_character_walks_up_and_it_waves_only_at_the_table", async ({ page }) => {
   // Catches a walk that holds the card back until the character arrives, or a loud flag that waves on the stair.

@@ -7,6 +7,9 @@ const channel = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 
 /** How blue a colour reads next to how red it is: positive for a night's deep blue, negative for orange. */
 const blueness = (hex: string) => channel(hex, 2) - channel(hex, 0);
 
+/** How bright a colour reads, 0 to 255. */
+const luma = (hex: string) => 0.2126 * channel(hex, 0) + 0.7152 * channel(hex, 1) + 0.0722 * channel(hex, 2);
+
 describe("the bands", () => {
   test("night_holds_until_six_dawn_runs_to_seven_day_to_seven_in_the_evening_dusk_to_eight_then_night", () => {
     const bands: [number, number, string][] = [[0, 0, "night"], [5, 59, "night"], [6, 0, "dawn"], [6, 59, "dawn"], [7, 0, "day"], [12, 0, "day"], [18, 59, "day"], [19, 0, "dusk"], [19, 59, "dusk"], [20, 0, "night"], [23, 59, "night"]];
@@ -54,10 +57,11 @@ describe("windows and lamps", () => {
 });
 
 describe("the sky and the sea", () => {
-  test("by_day_the_sky_is_blue_and_the_shallows_turquoise", () => {
+  test("by_day_the_sky_and_the_sea_are_bright_and_blue_with_no_stars", () => {
     const noon = at(13, 0);
-    expect(noon.sky.top).toBe("#56a2e6");
-    expect(noon.sea.shallow).toBe("#82d8d2");
+    expect(blueness(noon.sky.top)).toBeGreaterThan(40);
+    expect(luma(noon.sky.top)).toBeGreaterThan(luma(at(23).sky.top) * 2);
+    expect(luma(noon.sea.shallow)).toBeGreaterThan(luma(noon.sea.deep));
     expect(noon.stars).toBe(0);
     expect(noon.sea.light).toBe(1);
   });
@@ -79,6 +83,23 @@ describe("the sky and the sea", () => {
     expect(at(19, 30).stars).toBeGreaterThan(0);
     expect(at(19, 30).stars).toBeLessThan(1);
     expect(at(7, 0).stars).toBe(0);
+  });
+});
+
+describe("how bright the town is", () => {
+  test("it_is_bright_by_day_dimmer_at_dusk_and_dark_at_night_in_every_light_it_is_drawn_with", () => {
+    // Catches a light that follows the wrong band of the clock, or one part of it that stays at day when the rest goes dark.
+    const [day, dusk, night] = [at(13), at(19, 30), at(23)];
+    const parts: Record<string, (l: typeof day) => number> = {
+      "the key light": (l) => l.key.intensity * luma(l.key.colour),
+      "the fill": (l) => l.fill.intensity * luma(l.fill.sky),
+      "the sea": (l) => l.sea.light,
+      "the sky": (l) => luma(l.sky.top),
+    };
+    for (const [name, of] of Object.entries(parts)) {
+      expect(of(dusk), `${name} at dusk`).toBeLessThan(of(day));
+      expect(of(night), `${name} at night`).toBeLessThan(of(dusk));
+    }
   });
 });
 
@@ -105,8 +126,8 @@ describe("the key light", () => {
   });
 
   test("it_is_bright_and_warm_white_by_day_dimmer_and_blue_at_night", () => {
-    expect(at(13, 0).key.intensity).toBe(2.5);
-    expect(at(23, 0).key.intensity).toBeLessThan(1);
+    expect(at(23, 0).key.intensity).toBeLessThan(at(13, 0).key.intensity * 0.5);
+    expect(blueness(at(13, 0).key.colour)).toBeLessThan(0);
     expect(blueness(at(23, 0).key.colour)).toBeGreaterThan(0);
   });
 });

@@ -1,3 +1,4 @@
+import { GOLD } from "./colours.ts";
 import { CASTLE, CASTLE_TURN, HILL, TREAD, castleAt, treadHeight } from "./hill.ts";
 import { groundHeight, landHeight } from "./island.ts";
 import { PartList } from "./parts.tsx";
@@ -8,6 +9,7 @@ const CAP = "#d6cebf";
 const SLATE = "#5f7088";
 const TREADS = ["#d8d0c1", "#d2c9b9", "#ddd6c8"];
 const PAVING = ["#cfc6b6", "#c6bdab", "#d6cebf"];
+const MORTAR = "#a89f8e";
 /** The castle's front: its gate steps reach this far forward of its middle. */
 const CASTLE_FRONT = 2.2;
 /** How tall the castle stands above the plateau, to the tips of its front towers. */
@@ -45,11 +47,11 @@ function castle(list: PartList) {
   list.put("cyl", [0, 1.55, 1.22], { r: [Math.PI / 2, 0, 0], s: [1.1, 0.1, 1.1], c: "#8f8377" });
   list.put("box", [0, 0.85, 1.27], { s: [0.86, 1.2, 0.08], c: "#8a5a3a" });
   list.put("cyl", [0, 1.45, 1.27], { r: [Math.PI / 2, 0, 0], s: [0.86, 0.08, 0.86], c: "#8a5a3a" });
-  for (const y of [0.55, 0.95, 1.35]) for (const sx of [-1, 1]) list.put("sph", [sx * 0.26, y, 1.32], { s: 0.07, c: "#e8b84a" });
+  for (const y of [0.55, 0.95, 1.35]) for (const sx of [-1, 1]) list.put("sph", [sx * 0.26, y, 1.32], { s: 0.07, c: GOLD });
   for (let k = 0; k < 3; k++) list.put("box", [0, 0.2 - k * 0.14, 1.5 + k * 0.28], { s: [1.5, 0.14, 0.3], c: STONE });
   for (const sx of [-1, 1]) {
     list.put("box", [sx * 0.95, 2.25, 1.23], { s: [0.42, 1.0, 0.04], c: "#7b5aa6" });
-    list.put("box", [sx * 0.95, 2.25, 1.255], { s: [0.12, 1.0, 0.02], c: "#e8b84a" });
+    list.put("box", [sx * 0.95, 2.25, 1.255], { s: [0.12, 1.0, 0.02], c: GOLD });
     list.put("gable", [sx * 0.95, 1.65, 1.23], { r: [Math.PI, 0, 0], s: [0.42, 0.22, 0.04], c: "#7b5aa6" });
   }
   list.put("pane", [0, 2.45, 1.22], { s: [0.34, 0.5, 0.06] });
@@ -88,7 +90,10 @@ function forecourt(list: PartList) {
   list.at(CASTLE.x, HILL.top, CASTLE.z, CASTLE_TURN);
   for (let u = -4.2; u <= 4.21; u += 0.55) {
     for (let w = CASTLE_FRONT; w <= HILL.edge; w += 0.55) {
-      if (inside(u, w)) list.put("box", [u, 0.03, w], { s: [0.5, 0.08, 0.5], c: PAVING[(((Math.round(u * 7 + w * 3) % 3) + 3) % 3)] });
+      if (!inside(u, w)) continue;
+      // Mortar under each stone, meeting its neighbours, so no grass shows in the seams.
+      list.put("box", [u, 0.02, w], { s: [0.56, 0.06, 0.56], c: MORTAR });
+      list.put("box", [u, 0.03, w], { s: [0.5, 0.08, 0.5], c: PAVING[(((Math.round(u * 7 + w * 3) % 3) + 3) % 3)] });
     }
   }
   // The wall follows the plateau's rounded edge, a little inside it, round its front half.

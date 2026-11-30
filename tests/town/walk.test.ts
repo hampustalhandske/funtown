@@ -1,14 +1,16 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Town } from "../../server/types.ts";
+import { folkOf, house as houseOf, lead, town as townOf, type Folk } from "./fixtures.ts";
 import { urgencyList } from "../../web/src/needs.tsx";
 import { layout, type Placed } from "../../web/src/town/layout.ts";
 import { HEAD_AT } from "../../web/src/town/court.ts";
+import { WALK_SPEED } from "../../web/src/town/folk.ts";
 import { castleLocal, HILL, onStair } from "../../web/src/town/hill.ts";
 import { doorOf, facingOf } from "../../web/src/town/houses.ts";
-import { groundHeight, landHeight, lotOf } from "../../web/src/town/island.ts";
+import { groundHeight, landHeight, lotOf, SQUARE } from "../../web/src/town/island.ts";
 import { linePlace } from "../../web/src/town/line.ts";
-import { actOf, PROPS } from "../../web/src/town/acts.ts";
-import { along, anyWalking, drawnFlag, gaitOf, routeLength, routeOf, stepOf, walkEnd, walksAfter, walkWords, type Walks } from "../../web/src/town/walk.ts";
+import { actOf, atTable, propsFor } from "../../web/src/town/acts.ts";
+import { along, drawnFlag, gaitOf, routeLength, routeOf, stepOf, walkEnd, walksAfter, walkWords, type Walks } from "../../web/src/town/walk.ts";
 
 /** Ground above this is dry: the sea is at 0 and the shore's sand rises just over it. */
 const LAND = 0.05;
@@ -46,6 +48,35 @@ describe("the route", () => {
           expect(s.y).toBe(groundHeight(s.x, s.z));
         }
       }
+    }
+  });
+
+  test("a_walk_to_a_line_place_on_the_square_goes_from_the_door_by_the_lanes_and_the_square_on_land_from_any_lot", () => {
+    // Catches a straight cut across land or sea to the line's foot rows, which are not on the stair.
+    for (const i of [0, 2, 5, 9, 13, 24]) {
+      const door = doorOfLot(i);
+      for (const place of [7, 8, 11, 14]) {
+        const to = linePlace(place);
+        const route = routeOf(door, to, door);
+        expect(route[0], `lot ${i} to place ${place} starts at the door`).toEqual(door);
+        expect(route[route.length - 1]).toEqual(to);
+        const steps = samples(route);
+        expect(steps.some((s) => Math.hypot(s.x - SQUARE.x, s.z - SQUARE.z) < SQUARE.radius + 0.5), `lot ${i} to place ${place} passes the square`).toBe(true);
+        for (const s of steps) expect(landHeight(s.x, s.z), `lot ${i} to place ${place} on land at (${s.x}, ${s.z})`).toBeGreaterThan(LAND);
+        expect(routeOf(to, door, door), `lot ${i} home from place ${place} the same way`).toEqual([...route].reverse());
+      }
+    }
+  });
+
+  test("from_the_rows_on_the_square_the_next_place_up_is_straight_and_a_far_one_is_climbed_by_the_right_half", () => {
+    // Catches one called up from the square to the table who cuts up through the line, and a climber caught at the stair's foot.
+    expect(routeOf(linePlace(7), linePlace(6), null)).toEqual([linePlace(7), linePlace(6)]);
+    for (const from of [linePlace(9), along(routeOf(doorOfLot(3), HEAD_AT, doorOfLot(3)), routeLength(routeOf(doorOfLot(3), HEAD_AT, doorOfLot(3))) - 8.2)]) {
+      const up = routeOf(from, HEAD_AT, null);
+      const treads = samples(up).filter((s) => onStair(s.x, s.z));
+      expect(treads.length).toBeGreaterThan(40);
+      for (const s of treads) expect(castleLocal(s.x, s.z)[0], `on the right half at (${s.x}, ${s.z})`).toBeGreaterThan(0.1);
+      expect(routeOf(HEAD_AT, from, null)).toEqual([...up].reverse());
     }
   });
 
@@ -87,18 +118,15 @@ describe("the route", () => {
 
 const NOW = 100 * 60_000;
 const MIN = 60_000;
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}): Lead => ({ ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [], ...over });
-const house = (project: string, leads: Lead[]): House => ({ project, cwd: `/work/${project}`, leads, parcelsAt: NOW });
-const town = (houses: House[]): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] }, listedAt: NOW });
+const house = (project: string, leads: Lead[]): House => houseOf(project, leads, { parcelsAt: NOW });
+const town = (houses: House[]): Town => townOf(houses, { listedAt: NOW });
 const asks = (minutesAgo: number): Partial<Character> => ({ stage: "needs_you", needs: "question", since: NOW - minutesAgo * MIN });
 /** The town with one house per `[lead, minutes asking or null for working]`, laid out. */
 const placeAll = (leads: [string, number | null][]): Placed[] => {
   const t = town(leads.map(([id, m], i) => house(`p${i}`, [lead(id, m === null ? {} : asks(m))])));
   return layout(t, urgencyList(t, NOW), NOW, false);
 };
-type Folk = Extract<Placed, { kind: "lead" | "hat" }>;
-const folkOf = (all: Placed[], id: string) => all.find((p): p is Folk => (p.kind === "lead" || p.kind === "hat") && p.id === id)!;
+const folkNamed = (all: Placed[], id: string): Folk => folkOf(all).find((p) => p.id === id)!;
 /** The walks the change from `before` to `after` starts at `t`. */
 const walks = (before: Placed[], after: Placed[], t = NOW, then: Walks = new Map()) => walksAfter(then, before, after, t);
 const keyOf = (id: string) => `character:${id}`;
@@ -110,8 +138,8 @@ describe("the walks between two layouts", () => {
     const after = placeAll([["a", 5]]);
     const w = walks(before, after).get(keyOf("a"))!;
     expect(gaitOf(new Map([[keyOf("a"), w]]), keyOf("a"), NOW)).toBe("up");
-    expect(w.route[0]).toEqual(folkOf(before, "a").at);
-    expect(w.route[w.route.length - 1]).toEqual(folkOf(after, "a").at);
+    expect(w.route[0]).toEqual(folkNamed(before, "a").at);
+    expect(w.route[w.route.length - 1]).toEqual(folkNamed(after, "a").at);
     expect(w.route.length, "by the door, the square and the stair").toBeGreaterThan(4);
   });
 
@@ -126,11 +154,11 @@ describe("the walks between two layouts", () => {
     const after = placeAll([["a", null], ["b", 5], ["c", 1]]);
     const all = walks(before, after);
     expect(gaitOf(all, keyOf("a"), NOW)).toBe("home");
-    expect(all.get(keyOf("a"))!.route[0]).toEqual(folkOf(before, "a").at);
-    expect(all.get(keyOf("a"))!.route[all.get(keyOf("a"))!.route.length - 1]).toEqual(folkOf(after, "a").at);
+    expect(all.get(keyOf("a"))!.route[0]).toEqual(folkNamed(before, "a").at);
+    expect(all.get(keyOf("a"))!.route[all.get(keyOf("a"))!.route.length - 1]).toEqual(folkNamed(after, "a").at);
     expect(gaitOf(all, keyOf("b"), NOW), "the second becomes the head").toBe("step");
-    expect(all.get(keyOf("b"))!.route).toEqual([folkOf(before, "b").at, folkOf(after, "b").at]);
-    expect(folkOf(after, "b").line!.place).toBe(0);
+    expect(all.get(keyOf("b"))!.route).toEqual([folkNamed(before, "b").at, folkNamed(after, "b").at]);
+    expect(folkNamed(after, "b").line!.place).toBe(0);
     expect(gaitOf(all, keyOf("c"), NOW)).toBe("step");
   });
 
@@ -138,11 +166,10 @@ describe("the walks between two layouts", () => {
     // Catches a walk that never ends, which would keep the town drawing at its fastest.
     const w = walks(placeAll([["a", null]]), placeAll([["a", 5]]));
     const walk = w.get(keyOf("a"))!;
-    expect(anyWalking(w, NOW)).toBe(true);
-    expect(walkEnd(walk) - NOW).toBeCloseTo((routeLength(walk.route) / 2.4) * 1000, 3);
-    expect(anyWalking(w, walkEnd(walk) - 1)).toBe(true);
-    expect(anyWalking(w, walkEnd(walk))).toBe(false);
-    expect(anyWalking(new Map(), NOW)).toBe(false);
+    expect(gaitOf(w, keyOf("a"), NOW)).toBe("up");
+    expect(walkEnd(walk) - NOW).toBeCloseTo((routeLength(walk.route) / WALK_SPEED) * 1000, 3);
+    expect(gaitOf(w, keyOf("a"), walkEnd(walk) - 1)).toBe("up");
+    expect(gaitOf(w, keyOf("a"), walkEnd(walk))).toBeUndefined();
   });
 
   test("a_climber_whose_place_moves_on_keeps_climbing_from_where_it_is_now", () => {
@@ -158,7 +185,7 @@ describe("the walks between two layouts", () => {
     const moved = again.get(keyOf("a"))!;
     expect(gaitOf(again, keyOf("a"), t), "still arriving, not yet in the line").toBe("up");
     expect(moved.route[0]).toEqual({ x: here.x, z: here.z });
-    expect(moved.route[moved.route.length - 1]).toEqual(folkOf(second, "a").at);
+    expect(moved.route[moved.route.length - 1]).toEqual(folkNamed(second, "a").at);
   });
 
   test("a_walk_that_is_still_on_its_way_is_left_alone_when_nothing_about_its_place_changed", () => {
@@ -192,8 +219,26 @@ describe("what a walker shows", () => {
     const home = { pose: "work" as const, animal: "cat" as const };
     expect(drawnFlag(home, "home")).toBe("furled");
     expect(actOf(home, "home")).toBe("home");
-    expect(PROPS.home).toEqual([]);
+    expect(propsFor("home", true)).toEqual([]);
     expect(drawnFlag(home, undefined)).toBeNull();
+  });
+
+  test("the_head_shows_one_slip_laid_on_the_table_once_it_is_there_even_while_lost_and_carries_it_until_then", () => {
+    // Catches a head that holds a slip while its slip also lies on the table: two slips for one ask.
+    const slips = (p: Parameters<typeof actOf>[0], gait: Parameters<typeof actOf>[1]) =>
+      propsFor(actOf(p, gait), false, atTable(p, gait)).filter((prop) => prop === "slip").length + (atTable(p, gait) ? 1 : 0);
+    const lost = { ...head, line: { place: 0, posture: "asleep" as const, flag: "still" as const } };
+    for (const p of [head, lost]) {
+      expect(slips(p, undefined)).toBe(1);
+      expect(atTable(p, undefined), "laid on the table").toBe(true);
+      expect(slips(p, "up")).toBe(1);
+      expect(slips(p, "step")).toBe(1);
+    }
+    expect(atTable(lost, "step"), "still stepping up").toBe(false);
+    const second = { ...head, line: { place: 1, posture: "stand" as const, flag: "still" as const } };
+    expect([slips(second, undefined), atTable(second, undefined)]).toEqual([1, false]);
+    // The Queen's note goes where the slip is: on the one laid on the table, not in the head's paw.
+    expect(propsFor(actOf(lost, undefined), true, true)).not.toContain("note");
   });
 
   test("a_waiter_that_is_not_the_head_holds_its_flag_still_as_the_layout_says", () => {

@@ -1,25 +1,22 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
+import { char, dist, house as houseOf, lead, of, parcel as parcelOf, town } from "./fixtures.ts";
 import { characterEntries, urgencyList } from "../../web/src/needs.tsx";
 import { layout } from "../../web/src/town/layout.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";
 import { onHill, onStair } from "../../web/src/town/hill.ts";
-import { landHeight, SQUARE } from "../../web/src/town/island.ts";
-import { doorOf } from "../../web/src/town/houses.ts";
+import { landHeight, LIGHTHOUSE, SQUARE } from "../../web/src/town/island.ts";
+import { doorOf, footprintOf, worldToHouse } from "../../web/src/town/houses.ts";
+import { hitOf } from "../../web/src/town/rig.ts";
 
-const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
-const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
-  ...char(id), cwd: "/work/app", tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
-});
-const house = (project: string, leads: Lead[], parcels?: Parcel[]): House => ({ project, cwd: `/work/${project}`, leads, parcels });
-const parcel = (number: number, checks: Parcel["checks"] = "none"): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks });
-const town = (houses: House[]): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] } });
+const house = (project: string, leads: Lead[], parcels?: Parcel[]): House => houseOf(project, leads, { parcels });
+const parcel = (number: number, checks: Parcel["checks"] = "none"): Parcel => parcelOf(number, { checks });
 const needs = (since: number, over: Partial<Character> = {}): Partial<Character> => ({ stage: "needs_you", needs: "permission", since, ...over });
 
 const place = (t: Town) => layout(t, urgencyList(t, 1_000_000), 1_000_000, false);
 type Placed = ReturnType<typeof place>[number];
-const of = <K extends Placed["kind"]>(all: Placed[], kind: K) => all.filter((p): p is Extract<Placed, { kind: K }> => p.kind === kind);
-const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+/** The folder of the building nearest `at`: whose lot it is. */
+const nearestHouse = (all: Placed[], at: { x: number; z: number }) => [...of(all, "building")].sort((p, q) => dist(at, p.at) - dist(at, q.at))[0].cwd;
 
 describe("layout", () => {
   test("a_lead_stands_at_its_own_building_in_that_projects_colour", async () => {
@@ -122,7 +119,7 @@ describe("layout", () => {
     expect(Object.fromEntries(of(all, "lead").map((l) => [l.id, l.pose]))).toEqual({ finished: "stand", ended: "rest", busy: "work" });
   });
 
-  test("at_every_house_whichever_way_it_faces_the_stuck_sit_on_its_doorstep_a_resting_lead_stands_by_its_door_and_workers_work_out_front_facing_out", async () => {
+  test("at_every_house_whichever_way_it_faces_the_stuck_sit_on_its_doorstep_a_resting_lead_stands_by_its_door_and_workers_work_on_its_own_ground_the_first_out_front_facing_out", async () => {
     // Six houses, so the lots that face east (4 and 5) are among them, and "its own" door is told apart from the others'.
     const all = place(town(Array.from({ length: 6 }, (_, i) => house(`p${i}`, [
       lead(`stuck${i}`, needs(2, { needs: "stuck", reason: "loop" }), [char(`stuck-sub${i}`, { ...needs(4, { needs: "stuck", reason: "x" }), role: "implementer" })]),
@@ -139,12 +136,54 @@ describe("layout", () => {
       for (const f of mine) expect(f.facing, `${f.id} faces out from its house`).toBeCloseTo(b.facing);
       for (const f of mine.filter((f) => f.pose === "stuck")) expect(dist(f.at, door), `${f.id} on its own doorstep`).toBeLessThan(0.9);
       for (const f of mine.filter((f) => f.pose === "rest")) expect(dist(f.at, door), `${f.id} by its door`).toBeLessThan(1);
-      for (const f of mine.filter((f) => f.pose === "work")) {
+      const workers = mine.filter((f) => f.pose === "work");
+      // The first works out in front; the rest work there too while the lot has room, else beside the house, never in a neighbour's lot.
+      expect(Math.max(...workers.map((f) => out(f.at))), "one works out in front").toBeGreaterThan(1.8);
+      for (const f of workers) {
         expect(dist(f.at, door), `${f.id} works clear of the door`).toBeGreaterThan(1.3);
-        expect(out(f.at), `${f.id} works out in front`).toBeGreaterThan(1.8);
+        expect(nearestHouse(all, f.at), `${f.id} works on its own lot`).toBe(b.cwd);
       }
       for (const p of parcels.filter((p) => p.cwd === b.cwd)) expect(out(p.at), `parcel ${p.number} outside the front wall`).toBeGreaterThan(1.1);
       expect(mine.map((f) => f.pose).sort()).toEqual(["rest", "stuck", "stuck", "work", "work", "work"]);
+    }
+  });
+
+  test("a_crowded_town_keeps_every_character_on_land_inside_its_own_lot_and_off_every_house_and_the_lighthouse", async () => {
+    // Twelve houses, each with leads and many subagents: more folk than any lot has room for.
+    const houses = Array.from({ length: 12 }, (_, i) => house(`p${i}`, [
+      lead(`l${i}`, {}, Array.from({ length: 24 }, (_, k) => char(`s${i}-${k}`, { role: k % 2 ? "implementer" : "Explore" }))),
+      lead(`m${i}`, needs(5, { needs: "stuck", reason: "x" }), Array.from({ length: 6 }, (_, k) => char(`t${i}-${k}`))),
+      lead(`r${i}`, needs(6, { needs: "turn ended" })),
+    ]));
+    const all = place(town(houses));
+    const buildings = of(all, "building");
+    const seated = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.line === undefined);
+    expect(seated.length).toBeGreaterThan(12 * 30);
+    for (const f of seated) {
+      expect(landHeight(f.at.x, f.at.z), `${f.id} on land`).toBeGreaterThan(0);
+      expect(nearestHouse(all, f.at), `${f.id} inside its own lot`).toBe(f.cwd);
+      expect(dist(f.at, LIGHTHOUSE), `${f.id} off the lighthouse`).toBeGreaterThan(LIGHTHOUSE.radius + hitOf(f.animal).radius);
+      for (const b of buildings) {
+        const [across, forward] = worldToHouse(b, f.at);
+        const { across: a, forward: w } = footprintOf(b.variant);
+        expect(across > a[0] && across < a[1] && forward > w[0] && forward < w[1], `${f.id} off ${b.cwd}`).toBe(false);
+      }
+    }
+  });
+
+  test("no_two_folk_hit_boxes_overlap_on_the_ground_while_the_lots_have_room_nor_in_the_line", async () => {
+    // Catches a click on one folk landing on its neighbour's box. Twelve houses of a lead and four subagents, which every lot has room for, and a long line.
+    const houses = Array.from({ length: 12 }, (_, i) => house(`p${i}`, [
+      lead(`l${i}`, {}, Array.from({ length: 4 }, (_, k) => char(`s${i}-${k}`, { role: k % 2 ? "implementer" : "Explore" }))),
+      lead(`q${i}`, needs(10 + i)),
+      lead(`u${i}`, needs(40 + i)),
+    ]));
+    const all = place(town(houses));
+    const folk = [...of(all, "lead"), ...of(all, "hat")];
+    for (const [i, f] of folk.entries()) {
+      for (const g of folk.slice(i + 1)) {
+        expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThan(hitOf(f.animal).radius + hitOf(g.animal).radius);
+      }
     }
   });
 

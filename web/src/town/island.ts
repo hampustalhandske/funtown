@@ -90,8 +90,16 @@ export function groundColour(x: number, z: number, h: number, up: number): [numb
 
 /** The village square, the default view's middle, at the stair's foot. */
 export const SQUARE = { x: 4.6, z: 1.4, radius: 1.8 };
+/** Where the way from the square's middle to `p` leaves the square, a little past its edge, or null when `p` is inside that. */
+export function squareEdge(p: { x: number; z: number }): { x: number; z: number } | null {
+  const [dx, dz] = [p.x - SQUARE.x, p.z - SQUARE.z];
+  const [d, reach] = [Math.hypot(dx, dz), SQUARE.radius + 0.3];
+  return d <= reach ? null : { x: SQUARE.x + (dx / d) * reach, z: SQUARE.z + (dz / d) * reach };
+}
 /** The quay along the cove's north shore, from one end to the other; no lot sits on it. */
-const QUAY = { from: { x: 1.5, z: 5.0 }, to: { x: 10.0, z: 5.6 } };
+export const QUAY = { from: { x: 1.5, z: 5.0 }, to: { x: 10.0, z: 5.6 } };
+/** Where the lighthouse stands on the south point, and how far its stone base reaches. */
+export const LIGHTHOUSE = { x: -3.0, z: 16.4, radius: 0.775 };
 
 /**
  * The island's named lots, in the order houses take them. The first twelve make the harbour village round the square and on

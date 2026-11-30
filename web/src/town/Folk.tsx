@@ -1,13 +1,13 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
-import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Group, type Object3D } from "three";
-import { pose, propsFor, restPosture, walkLegs, type Act } from "./acts.ts";
-import { departed, LEAVE_MS, type Costume, type Drawn } from "./folk.ts";
-import { FOLK_SCALE, geometryOf, inked, KINDS, materialOf, type FolkKind, type Joint, type Rig } from "./folk-parts.ts";
-import { INK } from "./kit/clay.tsx";
+import { Color, CylinderGeometry, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Group, type Object3D } from "three";
+import { pose, propsFor, restAngles, walkLegs, type Act } from "./acts.ts";
+import { departed, type Costume, type Drawn } from "./folk.ts";
+import { LEAVE_MS } from "./interior.ts";
+import { FOLK_SCALE, geometryOf, inked, KINDS, materialOf, OUTLINE, type FolkKind, type Joint, type Rig } from "./folk-parts.ts";
 import type { Placed } from "./layout.ts";
-import { hatRig, rigOf } from "./rig.ts";
-import { hullOf, inkMaterial } from "./shaders.ts";
+import { hatRig, hitOf, rigOf } from "./rig.ts";
+import { hullOf } from "./shaders.ts";
 
 /**
  * One folk the layer draws: the group that places it, its parts and act, its own phase in time, where it stood last frame,
@@ -18,8 +18,6 @@ type Entry = { group: Object3D; rig: Rig; act: Act; phase: number; last: Vector3
 type Mesh = { clay: InstancedMesh; ink: InstancedMesh | null; capacity: number };
 
 const Layer = createContext<Set<Entry> | null>(null);
-/** The outline's width in world units. */
-const INK_WIDTH = 0.02;
 /** Faster than this (units a second) a folk is walking, and its legs swing. */
 const WALKING = 0.3;
 const WHITE = new Color("#ffffff");
@@ -34,13 +32,13 @@ function meshOf(kind: FolkKind, capacity: number): Mesh {
   clay.receiveShadow = true;
   clay.frustumCulled = false;
   if (!inked(kind)) return { clay, ink: null, capacity };
-  const ink = new InstancedMesh(hullOf(geometryOf(kind)), inkMaterial(INK, INK_WIDTH), capacity);
+  const ink = new InstancedMesh(hullOf(geometryOf(kind)), OUTLINE, capacity);
   ink.instanceMatrix = clay.instanceMatrix;
   ink.frustumCulled = false;
   return { clay, ink, capacity };
 }
 
-const scratch = { posture: restPosture(), root: new Matrix4(), turn: new Matrix4(), part: new Matrix4(), inverse: new Matrix4(), at: new Vector3(), euler: new Euler(0, 0, 0, "YXZ") };
+const scratch = { posture: restAngles(), root: new Matrix4(), turn: new Matrix4(), part: new Matrix4(), inverse: new Matrix4(), at: new Vector3(), euler: new Euler(0, 0, 0, "YXZ") };
 const joints = Object.fromEntries((["root", "head", "armL", "armR", "legL", "legR"] as Joint[]).map((j) => [j, new Matrix4()])) as Record<Joint, Matrix4>;
 
 /** Sets `out` to `root` turned by `euler` about the point `o`. */
@@ -152,38 +150,40 @@ function useEntry(rig: Rig, act: Act, phase: number, holds = false) {
   return [group, hand] as const;
 }
 
-/** The pointer's target for a folk: an unseen box about its size, as tall as one standing in its hat. */
-const HIT = new BoxGeometry(0.8, 1.5, 0.8).translate(0, 0.75, 0);
+/** The pointer's target for a folk of each animal: an unseen cylinder round its own body (`hitOf`), so it never covers a neighbour. */
+const HITS = new Map<Costume["animal"], CylinderGeometry>();
+const hitBody = (animal: Costume["animal"]) => {
+  const { radius, height } = hitOf(animal);
+  if (!HITS.has(animal)) HITS.set(animal, new CylinderGeometry(radius, radius, height, 12).translate(0, height / 2, 0));
+  return HITS.get(animal)!;
+};
 const UNSEEN = new MeshBasicMaterial();
 
-/** A seed from a character's id, the same on every load: it picks a cat's fur, a hedgehog's spikes and its phase. */
-export function seedOf(id: string): number {
-  let hash = 0x811c9dc5;
-  for (const ch of id) hash = Math.imul(hash ^ ch.codePointAt(0)!, 0x01000193);
-  return hash >>> 0;
-}
-
 type AnimalProps = {
-  costume: Costume; colour: string; act: Act; seed: number;
+  costume: Costume; colour: string; act: Act;
+  /** Picks a cat's fur, a hedgehog's spikes and its phase: the `hash` of its id. */
+  seed: number;
   /** The Queen's note lies on the slip it holds, or on the parcel it carries. */
   note?: boolean;
+  /** Its slip lies on the table (see `atTable`), out of its paws. */
+  laid?: boolean;
   /** Drawn in its right hand, moving with the arm: a flag. */
   held?: ReactNode;
 };
 
 /** One of the animal folk in `costume` (the lead's clothes in `colour`) acting `act`, at its parent's place; drawn by the layer. */
-export function Animal({ costume, colour, act, seed, note = false, held }: AnimalProps) {
+export function Animal({ costume, colour, act, seed, note = false, laid = false, held }: AnimalProps) {
   const { animal, hat, clothes } = costume;
   // The clothes come as a fresh list with each layout, so the rig is rebuilt only when what they name changes.
   const wear = clothes.join();
   const rig = useMemo(
-    () => rigOf({ animal, hat, clothes: wear === "" ? [] : (wear.split(",") as Costume["clothes"]) }, colour, seed, propsFor(act, note)),
-    [animal, hat, wear, colour, seed, act, note],
+    () => rigOf({ animal, hat, clothes: wear === "" ? [] : (wear.split(",") as Costume["clothes"]) }, colour, seed, propsFor(act, note, laid)),
+    [animal, hat, wear, colour, seed, act, note, laid],
   );
   const [group, hand] = useEntry(rig, act, (seed % 1000) / 100, held !== undefined);
   return (
     <group ref={group}>
-      <mesh visible={false} geometry={HIT} material={UNSEEN} />
+      <mesh visible={false} geometry={hitBody(animal)} material={UNSEEN} />
       {held !== undefined && <group ref={hand} matrixAutoUpdate={false}>{held}</group>}
     </group>
   );

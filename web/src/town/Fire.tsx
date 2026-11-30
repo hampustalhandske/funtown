@@ -1,21 +1,23 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { AdditiveBlending, CanvasTexture, Color, ConeGeometry, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, Object3D, OctahedronGeometry, SphereGeometry, SRGBColorSpace } from "three";
-import { TONES } from "./kit/clay.tsx";
-import { CLAY } from "./parts.tsx";
-import { LOOKS, type FireLook, type Point } from "./fire.ts";
+import { AdditiveBlending, Color, ConeGeometry, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, MeshToonMaterial, Object3D, OctahedronGeometry, SphereGeometry } from "three";
+import { GOLD } from "./colours.ts";
+import { glowTexture } from "./Glow.tsx";
+import { STEPS } from "./parts.tsx";
+import { LOOKS, type AirPoint, type FireLook } from "./fire.ts";
 
 /**
- * Fire, smoke, steam, thrown water and a stuck character's stars: parts and sprites, no shader of their own. Each kind is
- * one instanced mesh moved each frame, so a fire costs no draw call of its own. The numbers of how each form looks are in
+ * Fire, smoke, steam, thrown water and a stuck character's stars: parts and sprites, no shader of their own. Flames, smoke,
+ * water and stars are one instanced mesh each, moved each frame, however many fires there are; each fire's halo is a sprite. The numbers of how each form looks are in
  * `fire.ts`; the red-orange of the flames is the only one in the town.
  */
 
 /** A fire to draw: its form (not `none`), where it sits (on the roof) and which way its house turns. */
-export type Blaze = { key: string; form: keyof typeof LOOKS; at: Point; facing: number };
+export type Blaze = { key: string; form: keyof typeof LOOKS; at: AirPoint; facing: number };
 
-/** The flames of one fire, each with its colour, where it stands in the house's frame (across, forward) and its size. */
+/** How many flames one fire has. */
 const FLAMES = 9;
+/** The flames' colours, taken in turn. */
 const FLAME_COLOURS = ["#ff6a2b", "#ff9a32", "#ffc84d"];
 /** The time a frozen fire is drawn at: a still picture of the last thing seen. */
 const FROZEN_AT = 7.3;
@@ -41,7 +43,7 @@ function useInstances(count: number) {
   return ref;
 }
 
-/** The look of `blaze` and the time its flames and smoke are drawn at (frozen: a fixed one). */
+/** The time the flames and smoke of a fire with `look` are drawn at: the scene's `clock`, or a fixed one when it is frozen. */
 const timeOf = (look: FireLook, clock: number) => (look.frozen ? FROZEN_AT : clock);
 
 /** How many smoke puffs `blazes` need. */
@@ -121,26 +123,8 @@ function Smoke({ blazes }: { blazes: Blaze[] }) {
   return <instancedMesh key={count} ref={ref} args={[SMOKE, SMOKE_MATERIAL, count]} frustumCulled={false} />;
 }
 
-let glow: CanvasTexture | null = null;
-/** A soft round dot, white in the middle and clear at the rim, drawn once: what the fires' glow is tinted from. */
-function glowTexture(): CanvasTexture {
-  if (glow) return glow;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 64;
-  const g = canvas.getContext("2d")!;
-  const ramp = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  ramp.addColorStop(0, "rgba(255,255,255,1)");
-  ramp.addColorStop(0.35, "rgba(255,255,255,0.5)");
-  ramp.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = ramp;
-  g.fillRect(0, 0, 64, 64);
-  glow = new CanvasTexture(canvas);
-  glow.colorSpace = SRGBColorSpace;
-  return glow;
-}
-
 /** The fires that burn or are handled (not last seen): a warm, still halo over the roof, bigger the louder. */
-function Glows({ blazes }: { blazes: Blaze[] }) {
+function Halos({ blazes }: { blazes: Blaze[] }) {
   const map = useMemo(glowTexture, []);
   return blazes.filter((b) => LOOKS[b.form].glow > 0).map((b) => (
     <sprite key={b.key} position={[b.at.x, b.at.y + 0.4, b.at.z]} scale={LOOKS[b.form].glow}>
@@ -149,19 +133,19 @@ function Glows({ blazes }: { blazes: Blaze[] }) {
   ));
 }
 
-/** Every fire in `blazes` on its roof: flames, smoke and glow. */
+/** Every fire in `blazes` on its roof: flames, smoke and halo. */
 export function Fires({ blazes }: { blazes: Blaze[] }) {
   return (
     <>
       <Flames blazes={blazes} />
       <Smoke blazes={blazes} />
-      <Glows blazes={blazes} />
+      <Halos blazes={blazes} />
     </>
   );
 }
 
 /** Water thrown from a bucket at `from` to a roof at `to`. */
-export type Throw = { key: string; from: Point; to: Point };
+export type Throw = { key: string; from: AirPoint; to: AirPoint };
 const DROPS = 6;
 const DROP = new SphereGeometry(0.09, 8, 6);
 const DROP_MATERIAL = new MeshBasicMaterial({ color: "#7cc4e0" });
@@ -192,17 +176,12 @@ export function Water({ throws }: { throws: Throw[] }) {
 /** Three little stars circle this far from the middle, this high above where the folk stands, and turn this fast (radians a second). */
 const STARS = { radius: 0.45, up: 1.9, speed: 1.8 };
 const STAR = new OctahedronGeometry(0.17);
+const STAR_MATERIAL = new MeshToonMaterial({ color: GOLD, gradientMap: STEPS });
 
 /** Gold stars circling over each place in `heads`, each over a loud stuck character's slumped head. */
-export function Stars({ heads }: { heads: (Point & { key: string })[] }) {
+export function Stars({ heads }: { heads: (AirPoint & { key: string })[] }) {
   const count = heads.length * 3;
   const ref = useInstances(count);
-  useLayoutEffect(() => {
-    const mesh = ref.current;
-    if (!mesh) return;
-    for (let i = 0; i < count; i++) mesh.setColorAt(i, colour.set(TONES.gold));
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [count, ref]);
   useFrame(({ clock }) => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -219,5 +198,5 @@ export function Stars({ heads }: { heads: (Point & { key: string })[] }) {
     mesh.instanceMatrix.needsUpdate = true;
   });
   if (count === 0) return null;
-  return <instancedMesh key={count} ref={ref} args={[STAR, CLAY, count]} frustumCulled={false} />;
+  return <instancedMesh key={count} ref={ref} args={[STAR, STAR_MATERIAL, count]} frustumCulled={false} />;
 }

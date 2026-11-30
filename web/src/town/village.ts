@@ -1,20 +1,17 @@
-import { Color, QuadraticBezierCurve3, Vector3 } from "three";
+import { QuadraticBezierCurve3, Vector3 } from "three";
 import { lamp } from "./castle.ts";
+import { shade } from "./colours.ts";
 import { HILL, castleAt, onPlateau, onStair } from "./hill.ts";
-import { groundHeight, landHeight, SQUARE } from "./island.ts";
+import { groundHeight, landHeight, LIGHTHOUSE, QUAY, SQUARE, squareEdge } from "./island.ts";
+import type { Spot } from "./layout.ts";
 import { rng } from "./noise.ts";
 import { PartList } from "./parts.tsx";
 
 /**
  * The harbour village's dressing, as parts and numbers: the seawall, quay, pier and clutter, the cobbled square, the lanes
  * and the stepping stones to each door, the lighthouse and the tree groves. Pure and seeded, so every load draws the same
- * village. Nothing here moves except the boats, which `BOATS` places and `Boats.tsx` bobs.
+ * village. Nothing here moves except the boats, which `village()` places and `Boats` (`VillageFx.tsx`) bobs.
  */
-
-type Point = { x: number; z: number };
-
-/** `base` a little lighter or darker, as a hex colour. */
-const shade = (base: string, by: number) => `#${new Color(base).offsetHSL(0, 0, by).getHexString()}`;
 
 /** A bench at (x, z) turned `yaw`: a seat, a back and two legs. */
 function bench(list: PartList, x: number, z: number, yaw: number) {
@@ -57,12 +54,11 @@ function square(list: PartList) {
  * Stones (or, when `cobbles`, paving a lane wide) along a gentle curve from `a` to `b`, set on the ground and skipping the
  * water. `bend` pushes the curve's middle sideways. Returns the curve's points.
  */
-function path(list: PartList, a: Point, b: Point, { cobbles = false, step = 0.5, width = 1, bend = 0.15, seed = 0 } = {}): Point[] {
-  const mid = new Vector3((a.x + b.x) / 2 + (b.z - a.z) * bend, 0, (a.z + b.z) / 2 - (b.x - a.x) * bend);
-  const curve = new QuadraticBezierCurve3(new Vector3(a.x, 0, a.z), mid, new Vector3(b.x, 0, b.z));
+function path(list: PartList, a: Spot, b: Spot, { cobbles = false, step = 0.5, width = 1, bend = 0.15, seed = 0 } = {}): Spot[] {
+  const curve = curveOf(a, b, bend);
   const n = Math.max(2, Math.round(curve.getLength() / step));
   const r = rng(Math.floor(a.x * 100 + b.z * 7) + seed);
-  const points: Point[] = [];
+  const points: Spot[] = [];
   list.at(0, 0, 0);
   for (let i = 0; i <= n; i++) {
     const [p, t] = [curve.getPoint(i / n), curve.getTangent(i / n)];
@@ -80,18 +76,30 @@ function path(list: PartList, a: Point, b: Point, { cobbles = false, step = 0.5,
   return points;
 }
 
-/** The quay along the cove's north shore, from one end to the other. */
-const QUAY = { from: { x: 1.5, z: 5.0 }, to: { x: 10.0, z: 5.6 } };
 /** The way out to the water from the quay: almost straight toward the camera, as a unit vector. */
 const OUT = { x: 0.05 / Math.hypot(0.05, 1), z: 1 / Math.hypot(0.05, 1) };
 
-/** The lanes between the square and the rest of the island: west, east, south to the lighthouse, and the stair's foot. Their cobbles go in `list`. */
-function lanes(list: PartList): Point[] {
+/** The curve from `a` to `b` whose middle `bend` pushes sideways (by that much of the distance between them). */
+const curveOf = (a: Spot, b: Spot, bend: number) =>
+  new QuadraticBezierCurve3(new Vector3(a.x, 0, a.z), new Vector3((a.x + b.x) / 2 + (b.z - a.z) * bend, 0, (a.z + b.z) / 2 - (b.x - a.x) * bend), new Vector3(b.x, 0, b.z));
+
+/** The village's three lanes out from the square: west, south to the lighthouse, and east; each from its square end to its far end, and its bend. */
+export const LANES = [
+  { from: { x: 2.8, z: 1.0 }, to: { x: -13.4, z: 1.6 }, bend: -0.12 },
+  { from: { x: -0.6, z: 2.6 }, to: { x: -4.8, z: 15.0 }, bend: -0.1 },
+  { from: { x: 6.4, z: 0.8 }, to: { x: 14.2, z: -1.0 }, bend: 0.2 },
+] as const;
+/** `lane`'s middle line as `n` + 1 points from its square end to its far end, as walkers follow it. */
+export const laneLine = (lane: (typeof LANES)[number], n: number): Spot[] => curveOf(lane.from, lane.to, lane.bend).getPoints(n).map((p) => ({ x: p.x, z: p.z }));
+
+/** The lanes between the square and the rest of the island (`LANES`) and the one to the stair's foot. Their cobbles go in `list`. */
+function lanes(list: PartList): Spot[] {
   const foot = castleAt(0, HILL.stair.foot + 0.5);
+  const [west, south, east] = LANES;
   return [
-    ...path(list, { x: 2.8, z: 1.0 }, { x: -13.4, z: 1.6 }, { cobbles: true, width: 2, step: 0.34, bend: -0.12 }),
-    ...path(list, { x: -0.6, z: 2.6 }, { x: -4.8, z: 15.0 }, { bend: -0.1 }),
-    ...path(list, { x: 6.4, z: 0.8 }, { x: 14.2, z: -1.0 }, { step: 0.55, bend: 0.2 }),
+    ...path(list, west.from, west.to, { cobbles: true, width: 2, step: 0.34, bend: west.bend }),
+    ...path(list, south.from, south.to, { bend: south.bend }),
+    ...path(list, east.from, east.to, { step: 0.55, bend: east.bend }),
     ...path(list, { x: SQUARE.x, z: SQUARE.z - 1.6 }, { x: foot[0], z: foot[1] }, { cobbles: true, width: 2, step: 0.34, bend: 0 }),
   ];
 }
@@ -100,9 +108,9 @@ function lanes(list: PartList): Point[] {
  * The stone seawall and paved quay between the quay's ends: at each step along, it walks out toward the water to the shore,
  * sets a wall block there and four rows of paving behind it. Returns the wall's blocks.
  */
-function quay(list: PartList): Point[] {
+function quay(list: PartList): Spot[] {
   const r = rng(4);
-  const wall: Point[] = [];
+  const wall: Spot[] = [];
   const n = Math.round(Math.hypot(QUAY.to.x - QUAY.from.x, QUAY.to.z - QUAY.from.z) / 0.36);
   const yaw = Math.atan2(QUAY.to.x - QUAY.from.x, QUAY.to.z - QUAY.from.z) + Math.PI / 2;
   list.at(0, 0, 0);
@@ -123,7 +131,7 @@ function quay(list: PartList): Point[] {
 }
 
 /** Crates, barrels and planters behind some of the wall's blocks. */
-function clutter(list: PartList, wall: Point[]) {
+function clutter(list: PartList, wall: Spot[]) {
   const r = rng(4);
   const crate = (x: number, y: number, z: number, c: string) => list.put("box", [x, y + 0.18, z], { r: [0, r(), 0], s: [0.42, 0.36, 0.42], c });
   const barrel = (x: number, y: number, z: number, c: string) => list.put("cyl", [x, y + 0.23, z], { s: [0.38, 0.46, 0.38], c });
@@ -149,7 +157,7 @@ function clutter(list: PartList, wall: Point[]) {
 }
 
 /** The pier: planks on posts running out over the water from the wall's block nearest x = 5.6. Returns its far end. */
-function pier(list: PartList, wall: Point[]): Point {
+function pier(list: PartList, wall: Spot[]): Spot {
   const mid = wall.reduce((a, b) => (Math.abs(b.x - 5.6) < Math.abs(a.x - 5.6) ? b : a));
   const start = { x: mid.x - OUT.x * 0.4, z: mid.z - OUT.z * 0.4 };
   const [len, yaw] = [3.6, Math.atan2(OUT.x, OUT.z)];
@@ -162,16 +170,13 @@ function pier(list: PartList, wall: Point[]): Point {
   return { x: start.x + OUT.x * len, z: start.z + OUT.z * len };
 }
 
-/** A rowing boat: where it floats, which way it points, and its hull colour. They bob in `Boats.tsx`. */
+/** A rowing boat: where it floats, which way it points, and its hull colour. `Boats` (`VillageFx.tsx`) bobs them. */
 export type Boat = { x: number; z: number; yaw: number; colour: string };
-
-/** The lighthouse stands here. */
-const LIGHTHOUSE = { x: -3.0, z: 16.4 };
 
 /** A lighthouse on the south point: a stone base, four stripes, a lamp room, a deck and a cap. */
 function lighthouse(list: PartList, x: number, z: number) {
   list.at(x, groundHeight(x, z), z);
-  list.put("cyl", [0, -0.4, 0], { s: [1.55, 1.0, 1.55], c: "#a9a092" });
+  list.put("cyl", [0, -0.4, 0], { s: [LIGHTHOUSE.radius * 2, 1.0, LIGHTHOUSE.radius * 2], c: "#a9a092" });
   for (let i = 0; i < 4; i++) list.put("cyl", [0, 0.35 + i * 0.7, 0], { s: [1.1 - i * 0.12, 0.7, 1.1 - i * 0.12], c: i % 2 ? "#6f8fa8" : "#f4efe6" });
   list.put("cyl", [0, 2.82, 0], { s: [1.1, 0.08, 1.1], c: "#7a5a42" });
   list.put("pane", [0, 3.05, 0], { s: [0.72, 0.45, 0.72] });
@@ -179,7 +184,7 @@ function lighthouse(list: PartList, x: number, z: number) {
 }
 
 /** The village's parts that stay put (the square, the lanes, the seawall, quay and clutter, the pier and the lighthouse) and its boats. Built once. */
-export function village(): { parts: PartList; boats: Boat[]; lane: Point[] } {
+export function village(): { parts: PartList; boats: Boat[]; lane: Spot[] } {
   const list = new PartList();
   square(list);
   const lane = lanes(list);
@@ -197,11 +202,10 @@ export function village(): { parts: PartList; boats: Boat[]; lane: Point[] } {
 }
 
 /** Stepping stones from each door to the nearest of the square's edge and the lane's points, which `lane` lists. */
-export function doorPaths(list: PartList, doors: Point[], lane: Point[]): void {
+export function doorPaths(list: PartList, doors: Spot[], lane: Spot[]): void {
   for (const door of doors) {
-    const edge = Math.hypot(door.x - SQUARE.x, door.z - SQUARE.z);
-    const toSquare = { x: SQUARE.x + ((door.x - SQUARE.x) / edge) * (SQUARE.radius + 0.3), z: SQUARE.z + ((door.z - SQUARE.z) / edge) * (SQUARE.radius + 0.3) };
-    const near = (p: Point) => Math.hypot(p.x - door.x, p.z - door.z);
+    const toSquare = squareEdge(door) ?? door;
+    const near = (p: Spot) => Math.hypot(p.x - door.x, p.z - door.z);
     const goal = [toSquare, ...lane].reduce((a, b) => (near(b) < near(a) ? b : a));
     if (near(goal) > 1) path(list, door, goal, { step: 0.5, bend: 0.1 });
   }
@@ -249,11 +253,11 @@ function baseTrees(): Tree[] {
 }
 
 /**
- * The trees of the groves that stand clear of every house (`lots`) and door by 3 units and of the square by 3 units beyond its
- * edge. A house only takes the trees near it: the rest stay where they were.
+ * The trees of the groves that stand clear of every house (`lots`) and door by at least 3 units and of the square by at least 3
+ * beyond its edge. A house only takes the trees near it: the rest stay where they were.
  */
-export function treesFor(lots: Point[], doors: Point[]): Tree[] {
-  const near = (t: Point, to: Point, reach: number) => Math.hypot(t.x - to.x, t.z - to.z) < reach;
+export function treesFor(lots: Spot[], doors: Spot[]): Tree[] {
+  const near = (t: Spot, to: Spot, reach: number) => Math.hypot(t.x - to.x, t.z - to.z) < reach;
   return baseTrees().filter((t) => !near(t, SQUARE, SQUARE.radius + 3.2) && !lots.some((l) => near(t, l, 3.4)) && !doors.some((d) => near(t, d, 3.2)));
 }
 

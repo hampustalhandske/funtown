@@ -6,9 +6,10 @@ import { Figure, Parcel } from "./kit/parts.tsx";
 import { BOARD_HEIGHT, BOARD_SIZE, Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
 import { BOARD, DOOR, FRONT, LEAVE_MS, PARCEL_GAP, PARCELS_PER_ROW, TABLE, drawn, type Board, type Drawn, type InPlaced } from "./interior.ts";
 import { keyOf, type Pose } from "./layout.ts";
-import type { Bounds } from "./stage.tsx";
+import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
-import { Bob, Body, Dizzy, Mover, Pennant, Pick, Slip, WALK_SPEED, plates } from "./kit/actors.tsx";
+import { WALK_SPEED } from "./folk.ts";
+import { Bob, Body, Dizzy, Mover, Pennant, Pick, Slip, plates } from "./kit/actors.tsx";
 
 /** What the classroom shows: the house's places, the whiteboard's text, the words for hover plates and what a click does. */
 export type ClassroomProps = {

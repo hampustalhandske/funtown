@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { watchProblems } from "./stream.ts";
 
 const town = {
   claude: { version: "2.1.325", problems: [] },
@@ -58,9 +59,7 @@ test("needs_you_lead_is_flagged_and_its_subagent_is_shown_working_without_its_co
 });
 
 test("loading_the_page_logs_no_failed_requests_such_as_a_favicon_404", async ({ page }) => {
-  const problems: string[] = [];
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
+  const problems = watchProblems(page);
   await page.route("**/stream", (route) =>
     route.fulfill({
       status: 200,

@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { alertStubs, house, lead, pr, red, stubStream, town, withPrs } from "./stream.ts";
+import { Vector3 } from "three";
+import type { Town } from "../../server/types.ts";
+import { urgencyList } from "../../web/src/needs.tsx";
+import { groundHeight } from "../../web/src/town/island.ts";
+import { layout, type Placed } from "../../web/src/town/layout.ts";
+import { PARCEL } from "../../web/src/town/parcels.ts";
+import { boundsOf, viewOf } from "../../web/src/town/view.ts";
+import { alertStubs, house, item, lead, pr, red, stubStream, town, watchProblems, withPrs } from "./stream.ts";
 
 // The parcels: finished PRs lie on the pile by the Queen's seat and a lead carries a new one up. The town is a canvas, so the
 // words read the hidden list that says what the picture shows; a click goes through the canvas itself.
@@ -7,14 +14,10 @@ import { alertStubs, house, lead, pr, red, stubStream, town, withPrs } from "./s
 const steward = lead({ id: "st1", name: "steward", kind: "background", shortId: "st1short", steward: true, stage: "needs_you", needs: "turn ended", since: 2 });
 /** The state: alpha's lead `lead-1` works, with `parcels`; the steward is listed. */
 const state = (parcels: unknown[]) => town([withPrs("alpha", [lead({ id: "s1", name: "lead-1" })], parcels), house("steward", [steward])]);
-const item = (page: Page, name: RegExp) => page.getByRole("list", { name: "Town" }).getByRole("button", { name });
 
 /** Opens the town on `initial`; every console error and failed request is gathered in `problems`, and no PR page is ever asked for. */
 async function open(page: Page, initial: unknown) {
-  const problems: string[] = [];
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  page.on("pageerror", (e) => problems.push(e.message));
-  page.on("response", (r) => r.status() >= 400 && problems.push(`${r.status()} ${r.url()}`));
+  const problems = watchProblems(page);
   const requested: string[] = [];
   await page.context().route("https://example.test/**", (r) => {
     requested.push(r.request().url());
@@ -72,37 +75,36 @@ test("a_parcel_that_was_already_finished_when_the_page_opened_is_laid_with_no_ca
   await expect(item(page, /^lead-1,/)).not.toHaveAccessibleName(/carrying|walking/);
 });
 
-/**
- * Moves the pointer over the part of the canvas where the pile lies until the hover plate named `plate` shows, and leaves it
- * there; false when it never does. The pile's place is read off the default 1280 by 720 screen.
- */
-async function pointAt(page: Page, plate: RegExp): Promise<boolean> {
-  const shown = page.locator(".plate", { hasText: plate });
-  for (let y = 170; y <= 260; y += 4) {
-    for (let x = 690; x <= 800; x += 4) {
-      await page.mouse.move(x, y);
-      if ((await shown.count()) > 0) return true;
-    }
-  }
-  return false;
+/** Where parcel `number` of `t` is on the page: its middle in the world, as the town's own layout and camera put it on the screen. */
+function onScreen(page: Page, t: unknown, number: number) {
+  const now = Date.now();
+  const placed = layout(t as Town, urgencyList(t as Town, now), now, false);
+  const { at, lift } = placed.find((p): p is Extract<Placed, { kind: "parcel" }> => p.kind === "parcel" && p.number === number)!;
+  const { width, height } = page.viewportSize()!;
+  const { camera } = viewOf(boundsOf(placed), width / height);
+  const { x, y } = new Vector3(at.x, groundHeight(at.x, at.z) + lift + PARCEL.h / 2, at.z).project(camera);
+  return { x: ((x + 1) / 2) * width, y: ((1 - y) / 2) * height };
 }
 
 test("clicking_a_parcel_on_the_pile_opens_its_pr_pane_and_a_ready_one_the_queens_review", async ({ page }) => {
   // Catches a pile whose boxes take no clicks, or one that opens GitHub or the wrong panel.
   const parcels = [pr(1), pr(2, { review: { state: "ready", steward: "st1", letter: "L1" } })];
-  const { requested } = await open(page, state(parcels));
+  const t = state(parcels);
+  const { requested } = await open(page, t);
   await page.route("**/letters?lead=st1&id=L1", (r) =>
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "L1", from: "st1", name: "steward", text: "Looks fine", at: 1 }]) }),
   );
-  expect(await pointAt(page, /#1 PR 1/)).toBe(true);
-  await page.mouse.down();
-  await page.mouse.up();
+  const first = onScreen(page, t, 1);
+  await page.mouse.move(first.x, first.y);
+  await expect(page.locator(".plate", { hasText: "#1 PR 1" })).toHaveCount(1);
+  await page.mouse.click(first.x, first.y);
   await expect(page.getByRole("dialog", { name: "Pull request 1" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await pointAt(page, /#2 PR 2/)).toBe(true);
-  await page.mouse.down();
-  await page.mouse.up();
+  const second = onScreen(page, t, 2);
+  await page.mouse.move(second.x, second.y);
+  await expect(page.locator(".plate", { hasText: "#2 PR 2" })).toHaveCount(1);
+  await page.mouse.click(second.x, second.y);
   await expect(page.getByRole("dialog", { name: "steward details" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Pull request 2" })).toHaveCount(0);
   expect(requested).toEqual([]);

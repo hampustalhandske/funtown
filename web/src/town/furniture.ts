@@ -1,3 +1,4 @@
+import { GOLD, QUEEN_TEAL } from "./colours.ts";
 import { CASTLE_TURN, HILL, castleAt } from "./hill.ts";
 import { DAIS, QUEEN_SEAT, TABLE, YOUR_THRONE } from "./court.ts";
 import { PartList } from "./parts.tsx";
@@ -5,8 +6,6 @@ import { PartList } from "./parts.tsx";
 const STONE = "#d6cebf";
 const PLINTH = "#c2b9a8";
 const PURPLE = "#7b5aa6";
-const TEAL = "#3f7a76";
-const GOLD = "#e8b84a";
 
 /** Your throne: tall and square, with a purple back and cushion in a wooden frame and gold finials. Its parts, in the frame of a throne at its seat (origin on the dais, +z toward the village). */
 function yours(list: PartList) {
@@ -29,13 +28,13 @@ function hers(list: PartList) {
   const [wood, k] = ["#b08660", 0.86];
   list.put("box", [0, 0.07, 0], { s: [1.3 * k, 0.14, 1.2 * k], c: "#bdb3a2" });
   list.put("box", [0, 0.34, 0], { s: [1.0 * k, 0.42, 0.9 * k], c: wood });
-  list.put("box", [0, 0.6, 0.03], { s: [0.86 * k, 0.14, 0.78 * k], c: TEAL });
+  list.put("box", [0, 0.6, 0.03], { s: [0.86 * k, 0.14, 0.78 * k], c: QUEEN_TEAL });
   for (const side of [-1, 1]) {
     list.put("box", [side * 0.5 * k, 0.78, 0.02], { s: [0.13, 0.26, 0.82 * k], c: wood });
     list.put("sph", [side * 0.5 * k, 0.93, 0.4 * k], { s: 0.15, c: GOLD });
   }
   list.put("cyl", [0, 1.18, -0.33], { r: [Math.PI / 2, 0, 0], s: [1.06, 0.14, 1.06], c: wood });
-  list.put("cyl", [0, 1.18, -0.255], { r: [Math.PI / 2, 0, 0], s: [0.84, 0.03, 0.84], c: TEAL });
+  list.put("cyl", [0, 1.18, -0.255], { r: [Math.PI / 2, 0, 0], s: [0.84, 0.03, 0.84], c: QUEEN_TEAL });
   list.put("box", [0, 0.72, -0.33], { s: [0.5, 0.3, 0.14], c: wood });
   list.put("sph", [0, 1.76, -0.33], { s: 0.15, c: GOLD });
 }

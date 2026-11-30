@@ -1,6 +1,6 @@
 import { BufferAttribute, Color, CylinderGeometry, PlaneGeometry, SphereGeometry, TorusGeometry, type BufferGeometry } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { QUEEN_TEAL } from "./folk-dress.ts";
+import { GOLD, NOTE, QUEEN_TEAL } from "./colours.ts";
 import { HEAD, TABLE } from "./court.ts";
 import { castleAt, CASTLE_TURN, HILL } from "./hill.ts";
 import { planOf, houseToWorld, type Variant } from "./houses.ts";
@@ -17,7 +17,6 @@ import type { PartList } from "./parts.tsx";
 export const ASK_RED = "#d6283f";
 export const HOIST = "#f7f4ee";
 const WOOD = "#7a5a42";
-const GOLD = "#e8b84a";
 
 /** The flag a character in the line carries: its cloth, how far the pole reaches above the grip and below it. */
 export const HAND_FLAG = { w: 1.35, h: 0.88, pole: 2.2, butt: 0.35 } as const;
@@ -29,9 +28,7 @@ function strip(a: number, b: number, colour: string): BufferGeometry {
   const { w, h } = HAND_FLAG;
   const width = (b - a) * w;
   const geometry = new PlaneGeometry(width, h, Math.max(4, Math.round(16 * (b - a))), 6).translate(a * w + width / 2, -h / 2, 0);
-  const c = new Color(colour);
-  geometry.setAttribute("color", new BufferAttribute(new Float32Array(geometry.attributes.position.count * 3).map((_, i) => [c.r, c.g, c.b][i % 3]), 3));
-  return geometry;
+  return paint(geometry, colour);
 }
 
 /** A new cloth of the hand flag, hanging from the pole's top, white then crimson meeting on a straight line; its points start flat. */
@@ -92,18 +89,27 @@ export function poleGeometry(): BufferGeometry {
 /** What a house flag is put by: where the house stands, which way it faces and its look. */
 type FlagHouse = { at: { x: number; z: number }; facing: number; variant: Variant };
 
+/** Where a house flag's cloth starts beside its pole, along the way it flies. */
+const CLOTH_FROM = 0.03;
+
 /**
- * A house's flag, still, as parts: on its own pole just outside the pennant's roof corner, the cloth flying out over the gable
- * end, white at the pole and crimson at the fly.
+ * Where `house`'s flag flies, on the ground: from the `pole`, inside the roof's left corner, to the cloth's far end (`fly`),
+ * in over the house's own roof, so it never hangs over a neighbour's.
  */
-export function houseFlagParts(list: PartList, house: FlagHouse) {
+export function houseFlagOf(house: FlagHouse) {
   const p = planOf(house.variant);
+  const [across, up, forward] = [-p.roofWidth / 2 - 0.15, p.eaves + p.roofHeight * 0.1, p.roofForward + p.roofDepth / 2 - 0.25];
+  return { pole: houseToWorld(house, [across, up, forward]), fly: houseToWorld(house, [across + CLOTH_FROM + HOUSE_FLAG.w, up, forward]) };
+}
+
+/** A house's flag, still, as parts: on its own pole beside the pennant's (see `houseFlagOf`), white at the pole and crimson at the fly. */
+export function houseFlagParts(list: PartList, house: FlagHouse) {
   const { w, h, pole } = HOUSE_FLAG;
-  const foot = houseToWorld(house, [-p.rw / 2 - 0.15, p.top + p.rh * 0.1, p.rz + p.rd / 2 - 0.25]);
+  const { pole: foot } = houseFlagOf(house);
   list.at(foot.x, foot.y, foot.z, house.facing);
   list.put("cyl", [0, pole / 2, 0], { s: [0.07, pole, 0.07], c: WOOD });
   list.put("sph", [0, pole + 0.04, 0], { s: 0.13, c: GOLD });
-  for (const [k, c] of [[0, HOIST], [1, ASK_RED]] as const) list.put("box", [-(k + 0.5) * (w / 2) - 0.03, pole - h / 2, 0], { s: [w / 2, h, 0.025], c });
+  for (const [k, c] of [[0, HOIST], [1, ASK_RED]] as const) list.put("box", [(k + 0.5) * (w / 2) + CLOTH_FROM, pole - h / 2, 0], { s: [w / 2, h, 0.025], c });
 }
 
 /** How far to the right of the head the slip lies, so the head's body doesn't hide it from the camera. */
@@ -120,6 +126,6 @@ export function tableSlipParts(list: PartList, colour: string, note: boolean) {
   list.put("cyl", [-0.12, 0.012, 0.16], { s: [0.1, 0.02, 0.1], c: colour });
   if (!note) return;
   // Her note lies across the slip's near right corner, toward the viewer, so the head's body never hides it.
-  list.put("box", [0.1, 0.02, 0.12], { r: [0, 0.18, 0], s: [0.42, 0.02, 0.34], c: "#fffdf6" });
+  list.put("box", [0.1, 0.02, 0.12], { r: [0, 0.18, 0], s: [0.42, 0.02, 0.34], c: NOTE });
   list.put("cyl", [0.1, 0.032, 0.14], { s: [0.16, 0.02, 0.16], c: QUEEN_TEAL });
 }
