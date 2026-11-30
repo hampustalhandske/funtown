@@ -11,10 +11,11 @@ const secs = (fromNow: number) => Math.floor(Date.now() / 1000) + fromNow;
 /** One window as Claude Code gives it. */
 const win = (used: number, resets: number) => ({ used_percentage: used, resets_at: resets });
 
-/** A status line event from `session`; `requests` is left out when undefined, as before a session's first request. */
-const line = (session: string, requests: number | undefined, rate_limits?: Json): Json => ({
+/** A status line event from `session` whose script started at `at` (ms); `requests` is left out when undefined, as before a session's first request. */
+const line = (session: string, requests: number | undefined, rate_limits?: Json, at = Date.now()): Json => ({
   hook_event_name: "StatusLine",
   session_id: session,
+  funtown: { at },
   ...(rate_limits === undefined ? {} : { rate_limits }),
   ...(requests === undefined ? {} : { requests }),
 });
@@ -105,6 +106,22 @@ describe("a lead's status line reading", () => {
     expect(lower.at).toBeGreaterThan(first.at);
   });
 
+  it("ignores_an_event_older_than_the_sessions_last_one_count_included_and_takes_one_of_the_same_time", async () => {
+    // Catches a late post counting as a reading, or changing the count so that a re-run of the newer one counts.
+    const s = await withLeads(["a1"]);
+    const t = Date.now();
+    await post(s.url, line("a1", 1, undefined, t));
+    await post(s.url, line("a1", 3, { five_hour: win(20, secs(3600)) }, t + 20));
+    const newest = await usageOf(s.url);
+    expect(newest.fiveHour?.left).toBe(80);
+    expect(await post(s.url, line("a1", 2, { five_hour: win(10, secs(3600)) }, t + 19))).toBe(204);
+    expect(await usageOf(s.url)).toEqual(newest);
+    await post(s.url, line("a1", 3, { five_hour: win(30, secs(3600)) }, t + 30));
+    expect(await usageOf(s.url)).toEqual(newest);
+    await post(s.url, line("a1", 4, { five_hour: win(40, secs(3600)) }, t + 30));
+    expect((await usageOf(s.url)).fiveHour?.left).toBe(60);
+  });
+
   it("reads_an_absent_count_as_0_so_a_first_reply_with_requests_counts_and_one_without_after_requests_counts_too", async () => {
     // Catches an absent count treated as unknown instead of 0.
     const s = await withLeads(["a1"]);
@@ -159,12 +176,13 @@ describe("a lead's status line reading", () => {
   });
 
   it("ignores_a_window_that_is_invalid_or_has_already_reset_without_losing_the_other_one_and_still_takes_the_count", async () => {
-    // Catches one bad window dropping the whole event, and each bad value (range, type, non-positive or past reset) being taken.
+    // Catches one bad window dropping the whole event, and each bad value (range, type, a reset that is not positive, past or no date) being taken.
     const s = await withLeads(["a1"]);
     await post(s.url, line("a1", 0));
     const bad: Json[] = [
       win(-1, secs(3600)), win(100.5, secs(3600)), win("40" as unknown as number, secs(3600)), { used_percentage: null, resets_at: secs(3600) },
       { resets_at: secs(3600) }, win(40, 0), win(40, -5), win(40, "x" as unknown as number), { used_percentage: 40 }, win(40, secs(-60)), "text" as unknown as Json,
+      win(40, 8.64e12 + 1), // one second past the last time a Date can hold
     ];
     let requests = 0;
     for (const window of bad) {
@@ -183,16 +201,16 @@ describe("a lead's status line reading", () => {
     expect((await usageOf(s.url)).fiveHour?.left).toBe(0);
   });
 
-  it("ignores_a_whole_event_with_an_invalid_session_id_or_requests_and_answers_204", async () => {
-    // Catches an invalid count being taken as one, and a bad body answering 400 or 500.
+  it("ignores_a_whole_event_with_an_invalid_session_id_requests_or_start_time_and_answers_204", async () => {
+    // Catches an invalid count or start time being taken as one, and a bad body answering 400 or 500.
     const s = await withLeads(["a1"]);
     await post(s.url, line("a1", 0));
     const win5 = { five_hour: win(10, secs(3600)) };
+    const good = line("a1", 1, win5);
     const bad: Json[] = [
-      { hook_event_name: "StatusLine", rate_limits: win5 },
-      { hook_event_name: "StatusLine", session_id: 7, requests: 1, rate_limits: win5 },
-      { hook_event_name: "StatusLine", session_id: "", requests: 1, rate_limits: win5 },
-      line("a1", -1, win5), line("a1", 1.5, win5), { ...line("a1", 1, win5), requests: "1" }, { ...line("a1", 1, win5), requests: null },
+      { ...good, session_id: undefined }, { ...good, session_id: 7 }, { ...good, session_id: "" },
+      { ...good, requests: -1 }, { ...good, requests: 1.5 }, { ...good, requests: "1" }, { ...good, requests: null },
+      { ...good, funtown: undefined }, { ...good, funtown: "now" }, { ...good, funtown: {} }, { ...good, funtown: { at: String(Date.now()) } }, { ...good, funtown: { at: null } },
     ];
     for (const event of bad) {
       expect(await post(s.url, event), JSON.stringify(event)).toBe(204);
@@ -235,7 +253,7 @@ describe("a status line event beside the town's own events", () => {
     expect(letter).toBeDefined();
     const events: Json[] = [
       line(sid, 0), line(sid, 1, { five_hour: win(10, secs(3600)) }), line(sid, -1), { hook_event_name: "StatusLine", session_id: sid },
-      line("stranger", 4, { five_hour: win(10, secs(3600)) }), { ...line("stranger", 1), funtown: { at: 1, tty: "ttys001" } },
+      line("stranger", 4, { five_hour: win(10, secs(3600)) }), { ...line("stranger", 1), funtown: { at: Date.now(), tty: "ttys001" } },
     ];
     for (const event of events) expect(await post(s.url, event), JSON.stringify(event)).toBe(204);
     await sleep(450); // several polls: the list says busy, which only a status line run that reached the town would make count

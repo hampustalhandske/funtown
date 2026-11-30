@@ -140,7 +140,10 @@ async function run(url: string, stdin: string | Buffer, words: string[] = [], mo
   return { code, out: s.out().toString(), bytes: s.out(), ms, lines: s.lines(), psRan: s.psRan(), ended: s.ended() };
 }
 
-it("status_line_posts_only_the_event_name_the_session_the_two_windows_and_the_request_count", async () => {
+/** Loaded into the script's own Node (not its poster's): the script's clock is `start` ms when first read, and 1 ms more at each read after. */
+const startingAt = (start: number) => ({ nodeArgs: ["--import", `data:text/javascript,let t=${start};Date.now=()=>t++;`] });
+
+it("status_line_posts_only_the_event_name_the_session_the_two_windows_the_request_count_and_its_start_time", async () => {
   // Breaks if a path, a name, the cost or another window leaves the script, or the count is read from the wrong field.
   const { url, got } = await recordingServer();
   const r = await run(url, JSON.stringify(input));
@@ -155,7 +158,26 @@ it("status_line_posts_only_the_event_name_the_session_the_two_windows_and_the_re
       seven_day: { used_percentage: 12, resets_at: 1_900_500_000 },
     },
     requests: 7,
+    funtown: { at: expect.any(Number) },
   });
+});
+
+it.each([["without_a_command", []], ["with_a_command", ["cat"]]])("status_line_%s_posts_the_time_its_first_process_started", async (_name, words) => {
+  // Breaks if `at` is the time of the post, or of the process that posts: the server would then keep a late post over a newer one.
+  const { url, got } = await recordingServer();
+  const start = Date.now() + 60_000;
+  expect(await run(url, JSON.stringify(input), words, startingAt(start))).toMatchObject({ code: 0, lines: [] });
+  expect(got.map((g) => JSON.parse(g.body).funtown)).toEqual([{ at: start }]);
+});
+
+it("status_line_counts_the_posts_800_ms_from_its_first_process_start_also_when_another_process_posts", async () => {
+  // Breaks if the process that posts starts its own 800 ms: it would still be waiting for this server, which answers after 300 ms.
+  server = createServer((_req, res) => void setTimeout(() => res.writeHead(204).end(), 300));
+  await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const r = await run(url, JSON.stringify(input), ["echo", "line"], startingAt(Date.now() - 10_000));
+  expect(r).toMatchObject({ code: 0, out: "line\n" });
+  expect(r.lines).toEqual([expect.objectContaining({ source: "hook", step: "status line", message: expect.stringContaining("timeout") })]);
 });
 
 it("status_line_leaves_out_what_claude_code_leaves_out", async () => {
@@ -165,9 +187,10 @@ it("status_line_leaves_out_what_claude_code_leaves_out", async () => {
   await run(url, JSON.stringify(bare));
   const oneWindow = { session_id: "s", rate_limits: { five_hour: { used_percentage: 5 } }, prompt_cache: { requests: 0 } };
   await run(url, JSON.stringify(oneWindow));
+  const funtown = { at: expect.any(Number) };
   expect(got.map((g) => JSON.parse(g.body))).toEqual([
-    { hook_event_name: "StatusLine", session_id: "s" },
-    { hook_event_name: "StatusLine", session_id: "s", rate_limits: { five_hour: { used_percentage: 5 } }, requests: 0 },
+    { hook_event_name: "StatusLine", session_id: "s", funtown },
+    { hook_event_name: "StatusLine", session_id: "s", rate_limits: { five_hour: { used_percentage: 5 } }, requests: 0, funtown },
   ]);
 });
 

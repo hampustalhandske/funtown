@@ -50,8 +50,10 @@ turns that off). Nothing is sent to it unless you ask. Sessions come from
 Code's own files. The only Claude Code file Funtown touches is `settings.json`, where the
 installer adds and removes its own hook entries. Every lead Funtown starts, and the steward,
 runs a small status line script (`hooks/funtown-status-line.ts`) that sends this Mac's own
-server the two usage windows (the share used and when each resets) and the session's request
-count, nothing else. It prints only what your own status line command prints, if you named one. Leads you start elsewhere don't report. Each ask of a session you've added adds a line
+server the session id, the two usage windows (the share used and when each resets), the
+session's request count and the time the script started, nothing else. It prints only what
+your own status line command prints, if you named one. Leads you start elsewhere don't
+report. Each ask of a session you've added adds a line
 to `~/.funtown/answers.jsonl`: where it was answered (on a card in Funtown, in Funtown's own
 terminal, elsewhere, or never shown because it came from a terminal session or no page was
 open), with its kind, how serious it was and whether you asked the Queen for her word.

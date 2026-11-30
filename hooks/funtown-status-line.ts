@@ -5,18 +5,19 @@ import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 import { isObject, parseObject } from "../server/json.ts";
 
 // A lead Funtown started runs this as its status line. Claude Code gives it the session's
-// state as JSON on stdin and shows whatever it prints. It tells the local server the usage
-// windows and the request count, and nothing else. It prints nothing of its own: its
-// arguments, if any, are the user's own status line command, whose output and exit code
-// become the script's.
+// state as JSON on stdin and shows whatever it prints. It tells the local server the session
+// id, the usage windows, the request count and the time it started, and nothing else. It
+// prints nothing of its own: its arguments, if any, are the user's own status line command,
+// whose output and exit code become the script's.
 const [program, ...args] = process.argv.slice(2);
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
 const log = (err: unknown, about?: string) => appendError(logPath, "hook", "status line", err, about);
 
-const deadline = Date.now() + 800;
-/** Milliseconds left before the post's deadline, at least 1: Node warns about a negative timer. */
-const remaining = () => Math.max(1, deadline - Date.now());
+/** When Claude Code started the script (ms): `postApart` gives its own start to the process it starts in `FUNTOWN_STARTED_AT`. */
+const at = Number(process.env.FUNTOWN_STARTED_AT ?? Date.now());
+/** Milliseconds left of the post's 800 from `at`, at least 1: Node warns about a negative timer. */
+const remaining = () => Math.max(1, at + 800 - Date.now());
 
 type Fields = Record<string, unknown>;
 
@@ -27,7 +28,7 @@ function pick(from: unknown, keys: string[]): Fields | undefined {
   return Object.keys(found).length > 0 ? found : undefined;
 }
 
-/** The event to post: only the session, the two usage windows and the request count, each only when Claude Code gave it. */
+/** The event to post: the script's start, and the session, the two usage windows and the request count, each only when Claude Code gave it. */
 function eventOf(input: Fields): Fields {
   const limits = isObject(input.rate_limits) ? input.rate_limits : {};
   const rate_limits = pick(
@@ -39,6 +40,7 @@ function eventOf(input: Fields): Fields {
     session_id: input.session_id,
     rate_limits,
     requests: pick(input.prompt_cache, ["requests"])?.requests,
+    funtown: { at },
   };
 }
 
@@ -61,14 +63,16 @@ async function post(bytes: Buffer): Promise<void> {
 }
 
 /**
- * Starts this script again without a command, so it only posts, and resolves once it has been
- * given `bytes`; rejects when it can't be. In a process of its own, so this one can exit the
- * moment the user's command does: Claude Code waits for that, and the post can take 800 ms.
+ * Starts this script again without a command, so it only posts, with this one's start time,
+ * and resolves once it has been given `bytes`; rejects when it can't be. In a process of its
+ * own, so this one can exit the moment the user's command does: Claude Code waits for that,
+ * and the post can take 800 ms.
  * Detached, so a signal to this script's process group leaves the post running.
  */
 function postApart(bytes: Buffer): Promise<void> {
   return new Promise((done, fail) => {
-    const poster = spawn(process.execPath, [import.meta.filename], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+    const env = { ...process.env, FUNTOWN_STARTED_AT: String(at) };
+    const poster = spawn(process.execPath, [import.meta.filename], { env, detached: true, stdio: ["pipe", "ignore", "ignore"] });
     poster.on("error", fail);
     poster.stdin.on("error", fail);
     poster.stdin.on("finish", done);

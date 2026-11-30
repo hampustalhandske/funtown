@@ -2,9 +2,10 @@
 
 The usage left in the five-hour window and the week reaches Funtown only through the status line
 of a lead Funtown starts. A lead's `claude --bg` call carries `--settings` with a `statusLine`
-that runs `hooks/funtown-status-line.ts`, which posts the two windows and the request count to
-`/events` and prints nothing of its own. Funtown never reads or writes the user's own Claude settings for
-this. A run (`--bg <prompt>`) gets no settings and reports nothing.
+that runs `hooks/funtown-status-line.ts`, which posts the session id, the two windows, the
+request count and its start time to `/events` and prints nothing of its own. Funtown never reads
+or writes the user's own Claude settings for this. A run (`--bg <prompt>`) gets no settings and
+reports nothing.
 
 Context: Claude Code gives usage nowhere else in a form Funtown may take. "No reading Claude's
 folder" binds, and the status line input is the one place that carries `rate_limits`. The panel
@@ -26,7 +27,8 @@ We weighed one other way to get the numbers:
   the user's own `statusLine` for that session, and the script prints nothing of its own.
 - Usage can go old while the user works elsewhere, so the page judges a number by its age and
   greys it, rather than the server judging it.
-- The script sends only the session id, the two windows and the request count, and only to this
-  Mac. A change in Claude Code's input shape makes the numbers go old, never wrong.
+- The script sends only the session id, the two windows, the request count and its start time,
+  and only to this Mac. The start time lets the server ignore a late post. A change in Claude
+  Code's input shape makes the numbers go old, never wrong.
 - Moving to the user's own settings later means the installer owns a status line entry; this
   decision is cheap to reverse.

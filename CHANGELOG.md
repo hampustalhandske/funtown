@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-11-30 19:54 · A usage reading that arrives late never replaces a newer one: each status line post says when its script started, its 800 ms count from then also when a copy of the script sends it, and the server ignores a post older than its session's last one. A reset time no date can hold is ignored too (its hover card said "NaN:NaN"), and the README lists everything the script sends, the session id included.
 - 2026-11-30 19:50 · Fixed a security issue in lead starts and the hook scripts.
 - 2026-11-30 19:44 · In a window 860 px wide or narrower, a shown terminal keeps its size and stays inside the window (its box grew by about 60 rows a second and resized the session each time).
 - 2026-11-30 19:02 · The stats panel fits the town at any window size and hour: it moves below the icon buttons only under 600 px wide (it did at exactly 600), Morning draws over the coins (it drew under them), and the panel dims by the town's own light, with all six states, the narrow layouts and the layers over it tested in the town page.
