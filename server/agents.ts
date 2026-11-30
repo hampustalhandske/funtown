@@ -68,10 +68,11 @@ export function attachEnv(): NodeJS.ProcessEnv {
   return { ...ptyEnv(), CLAUDE_CODE_ENABLE_AWAY_SUMMARY: "0" };
 }
 
-/** Why a `claude` call failed: its stderr when it printed any, else its exit code, the signal that killed it or the error's code. */
+/** Why a `claude` call failed: its stderr when it printed any, else that it timed out, the signal that killed it, its exit code or the error's code. */
 const reasonOf = (err: unknown): string => {
-  const { stderr, code, signal } = err as { stderr?: string; code?: string | number | null; signal?: string | null };
+  const { stderr, code, signal, killed } = err as { stderr?: string; code?: string | number | null; signal?: string | null; killed?: boolean };
   if (stderr?.trim()) return stderr.trim();
+  if (killed) return "claude timed out"; // Set only by the timeout; a claude that handles its SIGTERM then ends with a code, not the signal.
   if (signal) return `claude was killed by ${signal}`;
   return typeof code === "number" ? `claude exited with code ${code}` : `claude failed (${code})`;
 };
@@ -124,10 +125,10 @@ export async function listAgents(claude: string): Promise<Listed[]> {
  * Starts `claude --bg` in `cwd` and gives the short id it prints; rejects with the reason.
  * A lead is an empty session with no worktree, whose status line also runs `statusLine` (see
  * `leadSettings`); a run gets its `prompt` (one argument) in its own worktree, Claude Code's
- * default isolation.
+ * default isolation. The call may take `ms`.
  */
-export async function startBackground(claude: string, cwd: string, as: { statusLine: string[] } | { prompt: string }): Promise<string> {
-  const out = await run(claude, "prompt" in as ? ["--bg", as.prompt] : ["--bg", "--settings", JSON.stringify(leadSettings(as.statusLine))], cwd, 120_000);
+export async function startBackground(claude: string, cwd: string, as: { statusLine: string[] } | { prompt: string }, ms: number): Promise<string> {
+  const out = await run(claude, "prompt" in as ? ["--bg", as.prompt] : ["--bg", "--settings", JSON.stringify(leadSettings(as.statusLine))], cwd, ms);
   const id = /\b[0-9a-f]{8}\b/.exec(out)?.[0];
   if (!id) throw new Error(`claude --bg printed no session id: ${out.trim()}`);
   return id;

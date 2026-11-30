@@ -61,16 +61,16 @@ it("a_failed_session_start_logs_the_start_session_step_with_the_folder_in_the_me
 describe("a failed claude start", () => {
   /**
    * A server whose status line command is `/line.sh made-up`, with one project with PR 7, its steward on, whose `claude`
-   * start then fails as `broken` says. Gives the server, the project, the server's lines in the error log and what it
-   * printed on stderr.
+   * start then fails as `broken` says and may take `startMs` (the server's default unless given). Gives the server, the
+   * project, the server's lines in the error log and what it printed on stderr.
    */
-  async function withBroken(broken: (fake: FakeClaude) => void) {
+  async function withBroken(broken: (fake: FakeClaude) => void, startMs?: number) {
     const [project, root] = [realDir(), realDir()];
     const prompt = join(root, "steward.md");
     writeFileSync(prompt, "Review {number}");
     const log = join(root, "errors.log");
     const fake = fakeClaude().list([listed("s1", project)]).prs(project, [pr(7)]);
-    const s = await start({ fake, prMs: 100, errorLog: log, statusLine: "/line.sh made-up", stewardDir: join(root, "steward"), stewardPrompt: prompt, stewardCardPrompt: prompt });
+    const s = await start({ fake, prMs: 100, errorLog: log, statusLine: "/line.sh made-up", startMs, stewardDir: join(root, "steward"), stewardPrompt: prompt, stewardCardPrompt: prompt });
     await townWhere(s.url, (t) => t.houses.some((h) => h.parcels?.length === 1));
     const printed = vi.spyOn(console, "error").mockImplementation(() => {});
     onTestFinished(() => printed.mockRestore());
@@ -81,24 +81,28 @@ describe("a failed claude start", () => {
       printed: () => printed.mock.calls.map((args) => format(...args)).join("\n"),
     };
   }
-  /** Makes the fake be killed by a signal as it starts. It is a link to a shared file, so it is replaced, never written to. */
-  const killed = (f: FakeClaude) => {
+  /** Makes the fake run `line` of shell code. It is a link to a shared file, so it is replaced, never written to. */
+  const runs = (line: string) => (f: FakeClaude) => {
     rmSync(f.path);
-    writeFileSync(f.path, "#!/bin/sh\nkill -KILL $$\n", { mode: 0o755 });
+    writeFileSync(f.path, `#!/bin/sh\n${line}\n`, { mode: 0o755 });
   };
+  /** Makes a `--bg` call run `line` of shell code, and the polls fail at once, so closing the server never waits for one. */
+  const bgRuns = (line: string) => runs(`[ "$1" = --bg ] || exit 1\n${line}`);
   const silent = (f: FakeClaude) => f.failBg(true, "");
 
   it.each([
     ["lead whose claude exits with no output", "/sessions", {}, silent, "claude exited with code 1"],
     ["lead whose claude prints an error", "/sessions", {}, (f: FakeClaude) => f.failBg(), "bg failed"],
     ["lead whose claude is gone", "/sessions", {}, (f: FakeClaude) => rmSync(f.path), "claude failed (ENOENT)"],
-    ["lead whose claude is killed", "/sessions", {}, killed, "claude was killed by SIGKILL"],
+    ["lead whose claude is killed", "/sessions", {}, runs("kill -KILL $$"), "claude was killed by SIGKILL"],
+    ["lead whose claude hangs", "/sessions", {}, bgRuns("exec sleep 60"), "claude timed out", 1_000],
+    ["run whose claude hangs and exits by itself on SIGTERM", "/runs", { prompt: "made-up" }, bgRuns("trap 'exit 143' TERM; while :; do sleep 0.05; done"), "claude timed out", 1_000],
     ["run whose claude exits with no output", "/runs", { prompt: "made-up" }, silent, "claude exited with code 1"],
     ["run whose prompt can't be an argument", "/runs", { prompt: "made-up\0" }, () => {}, "claude failed (ERR_INVALID_ARG_VALUE)"],
     ["steward whose claude exits with no output", "/review", { number: 7 }, silent, "claude exited with code 1"],
-  ])("the_start_of_a_%s_is_reported_by_its_stderr_or_how_it_ended_alone", async (_name, path, body, broken, reason) => {
+  ])("the_start_of_a_%s_is_reported_by_its_stderr_or_how_it_ended_alone", async (_name, path, body, broken, reason, startMs?: number) => {
     // Catches an answer, an error log line or a line on stderr that gives anything but the reason, or no reason at all.
-    const s = await withBroken(broken);
+    const s = await withBroken(broken, startMs);
     const res = await postPage(s, path, { cwd: s.project, ...body });
     if (path === "/review") expect(res.status).toBe(204); // her start comes later, and only its log line tells
     else expect([res.status, (await res.text()).replace(/^Couldn't start a (session|run): /, "")]).toEqual([500, reason]);

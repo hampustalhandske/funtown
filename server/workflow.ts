@@ -92,7 +92,7 @@ async function ghList(gh: string, cwd: string, args: string[], signal: AbortSign
   try {
     return (await call).stdout;
   } catch (err) {
-    // `killSignal` is only for the timeout: an aborted call gets SIGTERM, which gh could ignore. Nothing happens when it has already exited.
+    // `killSignal` is only for the timeout and for too much output: an aborted call gets SIGTERM, which gh could ignore. Nothing happens when it has already exited.
     call.child.kill("SIGKILL");
     await exited;
     const { stderr, message, killed } = err as { stderr?: string; message: string; killed?: boolean };

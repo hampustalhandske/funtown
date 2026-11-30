@@ -55,11 +55,12 @@ export function createSteward(opts: {
   journal?: Journal;
   logError: LogError;
   retryMs: number;
+  startMs: number;
   readyMs: number;
   answerMs: number;
   changed: () => void;
 }) {
-  const { claude, dir, statusLine, prompt, cardPrompt, town, lists, cards, journal, logError, retryMs, readyMs, answerMs, changed } = opts;
+  const { claude, dir, statusLine, prompt, cardPrompt, town, lists, cards, journal, logError, retryMs, startMs, readyMs, answerMs, changed } = opts;
   // card id -> its word once asked; queued words wait in the order they were asked (a re-ask goes last)
   const words = new Map<string, Word>();
   // PR number and head commit -> when its request was sent; a re-ask forgets it
@@ -115,7 +116,7 @@ export function createSteward(opts: {
     busy = true;
     try {
       mkdirSync(dir, { recursive: true });
-      stewardId = await startBackground(claude, dir, { statusLine });
+      stewardId = await startBackground(claude, dir, { statusLine }, startMs);
       startedAt = Date.now();
       wasListed = false;
       failing.delete("start");

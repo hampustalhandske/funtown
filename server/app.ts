@@ -118,7 +118,7 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
  * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
- * carries as `stats.prs`; each `gh` call may take `ghMs` (default 30 s). A `StatusLine` event on `/events` never
+ * carries as `stats.prs`; each `gh` call may take `ghMs` (default 30 s), and each `claude --bg` `startMs` (default 2 min). A `StatusLine` event on `/events` never
  * reaches the town; it may bring a usage reading for `stats.usage` (see `createUsage`). With a `stewardDir`, a steward session there
  * pre-reviews each ready PR asked for with `POST /review { cwd, number }` (page Origin and
  * token; 409 for a draft or with reviews off) using the text of `stewardPrompt` (a path, default
@@ -153,6 +153,7 @@ export async function startServer(opts: {
   prMs?: number;
   mergedMs?: number;
   ghMs?: number;
+  startMs?: number;
   stewardPrompt?: string;
   stewardCardPrompt?: string;
   stewardDir?: string;
@@ -204,6 +205,7 @@ export async function startServer(opts: {
   const gh = opts.gh ?? "gh";
   const prMs = opts.prMs ?? 60_000;
   const ghMs = opts.ghMs ?? 30_000;
+  const startMs = opts.startMs ?? 120_000;
   // cwd -> its open PRs, from the last gh list that worked
   const prLists = new Map<string, Pr[]>();
   // cwd -> when its last gh list worked, or said there is no GitHub repo (the server's clock)
@@ -239,6 +241,7 @@ export async function startServer(opts: {
           journal,
           logError,
           retryMs: prMs,
+          startMs,
           readyMs: opts.stewardReadyMs ?? 15_000,
           answerMs: opts.stewardAnswerMs ?? 30 * 60_000,
           changed: () => broadcast(),
@@ -573,7 +576,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        const id = await startBackground(claude, cwd, { statusLine });
+        const id = await startBackground(claude, cwd, { statusLine }, startMs);
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start session", err, cwd);
@@ -625,7 +628,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        const id = await startBackground(claude, cwd, { prompt });
+        const id = await startBackground(claude, cwd, { prompt }, startMs);
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start run", err, cwd);
