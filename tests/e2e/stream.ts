@@ -1,14 +1,11 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
 
-/** The stats of a town that has read nothing: the server always sends `stats`. */
-export const noStats = { prs: {}, usage: {} };
-
-/** `state` as the server sends it: every lead carries its own folder, which a stub that gives none has in its house's, and the Town has `stats`. */
+/** `state` as the server sends it: every lead carries its own folder, which a stub that gives none has in its house's, and the Town has `stats`, empty (nothing read) unless the stub gives one. */
 function served(state: unknown): unknown {
   const town = state as { houses?: { cwd: string; leads?: object[] }[] };
   if (!Array.isArray(town?.houses)) return state;
-  return { stats: noStats, ...town, houses: town.houses.map((h) => ({ ...h, leads: h.leads?.map((l) => ({ cwd: h.cwd, ...l })) })) };
+  return { stats: { prs: {}, usage: {} }, ...town, houses: town.houses.map((h) => ({ ...h, leads: h.leads?.map((l) => ({ cwd: h.cwd, ...l })) })) };
 }
 
 const sse = (t: unknown) => `retry: 50\nevent: state\ndata: ${JSON.stringify(served(t))}\n\n`;
@@ -57,7 +54,7 @@ export const withPrs = (project: string, leads: unknown[], parcels: unknown[], o
  * A Town state with `houses` and `cards` and no Claude version problems, its session list always fresh: `listedAt` is
  * far ahead, so the page never judges the stubbed list old, however long a test runs or whatever its clock says.
  */
-export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.325", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER, stats: noStats });
+export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.325", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER });
 /** A card held for the lead `lead`'s question "Which way for <project>?" in `/work/<project>`. */
 export const askCard = (lead: string, project: string) => ({
   id: `card-${lead}`, lead, agent: null, kind: "question", tool: "AskUserQuestion", cwd: `/work/${project}`, at: Date.now(),

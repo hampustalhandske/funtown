@@ -118,8 +118,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
  * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
- * carries as `stats.prs`. A `StatusLine` event on `/events` never reaches the town; it may bring a usage reading for
- * `stats.usage` (see `createUsage`). With a `stewardDir`, a steward session there
+ * carries as `stats.prs`; each `gh` call may take `ghMs` (default 30 s). A `StatusLine` event on `/events` never
+ * reaches the town; it may bring a usage reading for `stats.usage` (see `createUsage`). With a `stewardDir`, a steward session there
  * pre-reviews each ready PR asked for with `POST /review { cwd, number }` (page Origin and
  * token; 409 for a draft or with reviews off) using the text of `stewardPrompt` (a path, default
  * server/steward.md; an empty file turns reviews off); an attach that isn't ready within
@@ -152,6 +152,7 @@ export async function startServer(opts: {
   gh?: string;
   prMs?: number;
   mergedMs?: number;
+  ghMs?: number;
   stewardPrompt?: string;
   stewardCardPrompt?: string;
   stewardDir?: string;
@@ -202,6 +203,7 @@ export async function startServer(opts: {
   }
   const gh = opts.gh ?? "gh";
   const prMs = opts.prMs ?? 60_000;
+  const ghMs = opts.ghMs ?? 30_000;
   // cwd -> its open PRs, from the last gh list that worked
   const prLists = new Map<string, Pr[]>();
   // cwd -> when its last gh list worked, or said there is no GitHub repo (the server's clock)
@@ -213,7 +215,7 @@ export async function startServer(opts: {
   const prAbort = new AbortController();
   const prFailing = new Set<string>();
   const usage = createUsage({ unlistedMs, listed: (session) => town.cwds().has(session), changed: () => broadcast() });
-  const mergedPrs = createMerged({ gh, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
+  const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
   // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
   /** The text of the prompt file at `path`, or undefined when it is empty (its requests are off) or there is no steward folder. */
@@ -303,7 +305,7 @@ export async function startServer(opts: {
     for (const cwd of cwds) {
       if (prRunning.has(cwd) || Date.now() - (prAsked.get(cwd) ?? -Infinity) < prMs) continue;
       prAsked.set(cwd, Date.now());
-      const run = listPrs(gh, cwd, prAbort.signal)
+      const run = listPrs(gh, cwd, prAbort.signal, ghMs)
         .then(
           (prs) => {
             if (closed || !prAsked.has(cwd)) return;

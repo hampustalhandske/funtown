@@ -124,7 +124,7 @@ export class FakeClaude {
   }
   /** Empties the list and the `--bg` and `stop` records and clears every failure switch. */
   reset(): this {
-    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged.pids", "list-fail", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
+    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
     return this.list([]);
   }
   /** Sets what `agents --json` prints. */
@@ -256,6 +256,11 @@ export class FakeClaude {
     this.flag("merged-delay", ms > 0);
     if (ms > 0) this.put("merged-delay", String(ms));
     return this;
+  }
+  /** Makes each `pr list --state merged` started from now on hang for a minute and ignore SIGTERM. */
+  hangMerged(): this {
+    this.flag("merged-ignores-term", true);
+    return this.delayMerged(60_000);
   }
   /** Pids of every `pr list --state merged` process since the last reset. */
   mergedPids(): number[] {

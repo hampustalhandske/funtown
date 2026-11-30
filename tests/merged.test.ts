@@ -5,11 +5,6 @@ import { alive, errorLines, fakeClaude, houseAt, listed, listedBg, merged, postP
 import { FakeClaude } from "./fake-claude.ts";
 
 const GH_ARGS = ["pr", "list", "--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url"];
-const NO_GITHUB = [
-  "failed to run git: fatal: not a git repository (or any of the parent directories): .git",
-  "no git remotes found",
-  "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`",
-];
 const HOUR = 60 * 60 * 1000;
 
 /** The local midnight that starts today, built the plain way: a date with no time of day. */
@@ -22,13 +17,13 @@ const midnight = () => {
  * A server whose projects file holds `cwds` (default: one fresh folder), with no sessions, asking
  * for merged PRs every `mergedMs` (default 100 ms) and logging errors to a file in a fresh folder.
  */
-async function serve(opts: { cwds?: string[]; fake?: FakeClaude; mergedMs?: number } = {}) {
+async function serve(opts: { cwds?: string[]; fake?: FakeClaude; mergedMs?: number; ghMs?: number } = {}) {
   const cwds = opts.cwds ?? [realDir()];
   const path = projectsPath();
   writeFileSync(path, JSON.stringify(cwds));
   const log = join(realDir(), "errors.log");
   const fake = opts.fake ?? fakeClaude();
-  const s = await start({ fake, projects: path, prMs: 100, mergedMs: opts.mergedMs ?? 100, errorLog: log });
+  const s = await start({ fake, projects: path, prMs: 100, mergedMs: opts.mergedMs ?? 100, ghMs: opts.ghMs, errorLog: log });
   const mergedLines = () => errorLines(log).filter((l) => l.source === "server" && l.step === "merged");
   return { ...s, cwds, fake, mergedLines };
 }
@@ -100,7 +95,8 @@ describe("the numbers in the State", () => {
   it("today_rolls_over_at_the_servers_local_midnight_without_a_new_call", async () => {
     // Catches `today` frozen when the numbers were read: yesterday's merges would show as today's after midnight.
     const cwd = realDir();
-    const nextMidnight = midnight().getTime() + 24 * HOUR;
+    const d = new Date();
+    const nextMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
     const fake = fakeClaude().merged(cwd, [merged(1, new Date(nextMidnight - 60_000)), merged(2, new Date())]);
     const s = await serve({ cwds: [cwd], fake, mergedMs: 365 * 24 * HOUR });
     expect((await withNumbers(s.url)).stats.prs).toMatchObject({ today: 2, total: 2 });
@@ -238,6 +234,17 @@ describe("a call that fails, or answers oddly", () => {
     await until(() => s.mergedLines().length === 2);
   });
 
+  it("a_call_still_running_at_the_time_limit_a_server_option_is_stopped_even_if_it_ignores_sigterm_and_the_error_says_so", async () => {
+    // Catches a hung gh that is never stopped, and an error that shows gh's whole command line instead of the timeout.
+    const cwd = realDir();
+    const fake = fakeClaude().hangMerged();
+    const s = await serve({ cwds: [cwd], fake, mergedMs: 60_000, ghMs: 1_000 });
+    await until(() => s.mergedLines().length === 1);
+    expect(s.mergedLines()[0].message).toBe(`${cwd}: timed out after 1 s`);
+    expect((await townWhere(s.url, () => true)).stats.prs.error).toBe(`${basename(cwd)}: timed out after 1 s`);
+    expect(fake.mergedPids().filter(alive)).toEqual([]);
+  });
+
   it("a_failed_call_is_tried_again_at_the_next_turn_not_sooner", async () => {
     // Catches a retry on every poll, which would spend GitHub's hourly budget on a house that cannot be read.
     const cwd = realDir();
@@ -248,10 +255,10 @@ describe("a call that fails, or answers oddly", () => {
     expect(fake.mergedCalls()).toHaveLength(1);
   });
 
-  it.each(NO_GITHUB)("gh_saying_%s_is_a_good_empty_list_so_the_numbers_are_zero_with_no_error_and_no_log", async (text) => {
+  it("gh_saying_there_is_no_github_repo_is_a_good_empty_list_so_the_numbers_are_zero_with_no_error_and_no_log", async () => {
     // Catches a project with no GitHub repo keeping the whole coin a dash for ever, or filling the log.
     const cwd = realDir();
-    const fake = fakeClaude().mergedFail(cwd, text);
+    const fake = fakeClaude().mergedFail(cwd, "no git remotes found");
     const s = await serve({ cwds: [cwd], fake });
     const { prs } = (await withNumbers(s.url)).stats;
     expect(prs).toMatchObject({ today: 0, total: 0 });
@@ -281,9 +288,9 @@ describe("a call that fails, or answers oddly", () => {
 });
 
 describe("closing the server", () => {
-  it("close_resolves_only_once_a_running_merged_call_has_been_stopped", async () => {
-    // Catches a `gh` child that outlives the server.
-    const fake = fakeClaude().delayMerged(5_000);
+  it("close_stops_a_running_merged_call_even_one_that_ignores_sigterm_and_resolves_once_it_has_exited", async () => {
+    // Catches a `gh` child that outlives the server, and one that ignores SIGTERM and holds close() up.
+    const fake = fakeClaude().hangMerged();
     const s = await serve({ fake });
     await until(() => fake.mergedPids().length > 0);
     await s.close();

@@ -81,21 +81,23 @@ const NO_GITHUB = [
 ];
 
 /**
- * What `gh pr list` with `args` prints in the folder `cwd` (run as `gh`, never through a shell, with a 30 s timeout), or
- * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output; `signal` kills gh, and the
- * promise settles once it has exited.
+ * What `gh pr list` with `args` prints in the folder `cwd` (run as `gh`, never through a shell, for at most `ms`), or
+ * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output, or that it timed out when it gave
+ * none; `signal` kills gh, and the promise settles once it has exited.
  */
-async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal): Promise<string | undefined> {
-  const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: 30_000, signal });
+async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal, ms: number): Promise<string | undefined> {
+  const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: ms, killSignal: "SIGKILL", signal });
   // Node rejects an aborted call at once, while gh is still being stopped.
   const exited = new Promise<void>((resolve) => call.child.once("close", () => resolve()));
   try {
     return (await call).stdout;
   } catch (err) {
+    // `killSignal` is only for the timeout: an aborted call gets SIGTERM, which gh could ignore. Nothing happens when it has already exited.
+    call.child.kill("SIGKILL");
     await exited;
-    const { stderr, message } = err as { stderr?: string; message: string };
+    const { stderr, message, killed } = err as { stderr?: string; message: string; killed?: boolean };
     if (NO_GITHUB.some((text) => stderr?.includes(text))) return undefined;
-    throw new Error(stderr?.trim() || message, { cause: err });
+    throw new Error(stderr?.trim() || (killed ? `timed out after ${ms / 1000} s` : message), { cause: err });
   }
 }
 
@@ -105,10 +107,10 @@ export type Merged = { url: string; mergedAt: number };
 /**
  * The PRs the user merged (`--author @me`, at most 1,000) in the repository in `cwd`, from `gh pr list --state merged`;
  * `[]` when gh says the folder has no GitHub repo. Rejects with gh's error output, or when its output isn't a list of
- * `{ mergedAt, url }` with a real date and a string; `signal` kills gh, and the promise settles once it has exited.
+ * `{ mergedAt, url }` with a real date and a string; `signal` kills gh, and the promise settles once it has exited. gh may take `ms`.
  */
-export async function listMerged(gh: string, cwd: string, signal: AbortSignal): Promise<Merged[]> {
-  const out = await ghList(gh, cwd, ["--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url"], signal);
+export async function listMerged(gh: string, cwd: string, signal: AbortSignal, ms: number): Promise<Merged[]> {
+  const out = await ghList(gh, cwd, ["--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url"], signal, ms);
   if (out === undefined) return [];
   const list: unknown = JSON.parse(out);
   const read = (p: { mergedAt?: unknown; url?: unknown } | null): Merged | undefined => {
@@ -123,10 +125,10 @@ export async function listMerged(gh: string, cwd: string, signal: AbortSignal): 
 /**
  * The open PRs the user opened (`--author @me`) in the repository in `cwd`, newest number first,
  * from `gh pr list`; `[]` when gh says the folder has no GitHub repo. Rejects with gh's error output, or when its
- * output isn't a list of PRs; `signal` kills gh, and the promise settles once it has exited.
+ * output isn't a list of PRs; `signal` kills gh, and the promise settles once it has exited. gh may take `ms`.
  */
-export async function listPrs(gh: string, cwd: string, signal: AbortSignal): Promise<Pr[]> {
-  const out = await ghList(gh, cwd, ["--state", "open", "--json", "number,title,url,isDraft,headRefOid,statusCheckRollup", "--limit", "50", "--author", "@me"], signal);
+export async function listPrs(gh: string, cwd: string, signal: AbortSignal, ms: number): Promise<Pr[]> {
+  const out = await ghList(gh, cwd, ["--state", "open", "--json", "number,title,url,isDraft,headRefOid,statusCheckRollup", "--limit", "50", "--author", "@me"], signal, ms);
   if (out === undefined) return [];
   type Raw = { number: number; title: string; url: string; isDraft: boolean; headRefOid: string; statusCheckRollup: unknown[] };
   const list: unknown = JSON.parse(out);

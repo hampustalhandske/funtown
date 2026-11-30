@@ -11,7 +11,7 @@
 //   listed session whose short id is <id> (exit 1 with a message when none is listed, or always with stop-fail).
 //   With attach-exit (its first line the exit code, the rest a line to print) `attach` prints that line after its first and exits with that code.
 // It also stands in for `gh`: `pr list --state merged ...` appends (cwd, argv) to merged-calls.jsonl, apart from the open-list calls, and prints
-//   merged.json's list for its cwd (`[]` when none is set; a null entry or `{ fail: text }` fails as below), after merged-delay ms when that file is set (its pid goes to merged.pids). Any other `pr list ...` appends (cwd, argv) to pr-calls.jsonl and prints
+//   merged.json's list for its cwd (`[]` when none is set; a null entry or `{ fail: text }` fails as below), after merged-delay ms when that file is set (its pid goes to merged.pids; with merged-ignores-term it ignores SIGTERM). Any other `pr list ...` appends (cwd, argv) to pr-calls.jsonl and prints
 //   prs.json's list for its cwd, each PR as given, `statusCheckRollup` included (`[]` when none is set; a null entry fails with a network error, `{ fail: text }` fails with `text` on stderr, both exit 1).
 const fs = process.getBuiltinModule("fs");
 const path = process.getBuiltinModule("path");
@@ -79,6 +79,7 @@ if (argv[0] === "--version") {
     out(JSON.stringify(prs ?? []));
   };
   const delay = merged ? Number(read("merged-delay", "0")) : 0;
+  if (merged && fs.existsSync(file("merged-ignores-term"))) process.on("SIGTERM", () => {});
   if (merged) fs.appendFileSync(file("merged.pids"), `${process.pid}\n`);
   if (delay > 0) setTimeout(answer, delay);
   else answer();

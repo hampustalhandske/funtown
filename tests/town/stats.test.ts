@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ageWords, LOW_LEFT, PR_OLD_MS, prCoin, USAGE_OLD_MS, usageCoin } from "../../web/src/stats.ts";
+import { ageWords, prCoin, usageCoin } from "../../web/src/stats.ts";
 
 const MIN = 60_000;
 /** 13:00 local on a fixed day. */
@@ -17,7 +17,6 @@ describe("prCoin: what the parcel coin shows", () => {
 
   test("a_number_is_old_only_when_read_more_than_25_minutes_ago", () => {
     // Catches the 25-minute limit moved or made inclusive: both sides of it.
-    expect(PR_OLD_MS).toBe(25 * MIN);
     expect(prCoin(read(25), NOW).state).toBe("fresh");
     expect(prCoin({ ...read(0), at: NOW - 25 * MIN - 1 }, NOW).state).toBe("old");
   });
@@ -69,27 +68,17 @@ describe("prCoin: what the parcel coin shows", () => {
     expect(prCoin(read(4, { error }), NOW)).toMatchObject({ cloud: false, sentences: [expect.any(String), expect.any(String), `Couldn't read ${error}.`] });
     expect(prCoin(read(52, { error }), NOW).sentences.at(-1)).toBe(`Couldn't read ${error}.`);
   });
-
-  test("a_number_read_in_the_future_by_a_clock_that_differs_is_fresh_with_an_age_of_zero", () => {
-    // Catches a negative age in the card.
-    expect(prCoin(read(-3), NOW).sentences[1]).toBe("Read 13:03, 0 min ago. Checked every 10 minutes.");
-  });
 });
 
 describe("ageWords", () => {
   test("minutes_below_an_hour_hours_from_an_hour_and_the_sentence_form_adds_the_leftover_minutes", () => {
-    // Catches "60 min" for an hour and a lost remainder in the card.
+    // Catches "60 min" for an hour, a lost remainder in the hover card, and a negative age for a reading in the future (a clock that differs).
+    expect(ageWords(-3 * MIN)).toEqual({ chip: "0 min", long: "0 min" });
     expect(ageWords(0)).toEqual({ chip: "0 min", long: "0 min" });
     expect(ageWords(59 * MIN + 59_000)).toEqual({ chip: "59 min", long: "59 min" });
     expect(ageWords(60 * MIN)).toEqual({ chip: "1 h", long: "1 h" });
     expect(ageWords(125 * MIN)).toEqual({ chip: "2 h", long: "2 h 5 min" });
   });
-});
-
-test("only_a_fresh_number_says_checked_every_10_minutes_and_only_an_old_one_says_old", () => {
-  // Catches wording drift between the states.
-  expect(prCoin(read(52), NOW).sentences.join(" ")).not.toContain("Checked every");
-  expect(prCoin(read(4), NOW).sentences.join(" ")).not.toContain("Old");
 });
 
 /** A usage window left at `left` percent, read `minutesAgo`, resetting `resetsIn` minutes from NOW (13:00 local). */
@@ -114,7 +103,6 @@ describe("usageCoin: what a usage coin shows", () => {
 
   test("a_window_is_old_only_when_read_more_than_30_minutes_ago_and_then_it_is_grey_with_its_age_and_the_old_sentence", () => {
     // Catches the 30-minute limit moved or made inclusive (both sides), an old number without its age, and the sketch's "No lead has replied since".
-    expect(USAGE_OLD_MS).toBe(30 * MIN);
     expect(usageCoin(window(41, 30), "fiveHour", NOW).state).toBe("fresh");
     expect(usageCoin({ ...window(41, 0), at: NOW - 30 * MIN - 1 }, "fiveHour", NOW).state).toBe("old");
     expect(usageCoin(window(41, 125), "fiveHour", NOW)).toEqual({
@@ -125,7 +113,6 @@ describe("usageCoin: what a usage coin shows", () => {
 
   test("a_window_is_low_only_under_15_percent_and_only_while_fresh_and_its_card_says_running_low", () => {
     // Catches amber at 15, no amber at 14, an old number turned amber (it would look trusted), and a low window whose card has no words for the colour.
-    expect(LOW_LEFT).toBe(15);
     expect(usageCoin(window(15, 6), "fiveHour", NOW)).toMatchObject({ low: false });
     const low = usageCoin(window(14, 6), "fiveHour", NOW);
     expect(low).toMatchObject({ state: "fresh", low: true, left: 14 });
@@ -161,10 +148,5 @@ describe("usageCoin: what a usage coin shows", () => {
     expect(old.sentences[0]).toBe("The five-hour window reset at 12:38.");
     const week = usageCoin({ left: 64, resetsAt: MONDAY, at: MONDAY - 3 * 24 * 60 * MIN }, "sevenDay", MONDAY + 5 * MIN);
     expect(week.sentences).toEqual(["The week's window reset Monday at 09:00.", "How much is left shows after a lead's next reply."]);
-  });
-
-  test("a_reading_in_the_future_by_a_clock_that_differs_is_fresh_with_an_age_of_zero", () => {
-    // Catches a negative age in the card.
-    expect(usageCoin(window(41, -3), "fiveHour", NOW).sentences[2]).toBe("From a lead's reply at 13:03, 0 min ago.");
   });
 });

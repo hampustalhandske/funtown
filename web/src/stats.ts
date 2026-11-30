@@ -2,7 +2,7 @@ import type { Stats } from "../../server/types.ts";
 import { clock } from "./glance.ts";
 
 /** How old the merged-PR numbers may be, in ms, before the page counts them as old: two 10-minute tries missed, and some slack. */
-export const PR_OLD_MS = 25 * 60_000;
+const PR_OLD_MS = 25 * 60_000;
 
 const MIN = 60_000;
 
@@ -46,10 +46,10 @@ export function prCoin(prs: Stats["prs"], now: number): PrCoin {
 }
 
 /** How old a usage reading may be, in ms, before the page counts it as old. */
-export const USAGE_OLD_MS = 30 * MIN;
+const USAGE_OLD_MS = 30 * MIN;
 
 /** A fresh usage window with less than this many percent left is low: its coin turns amber. */
-export const LOW_LEFT = 15;
+const LOW_LEFT = 15;
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 /** `at` as the hover card says a week's reset, in local time: "Monday at 09:00". */

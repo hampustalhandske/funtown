@@ -28,17 +28,17 @@ const FEATURES = [
 const STATUS_LINE_SCRIPT = join(import.meta.dirname, "..", "hooks", "funtown-status-line.ts");
 
 /**
- * The settings a lead's `claude --bg` gets: no worktree, and a status line that runs `script`,
+ * The settings a lead's `claude --bg` gets: no worktree, and a status line that runs our script,
  * which reports the session's usage to this server and runs the user's own status line
  * command, `userCommand` (a program and its arguments; empty = none). Claude Code runs
  * `command` in its own shell, so each word is single-quoted: whatever a word holds, it stays
  * one word and none of it runs. Replaces the user's own `statusLine` for that session only;
  * their settings are never read.
  */
-export function leadSettings(userCommand: string[], script = STATUS_LINE_SCRIPT) {
+export function leadSettings(userCommand: string[]) {
   return {
     worktree: { bgIsolation: "none" },
-    statusLine: { type: "command", command: ["node", ...[script, ...userCommand].map(shellQuote)].join(" ") },
+    statusLine: { type: "command", command: ["node", ...[STATUS_LINE_SCRIPT, ...userCommand].map(shellQuote)].join(" ") },
   };
 }
 

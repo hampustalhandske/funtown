@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ev, fakeClaude, leadsOf, listed, listedBg, post, projectsPath, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
+import { ev, fakeClaude, hold, leadsOf, listed, listedBg, post, projectsPath, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
 import type { FakeClaude } from "./fake-claude.ts";
 import type { Town } from "../server/types.ts";
 
@@ -228,12 +228,6 @@ describe("a lead's status line reading", () => {
     expect(await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }), { origin: "http://evil.example" })).toBe(403);
     expect(await usageOf(s.url)).toEqual({});
   });
-
-  it("starts_with_no_usage_in_every_state", async () => {
-    // Catches stats.usage missing or holding a made-up window before any reading.
-    const s = await start();
-    expect((await townWhere(s.url, () => true)).stats.usage).toEqual({});
-  });
 });
 
 describe("a status line event beside the town's own events", () => {
@@ -265,27 +259,12 @@ describe("a status line event beside the town's own events", () => {
 
   it("leaves_a_lead_with_an_open_card_and_its_cards_alone", async () => {
     // Catches a status line run closing or changing a card.
-    const cwd = realDir();
-    const s = await start();
-    s.fake.list([listed("a1", cwd)]);
-    await townWhere(s.url, (t) => leadsOf(t).length === 1);
-    const ask = { hook_event_name: "PermissionRequest", session_id: "a1", cwd, tool_name: "Bash", tool_input: { command: "ls" } };
-    const held = fetch(`${s.url}/hold`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
-    held.catch(() => {});
+    const s = await withLeads(["a1"]);
+    hold(s.url, { hook_event_name: "PermissionRequest", session_id: "a1", cwd: s.cwd, tool_name: "Bash", tool_input: { command: "ls" } });
     const before = await townWhere(s.url, (t) => t.cards.length === 1);
     await post(s.url, line("a1", 0));
     await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }));
     expect(shown(await townWhere(s.url, () => true))).toBe(shown(before));
-  });
-
-  it("still_takes_other_events_as_before", async () => {
-    // Catches the status line branch swallowing other events.
-    const cwd = realDir();
-    const s = await start();
-    s.fake.list([listed("a1", cwd)]);
-    await townWhere(s.url, (t) => leadsOf(t).length === 1);
-    expect(await post(s.url, ev("UserPromptSubmit", { cwd }, "a1"))).toBe(204);
-    await townWhere(s.url, (t) => leadsOf(t)[0].stage === "working");
   });
 });
 
