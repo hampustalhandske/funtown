@@ -29,10 +29,10 @@ test("numbers_never_read_are_a_dash_and_with_an_error_a_crossed_out_cloud_whose_
   await expect(coin(quiet)).toHaveAccessibleName("PRs merged: not known yet.");
 });
 
-/** Passes when the total and its crates have `colour`, each as the page computes it. */
-async function totalIs(page: Page, colour: string) {
-  await expect(tag(page).locator(".mini")).toHaveCSS("color", colour);
-  await expect(tag(page).locator(".mini rect").first()).toHaveCSS("stroke", colour);
+/** Passes when the total and its crates are grey, each as the page computes it. */
+async function totalIsGrey(page: Page) {
+  await expect(tag(page).locator(".mini")).toHaveCSS("color", GREY);
+  await expect(tag(page).locator(".mini rect").first()).toHaveCSS("stroke", GREY);
 }
 
 test("an_old_number_is_grey_with_its_age_and_says_old", async ({ page }) => {
@@ -40,7 +40,7 @@ test("an_old_number_is_grey_with_its_age_and_says_old", async ({ page }) => {
   await open(page, withStats({ ...FRESH, at: at(13, 9) }, undefined, OLD_USAGE));
   expect(await tagText(page)).toBe("3 128 52 min");
   await expect(tag(page)).toHaveCSS("color", GREY);
-  await totalIs(page, GREY);
+  await totalIsGrey(page);
   for (const i of [0, 1, 2]) {
     await expect(coin(page, i).locator(".coin .ic path").first()).toHaveCSS("stroke", GREY);
     await expect(tag(page, i).locator(".age")).toHaveCSS("color", AGE_GREY);
@@ -54,7 +54,7 @@ test("an_old_number_read_before_midnight_shows_a_dash_for_today_and_keeps_the_to
   const night = new Date(DAY[0], DAY[1], DAY[2] + 1, 0, 30, 0);
   await open(page, withStats({ today: 3, total: 128, at: at(23, 50) }), "/", night);
   expect(await tagText(page)).toBe("– 128 40 min");
-  await totalIs(page, GREY);
+  await totalIsGrey(page);
   await expect(coin(page)).toHaveAccessibleName("128 of your PRs merged in all; today's are not known. Old: read 23:50, 40 min ago.");
 });
 
@@ -105,12 +105,14 @@ const ringOf = (page: Page, i: number) =>
   });
 
 test("fresh_usage_shows_the_share_left_in_ink_with_a_green_ring_of_that_share_and_the_card_sentences_as_the_name", async ({ page }) => {
-  // Catches a number or ring that shows what is used (59%), a ring that is not the share, a fresh number in grey, and a name that differs from the card.
+  // Catches a number or ring that shows what is used (59%), a ring that is not the share, a fresh number, icon or stack of crates in grey, and a name that differs from the card.
   await open(page, withStats(FRESH, undefined, USAGE));
   await expect(coin(page, 1)).toHaveAccessibleName("41% left in this five-hour window. Resets at 17:40, in 3 h 39 min. From a lead's reply at 13:55, 6 min ago.");
   await expect(coin(page, 2)).toHaveAccessibleName("64% left in this week. Resets Monday at 09:00. From a lead's reply at 13:55, 6 min ago.");
   expect([await tagText(page, 1), await tagText(page, 2)]).toEqual(["41%", "64%"]);
   await expect(tag(page, 1)).toHaveCSS("color", INK);
+  await expect(tag(page).locator(".mini rect").first()).toHaveCSS("stroke", INK);
+  for (const i of [0, 1, 2]) await expect(coin(page, i).locator(".coin .ic path").first()).toHaveCSS("stroke", INK);
   const [five, week] = [await ringOf(page, 1), await ringOf(page, 2)];
   expect(five).toMatchObject({ colour: GREEN, outline: "none" });
   expect(five.share).toBeCloseTo(0.41, 2);
@@ -201,6 +203,22 @@ test("hovering_or_focusing_a_coin_shows_its_card_and_a_click_does_nothing_and_ne
   await expect(card(page, 1)).toBeVisible();
   await expect(card(page, 1)).toContainText("41% left in this five-hour window.");
   await expect(card(page, 2)).toBeHidden();
+});
+
+test("with_one_coin_focused_only_a_hovered_coins_card_shows_and_the_focused_ones_comes_back_when_the_pointer_leaves", async ({ page }) => {
+  // Catches two cards at once, one over the other, after Tab to a coin and then a hover or click on another, and a focused coin left without its card.
+  await open(page, withStats(FRESH, undefined, USAGE));
+  await tabTo(page, coin(page));
+  await expect(card(page)).toBeVisible();
+  await coin(page, 1).hover();
+  await expect(card(page, 1)).toBeVisible();
+  await expect(card(page)).toBeHidden();
+  await coin(page, 1).click();
+  await expect(card(page, 1)).toBeVisible();
+  await expect(card(page)).toBeHidden();
+  await page.mouse.move(600, 500);
+  await expect(card(page)).toBeVisible();
+  await expect(card(page, 1)).toBeHidden();
 });
 
 test("the_panel_dims_by_the_towns_own_light_bands_dusk_is_not_night_and_dimming_has_no_transition", async ({ page }) => {

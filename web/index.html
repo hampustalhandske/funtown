@@ -98,7 +98,8 @@
         display: none; z-index: 5; pointer-events: none; }
       .coin-row .card p { margin: 0; }
       .coin-row .card p + p { margin-top: 4px; color: #5d5463; font-size: 12.5px; }
-      .coin-row:hover .card, .coin-row:focus .card { display: block; }
+      /* A hovered coin's card takes the place of a focused one's, so two never show at once. */
+      .coin-row:hover .card, .stats:not(:has(.coin-row:hover)) .coin-row:focus .card { display: block; }
       /* A focused row of the hidden town list draws over the coins, and under the icon buttons, Morning and every pane. */
       .town-list:focus-within { z-index: 3; }
       /* Beside its coin, the first card can reach the icon buttons in a window up to 861 px wide (measured with all six buttons, 999 PRs

@@ -71,9 +71,10 @@ const WIDEST = { ...LONGEST, stats: { ...LONGEST.stats, prs: { today: 999, total
 
 for (const [width, narrow, lower] of [[599, true, true], [600, false, true], [700, false, true], [860, false, true], [879, false, true], [880, false, false]] as const) {
   test(`at_${width}_px_the_panel_is_${narrow ? "below" : "beside"}_the_icon_buttons_with_nothing_overlapping`, async ({ page }) => {
-    // Catches a breakpoint at the wrong width (the spec says narrow is under 600, so 600 is wide; a card opens beside its coin from 880), the longest coin row meeting the longest icon row, and a card under the icon buttons.
+    // Catches a breakpoint at the wrong width (the spec says narrow is under 600, so 600 is wide; a card opens beside its coin from 880), the widest coin row meeting the longest icon row, and a card under the icon buttons.
     await page.setViewportSize({ width, height: 800 });
-    await openJammed(page, LONGEST);
+    await openJammed(page, WIDEST);
+    expect(await tagText(page)).toBe("999 99999 59 min");
     const { icons, rows } = await boxes(page);
     const panelBox = (await page.getByRole("group", { name: "Stats" }).boundingBox())!;
     const hud = (await page.getByRole("navigation", { name: "Controls" }).boundingBox())!;
@@ -85,17 +86,9 @@ for (const [width, narrow, lower] of [[599, true, true], [600, false, true], [70
       const box = (await card(page, i).boundingBox())!;
       expect(box.x + box.width, `card ${i}`).toBeLessThanOrEqual(width);
       for (const icon of icons) expect(apart(box, icon), `card ${i} under an icon button`).toBe(true);
+      if (i === 0) expect(box.y > hud.y + hud.height, "the first coin's card opens below the icon buttons").toBe(lower);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-
-    const widest = await page.context().newPage();
-    await widest.setViewportSize({ width, height: 800 });
-    await openJammed(widest, WIDEST);
-    expect(await tagText(widest)).toBe("999 99999 59 min");
-    await coin(widest).hover();
-    const box = (await card(widest).boundingBox())!;
-    for (const icon of (await boxes(widest)).icons) expect(apart(box, icon), "the widest coin's card under an icon button").toBe(true);
-    expect(box.y > hud.y + hud.height, "the first coin's card opens below the icon buttons").toBe(lower);
   });
 }
 

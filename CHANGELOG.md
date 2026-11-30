@@ -2,9 +2,10 @@
 
 One line per change, newest first.
 
+- 2026-11-30 20:36 · On the stats panel, only the hovered coin's card shows while another coin is focused (both did); the focused coin's card comes back when the pointer leaves.
 - 2026-11-30 20:30 · When `claude` takes too long to start or close a session, the error says "claude timed out" instead of "killed by SIGTERM" or "exited with code 143".
 - 2026-11-30 20:12 · A `gh` call that takes more than 30 s is killed at once, with no request to stop that it could ignore, and its error says "timed out after 30 s" instead of the whole command line; Funtown no longer waits for such a call when it closes.
-- 2026-11-30 20:01 · On the stats panel, an old total and its crates are grey like the rest of the coin and its age is a little darker, a window with 0% left has no ring, a click no longer keeps a hover card open, the first coin's card opens under the icon buttons in a window from 600 to 879 px wide (it ran under them), and a focused row of the hidden town list draws under the icon buttons and Morning, still over the coins.
+- 2026-11-30 20:01 · On the stats panel, an old total and its crates are grey like the rest of the coin and its age is a little darker, a window with 0% left has no ring, a click no longer keeps a hover card open, the first coin's card opens below the icon buttons in a window from 600 to 879 px wide (they covered part of it), and a focused row of the hidden town list draws behind the icon buttons and Morning, still in front of the coins.
 - 2026-11-30 19:54 · A usage reading that arrives late never replaces a newer one: each status line post says when its script started, its 800 ms count from then also when a copy of the script sends it, and the server ignores a post older than its session's last one. A reset time no date can hold is ignored too (its hover card said "NaN:NaN"), and the README lists everything the script sends, the session id included.
 - 2026-11-30 19:50 · Fixed a security issue in lead starts and the hook scripts.
 - 2026-11-30 19:44 · In a window 860 px wide or narrower, a shown terminal keeps its size and stays inside the window (its box grew by about 60 rows a second and resized the session each time).
