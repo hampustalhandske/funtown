@@ -15,6 +15,7 @@ import { morning, openJournal } from "./journal.ts";
 import { createSteward } from "./steward.ts";
 import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
 import { createMerged } from "./merged.ts";
+import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 
@@ -117,7 +118,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
  * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
- * carries as `stats.prs`. With a `stewardDir`, a steward session there
+ * carries as `stats.prs`. A `StatusLine` event on `/events` never reaches the town; it may bring a usage reading for
+ * `stats.usage` (see `createUsage`). With a `stewardDir`, a steward session there
  * pre-reviews each ready PR asked for with `POST /review { cwd, number }` (page Origin and
  * token; 409 for a draft or with reviews off) using the text of `stewardPrompt` (a path, default
  * server/steward.md; an empty file turns reviews off); an attach that isn't ready within
@@ -210,6 +212,7 @@ export async function startServer(opts: {
   const prRunning = new Map<string, Promise<void>>();
   const prAbort = new AbortController();
   const prFailing = new Set<string>();
+  const usage = createUsage({ unlistedMs, listed: (session) => town.cwds().has(session), changed: () => broadcast() });
   const mergedPrs = createMerged({ gh, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
   // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
@@ -250,7 +253,7 @@ export async function startServer(opts: {
         const word = steward?.word(card);
         return word ? { ...card, word } : card;
       })),
-      stats: { prs: mergedPrs.prs(Date.now()), usage: {} },
+      stats: { prs: mergedPrs.prs(Date.now()), usage: usage.windows() },
     };
     const stewardId = steward?.lead()?.id;
     if (avatar !== undefined) state.avatar = avatar;
@@ -347,6 +350,7 @@ export async function startServer(opts: {
       } else {
         town.expire();
       }
+      usage.expire();
       const listed = town.cwds();
       const cwds = houseCwds();
       const phases = new Map<string, PhaseFile>();
@@ -471,6 +475,12 @@ export async function startServer(opts: {
         return;
       }
       const event = body.value as HookEvent;
+      if (path === "/events" && event?.hook_event_name === "StatusLine") {
+        // A status line run says nothing about what a lead is doing: it never reaches the town, the holds or the steward.
+        usage.reading(event);
+        res.writeHead(204).end();
+        return;
+      }
       if (path === "/hold") {
         holds.hold(event, res);
         return;

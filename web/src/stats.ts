@@ -44,3 +44,58 @@ export function prCoin(prs: Stats["prs"], now: number): PrCoin {
   const second = old ? `Old: read ${clock(at)}, ${age.long} ago.` : `Read ${clock(at)}, ${age.long} ago. Checked every 10 minutes.`;
   return { state: old ? "old" : "fresh", today: known, total, age: old ? age.chip : undefined, cloud: false, card: [first, second, ...couldnt] };
 }
+
+/** How old a usage reading may be, in ms, before the page counts it as old. */
+export const USAGE_OLD_MS = 30 * MIN;
+
+/** A fresh usage window with less than this many percent left is low: its coin turns amber. */
+export const LOW_LEFT = 15;
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** `at` as the card says a week's reset, in local time: "Monday at 09:00". */
+const dayAt = (at: number) => `${DAYS[new Date(at).getDay()]} at ${clock(at)}`;
+
+/**
+ * What a usage coin shows. `state` is `fresh`, `old` (read over `USAGE_OLD_MS` ago: grey, with its `age`), `unknown`
+ * (never read: a dash) or `reset` (its reset time has arrived: a dash and a badge until a reply brings a new reading).
+ * `left` is the share left, only for a fresh or old coin; `ring` is it as a fraction for the ring, 0 for the others.
+ * `low` is true only for a fresh coin under `LOW_LEFT`: an old number is grey, never amber. `card` is the card's sentences.
+ */
+export type UsageCoin = {
+  state: "fresh" | "old" | "unknown" | "reset";
+  left: number | undefined;
+  ring: number;
+  low: boolean;
+  age: string | undefined;
+  card: string[];
+};
+
+/** The usage coin of one window (`fiveHour` or `sevenDay`; undefined while never read) at the page's clock `now` (ms). Pure. */
+export function usageCoin(window: Stats["usage"]["fiveHour"], which: "fiveHour" | "sevenDay", now: number): UsageCoin {
+  const week = which === "sevenDay";
+  const none = { left: undefined, ring: 0, low: false, age: undefined };
+  if (window === undefined) {
+    return {
+      ...none, state: "unknown",
+      card: [`Usage left in ${week ? "this week" : "this five-hour window"}: not known yet.`, "It arrives with a reply from a lead that Funtown started."],
+    };
+  }
+  if (now >= window.resetsAt) {
+    return {
+      ...none, state: "reset",
+      card: [week ? `The week's window reset ${dayAt(window.resetsAt)}.` : `The five-hour window reset at ${clock(window.resetsAt)}.`, "How much is left shows after a lead's next reply."],
+    };
+  }
+  const { left, at } = window;
+  const age = ageWords(now - at);
+  const old = now - at > USAGE_OLD_MS;
+  const low = !old && left < LOW_LEFT;
+  return {
+    state: old ? "old" : "fresh", left, ring: left / 100, low, age: old ? age.chip : undefined,
+    card: [
+      `${left}% left in ${week ? "this week" : "this five-hour window"}.${low ? " Running low." : ""}`,
+      week ? `Resets ${dayAt(window.resetsAt)}.` : `Resets at ${clock(window.resetsAt)}, in ${ageWords(window.resetsAt - now).long}.`,
+      old ? `Old: from a lead's reply at ${clock(at)}, ${age.long} ago. No newer reading since.` : `From a lead's reply at ${clock(at)}, ${age.long} ago.`,
+    ],
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ageWords, PR_OLD_MS, prCoin } from "../../web/src/stats.ts";
+import { ageWords, LOW_LEFT, PR_OLD_MS, prCoin, USAGE_OLD_MS, usageCoin } from "../../web/src/stats.ts";
 
 const MIN = 60_000;
 /** 13:00 local on a fixed day. */
@@ -90,4 +90,87 @@ test("only_a_fresh_number_says_checked_every_10_minutes_and_only_an_old_one_says
   // Catches wording drift between the states.
   expect(prCoin(read(52), NOW).card.join(" ")).not.toContain("Checked every");
   expect(prCoin(read(4), NOW).card.join(" ")).not.toContain("Old");
+});
+
+/** A usage window left at `left` percent, read `minutesAgo`, resetting `resetsIn` minutes from NOW (13:00 local). */
+const window = (left: number, minutesAgo: number, resetsIn = 220) => ({ left, resetsAt: NOW + resetsIn * MIN, at: NOW - minutesAgo * MIN });
+/** 09:00 local on the Monday after NOW (Saturday 28 November 2026): the week's reset in the sketch. */
+const MONDAY = new Date(2026, 10, 30, 9, 0, 0).getTime();
+
+describe("usageCoin: what a usage coin shows", () => {
+  test("a_window_read_6_minutes_ago_is_fresh_with_its_share_the_ring_and_the_three_card_sentences", () => {
+    // Catches a wrong ring, a missing reset time or a card with no read time.
+    expect(usageCoin(window(41, 6), "fiveHour", NOW)).toEqual({
+      state: "fresh", left: 41, ring: 0.41, low: false, age: undefined,
+      card: ["41% left in this five-hour window.", "Resets at 16:40, in 3 h 40 min.", "From a lead's reply at 12:54, 6 min ago."],
+    });
+  });
+
+  test("the_weeks_card_names_the_day_and_time_of_its_reset_and_not_a_countdown", () => {
+    // Catches the five-hour form used for the week, and a day name taken from the wrong day.
+    const week = { left: 64, resetsAt: MONDAY, at: NOW - 6 * MIN };
+    expect(usageCoin(week, "sevenDay", NOW).card).toEqual(["64% left in this week.", "Resets Monday at 09:00.", "From a lead's reply at 12:54, 6 min ago."]);
+  });
+
+  test("a_window_is_old_only_when_read_more_than_30_minutes_ago_and_then_it_is_grey_with_its_age_and_the_old_sentence", () => {
+    // Catches the 30-minute limit moved or made inclusive (both sides), an old number without its age, and the sketch's "No lead has replied since".
+    expect(USAGE_OLD_MS).toBe(30 * MIN);
+    expect(usageCoin(window(41, 30), "fiveHour", NOW).state).toBe("fresh");
+    expect(usageCoin({ ...window(41, 0), at: NOW - 30 * MIN - 1 }, "fiveHour", NOW).state).toBe("old");
+    expect(usageCoin(window(41, 125), "fiveHour", NOW)).toEqual({
+      state: "old", left: 41, ring: 0.41, low: false, age: "2 h",
+      card: ["41% left in this five-hour window.", "Resets at 16:40, in 3 h 40 min.", "Old: from a lead's reply at 10:55, 2 h 5 min ago. No newer reading since."],
+    });
+  });
+
+  test("a_window_is_low_only_under_15_percent_and_only_while_fresh_and_its_card_says_running_low", () => {
+    // Catches amber at 15, no amber at 14, an old number turned amber (it would look trusted), and a low window whose card has no words for the colour.
+    expect(LOW_LEFT).toBe(15);
+    expect(usageCoin(window(15, 6), "fiveHour", NOW)).toMatchObject({ low: false });
+    const low = usageCoin(window(14, 6), "fiveHour", NOW);
+    expect(low).toMatchObject({ state: "fresh", low: true, left: 14 });
+    expect(low.card[0]).toBe("14% left in this five-hour window. Running low.");
+    const old = usageCoin(window(8, 125), "fiveHour", NOW);
+    expect(old).toMatchObject({ state: "old", low: false });
+    expect(old.card[0]).toBe("8% left in this five-hour window.");
+    expect(usageCoin(window(0, 6), "fiveHour", NOW)).toMatchObject({ low: true, left: 0, ring: 0 });
+  });
+
+  test("a_window_that_has_never_been_read_is_unknown_with_a_dash_no_ring_and_the_not_known_yet_sentences", () => {
+    // Catches an absent window shown as 0%, and the two windows' sentences mixed.
+    expect(usageCoin(undefined, "fiveHour", NOW)).toEqual({
+      state: "unknown", left: undefined, ring: 0, low: false, age: undefined,
+      card: ["Usage left in this five-hour window: not known yet.", "It arrives with a reply from a lead that Funtown started."],
+    });
+    expect(usageCoin(undefined, "sevenDay", NOW).card[0]).toBe("Usage left in this week: not known yet.");
+  });
+
+  test("a_window_is_reset_from_the_moment_its_reset_time_arrives_and_not_a_moment_before", () => {
+    // Catches a window judged reset late (a number from the old window shown) or early.
+    expect(usageCoin({ left: 41, resetsAt: NOW + 1, at: NOW - 6 * MIN }, "fiveHour", NOW).state).toBe("fresh");
+    expect(usageCoin({ left: 41, resetsAt: NOW, at: NOW - 6 * MIN }, "fiveHour", NOW)).toEqual({
+      state: "reset", left: undefined, ring: 0, low: false, age: undefined,
+      card: ["The five-hour window reset at 13:00.", "How much is left shows after a lead's next reply."],
+    });
+  });
+
+  test("reset_wins_over_old_and_over_low_and_the_weeks_sentence_names_the_day", () => {
+    // Catches an old or low number shown after its window reset.
+    const old = usageCoin({ left: 5, resetsAt: NOW - 22 * MIN, at: NOW - 125 * MIN }, "fiveHour", NOW);
+    expect(old).toMatchObject({ state: "reset", low: false, left: undefined });
+    expect(old.card[0]).toBe("The five-hour window reset at 12:38.");
+    const week = usageCoin({ left: 64, resetsAt: MONDAY, at: MONDAY - 3 * 24 * 60 * MIN }, "sevenDay", MONDAY + 5 * MIN);
+    expect(week.card).toEqual(["The week's window reset Monday at 09:00.", "How much is left shows after a lead's next reply."]);
+  });
+
+  test("a_reading_in_the_future_by_a_clock_that_differs_is_fresh_with_an_age_of_zero", () => {
+    // Catches a negative age in the card.
+    expect(usageCoin(window(41, -3), "fiveHour", NOW).card[2]).toBe("From a lead's reply at 13:03, 0 min ago.");
+  });
+
+  test("the_ring_is_the_share_left_as_a_fraction_and_an_old_one_keeps_it", () => {
+    // Catches a ring that counts what is used, not what is left.
+    expect(usageCoin(window(100, 6), "fiveHour", NOW).ring).toBe(1);
+    expect(usageCoin(window(73, 125), "fiveHour", NOW).ring).toBe(0.73);
+  });
 });

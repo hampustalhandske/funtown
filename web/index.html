@@ -75,12 +75,30 @@
       .coin-row.old .coin, .coin-row.unknown .coin, .coin-row.old .tag, .coin-row.unknown .tag { background: var(--fogpaper); }
       .coin-row.old .tag, .coin-row.unknown .tag { color: var(--fog); }
       .coin-row.old .coin .ic, .coin-row.unknown .coin .ic, .coin-row.old .coin .ic .str, .coin-row.unknown .coin .ic .str { stroke: var(--fog); }
+      .stats .ic .sand { stroke: #c9a24a; stroke-width: 2.4; }
+      .stats .ic .dot { fill: var(--ink); stroke: none; }
+      .coin-row.old .coin .ic .sand, .coin-row.unknown .coin .ic .sand, .coin-row.reset .coin .ic .sand { stroke: var(--fog); }
+      .coin-row.old .coin .ic .dot, .coin-row.unknown .coin .ic .dot, .coin-row.reset .coin .ic .dot { fill: var(--fog); }
+      /* A usage coin's ring is the share left: green, amber when low, dashed grey when old, a dotted outline when unknown or reset. */
+      .stats { --left: #4f9a8b; --low: #d39a2c; }
+      .coin-row .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+      .coin-row .ring circle { fill: none; stroke-width: 4; }
+      .coin-row .ring .bg { stroke: #2b22301a; }
+      .coin-row .ring .fg { stroke: var(--left); stroke-linecap: round; }
+      .coin-row.low .ring .fg { stroke: var(--low); }
+      .coin-row.low .tag { color: #8a5a0c; }
+      .coin-row.old .ring .fg { stroke: #b0a9b4; stroke-dasharray: 3 3; }
+      .coin-row.unknown .ring .bg, .coin-row.reset .ring .bg { stroke: #2b223040; stroke-dasharray: 2 4; }
+      .coin-row.reset .coin, .coin-row.reset .tag { background: var(--fogpaper); }
+      .coin-row.reset .tag { color: var(--fog); }
+      .coin-row.reset .coin .ic { stroke: var(--fog); }
+      .coin-row .coin .coin-badge .ic { stroke: var(--ink); }
       .coin-row .coin-badge { position: absolute; right: -7px; top: -7px; width: 20px; height: 20px; margin: 0; padding: 0; border-radius: 50%;
         background: var(--paper); border: 2px solid var(--ink); display: grid; place-items: center; z-index: 2; }
       .coin-row .coin-badge .ic { width: 13px; height: 13px; stroke-width: 2.6; stroke: var(--ink); }
       .coin-row .card { position: absolute; left: calc(100% + 12px); top: -4px; width: 260px; box-sizing: border-box; background: var(--paper);
         border: 2.5px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink); padding: 9px 12px; font-size: 13px; line-height: 1.35;
-        display: none; z-index: 5; }
+        display: none; z-index: 5; pointer-events: none; }
       .coin-row .card p { margin: 0; }
       .coin-row .card p + p { margin-top: 4px; color: #5d5463; font-size: 12.5px; }
       .coin-row:hover .card, .coin-row:focus .card { display: block; }

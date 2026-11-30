@@ -238,11 +238,22 @@ How a fire under fog shows: the quiet fire, frozen, never loud.
 
 **Stats panel**:
 The round coins in the town's top-left corner: numbers and pictures only, with words in a card on
-hover or focus. Today it holds the parcel coin, the PRs merged today and in all.
+hover or focus. It holds the parcel coin (the PRs merged today and in all) and two usage coins.
 _Avoid_: dashboard, HUD (the HUD is the icon buttons)
 
 **Old number**:
-A number on the stats panel read longer ago than its limit (25 minutes for merged PRs). It stays,
+A number on the stats panel read longer ago than its limit (25 minutes for merged PRs, 30 for usage). It stays,
 grey, with its age; it is never shown as fresh, and an old today's number read before local midnight
 is a dash.
 _Avoid_: stale, expired
+
+**Usage window**:
+One of Claude Code's two limits on how much you can use: the five-hour window and the week. The
+panel shows the share left of each. A window that has reset shows a dash and a badge until a lead's
+next reply brings a new reading; Funtown never guesses 100% left.
+_Avoid_: quota, limit
+
+**Reading**:
+A usage window's numbers taken from a lead's status line run that came with a reply. A run with
+the same request count as before is not a reading, so an idle lead never makes a number look fresh.
+_Avoid_: poll, sample

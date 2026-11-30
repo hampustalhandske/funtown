@@ -138,7 +138,7 @@ export const showTerminal = (panel: Locator) => panel.getByRole("button", { name
 
 /**
  * The text a viewer can see on the page: text nodes that are not transparent, hidden or clipped to a box of 2 px or less (a small box that does not clip hides nothing).
- * The stats panel's own numbers are left out; the stats spec checks that they are numbers and no words.
+ * The stats panel's numbers (text in it with no letters) are left out, so a word there is still seen; an age chip such as "52 min" is a word here, which the stats spec handles.
  */
 export function visibleWords(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -146,7 +146,7 @@ export function visibleWords(page: Page): Promise<string[]> {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.textContent?.trim();
-      if (!text || n.parentElement?.closest(".stats")) continue;
+      if (!text || (n.parentElement?.closest(".stats") && !/\p{L}/u.test(text))) continue;
       const own = getComputedStyle(n.parentElement!);
       let hidden = own.fontSize === "0px" || /^rgba\(.*, 0\)$/.test(own.color) || own.visibility === "hidden";
       for (let el = n.parentElement; el && !hidden; el = el.parentElement) {
