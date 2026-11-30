@@ -133,8 +133,9 @@ status line command, the script runs it, so I still see my line when I attach.
     nothing of its own.
 43. As a user, I want my line to show and no session to break when Funtown is off or slow, so that
     the script never gets in my way.
-44. As a user, I want only the session id, the two windows and the request count to leave the
-    script, so that the paths, costs and names in Claude Code's input go nowhere.
+44. As a user, I want only the session id, the two windows, the request count and the time the
+    script started to leave the script, so that the paths, costs and names in Claude Code's input go
+    nowhere.
 45. As a user, I want only sessions Funtown shows to count, so that "sessions only in listed
     projects" still holds.
 
@@ -196,11 +197,16 @@ status line command, the script runs it, so I still see my line when I attach.
 **The status line event**
 
 - `POST /events` also takes
-  `{ hook_event_name: "StatusLine", session_id, rate_limits, requests }`:
+  `{ hook_event_name: "StatusLine", session_id, rate_limits, requests, funtown: { at } }`:
   - `rate_limits` is only `five_hour` and `seven_day`, each `{ used_percentage, resets_at }`, as
     Claude Code gives them; absent when Claude Code gives none;
   - `requests` is Claude Code's `prompt_cache.requests`, the number of API requests recorded for
-    the session's main conversation; absent before the first one.
+    the session's main conversation; absent before the first one;
+  - `funtown.at` is the time the script started, in milliseconds, as on a hook event. Two posts can
+    arrive in the wrong order, and an older one would count as a reading and let a re-run of the
+    newer one count too. So an event older than its session's last one is ignored. The user chose
+    this on 2026-11-30.
+
   Reusing `/events` keeps its rule of refusing any `Origin` and adds no route.
 - This event never reaches the town's event reducer, the holds or the steward. A status line run
   says nothing about what a lead is doing: in the reducer it would count as news from the lead and
@@ -226,9 +232,9 @@ status line command, the script runs it, so I still see my line when I attach.
   counted reading wins. A window it doesn't carry stays as it was, because Claude Code leaves out a
   window that has reset.
 - A window is ignored when `used_percentage` isn't a finite number from 0 to 100, when `resets_at`
-  isn't a finite number above 0, or when `resets_at` has already passed. The other window still
-  counts. An event with no string `session_id`, or with a `requests` that isn't a whole number of 0
-  or more, is ignored. All of these answer 204, like other ignored events.
+  isn't a finite number above 0 that a date can hold, or when `resets_at` has already passed. The
+  other window still counts. An event with no string `session_id`, with a `requests` that isn't a
+  whole number of 0 or more, or with a `funtown.at` that isn't a finite number, is ignored. All of these answer 204, like other ignored events.
 - Two other ways to spot a re-run were weighed. Using Funtown's own hook events needs two
   processes' messages to arrive in order, so real replies would be missed. Trusting every run lets
   an idle lead mark an hours-old number as fresh. The user chose the request count on 2026-11-30.
@@ -237,8 +243,8 @@ status line command, the script runs it, so I still see my line when I attach.
 
 - `hooks/` gains the script. It reads Claude Code's input from stdin, then does two things at the
   same time:
-  1. It posts the event to the server, at the URL the hooks use, with the hooks' 800 ms deadline.
-     Only the fields above leave the script. A refused connection (Funtown is off) is not logged;
+  1. It posts the event to the server, at the URL the hooks use, with the hooks' 800 ms deadline,
+     counted from the script's start. Only the fields above leave the script. A refused connection (Funtown is off) is not logged;
      any other failure writes one line to the error log with source `hook` and step `status line`.
      This is the hooks' rule.
   2. If it was given a command, it runs that command with exactly the bytes it read. The command's
@@ -318,24 +324,27 @@ status line command, the script runs it, so I still see my line when I attach.
     total;
   - the ring is green (`#4f9a8b`), or amber (`#d39a2c`) when low, with the low number in a darker
     amber (`#8a5a0c`). An old coin has grey paper (`#ece7e0`), grey icon and number (`#8d8592`),
-    and a dashed grey ring. An unknown or reset coin has no ring fill and a dotted outline;
+    and a dashed grey ring. The total and its crates turn that grey too, and an old coin's age is
+    `#6d6573`. At 0% left there is no ring. An unknown or reset coin has no ring fill and a dotted outline;
   - the card opens to the coin's right, 260 px wide;
   - the parcel's string is tan, not red.
 - The panel dims (brightness 0.86, saturation 0.9) when the town's own clock light says night. It
   has no animation or transition.
 - Under 600 px wide, the panel moves below the row of icon buttons, and its cards stay inside the
-  window. Panes, the terminal sheet and Morning draw over it. A focused row of the hidden town list
-  draws over the coins.
+  window. In a wider window where the first coin's card could reach the icon buttons, the card opens
+  lower, clear of them. Panes, the terminal sheet and Morning draw over it. A focused row of the hidden town list
+  draws over the coins, but under Morning and the icon buttons.
 - Each coin can be focused, and its name for screen readers is all its card's sentences. A coin
   does nothing when clicked, takes no key of its own and adds no layer, so every key in the key
-  sheet works as today while one is focused. The card shows on hover or focus only, with no state
-  to close.
+  sheet works as today while one is focused. The card shows on hover or keyboard focus only, with
+  no state to close, so a click never keeps it open.
 
 **Contracts and docs that change, with this spec**
 
 - CLAUDE.md, Event: add "a lead's status line posts `{ hook_event_name: "StatusLine", session_id,
-  rate_limits, requests }`, which never reaches the reducer and counts as a usage reading only from
-  a listed lead whose `requests` changed".
+  rate_limits, requests, funtown: { at } }`, which never reaches the reducer, is ignored when it is
+  older than its session's last one, and counts as a usage reading only from a listed lead whose
+  `requests` changed".
 - CLAUDE.md, State: add "the Town has `stats`: `prs` (`today`, `total`, `at`: the oldest house's
   last good read, all absent until every polled house is read once; `error` while a house's last
   try failed) and `usage` (`fiveHour`, `sevenDay`: `left`, `resetsAt`, `at`, absent until read and
@@ -374,7 +383,8 @@ status line command, the script runs it, so I still see my line when I attach.
        PRs leaving the sum; the steward's house not asked; no new try before the interval;
      - readings: a new lead's start event and then its first reply counting, with the start event
        sent before the lead is listed; the same count changing nothing, not even `at`; a lower
-       count counting; the first event after a restart only setting the starting count; an
+       count counting; an event older than the session's last one changing nothing, not even the
+       count; the first event after a restart only setting the starting count; an
        unlisted session never counting, and once it is listed its next reply counting but not a
        re-run; the newest reading winning across leads; a missing window staying; each invalid value ignored without
        losing the other window; a window that has already reset ignored; seconds turned into
@@ -442,11 +452,15 @@ status line command, the script runs it, so I still see my line when I attach.
   the data and its event; merged PRs every 10 minutes; usage only through the settings of leads
   Funtown starts; a status line command the user names, with nothing printed until then. **On
   2026-11-30** they confirmed three changes to that plan (`requests` on the event, a reset window
-  staying in the State, `url` in the merged call) and the three test seams.
+  staying in the State, `url` in the merged call) and the three test seams. After the end review,
+  also on 2026-11-30, they approved `funtown.at` on the event, kept the sketch's grey for old
+  numbers (2.89:1, under WCAG's 4.5:1), and chose `#6d6573` for an old coin's age (4.54:1).
 - **Decided while writing, not reviewed by the user:** the PR numbers stay a dash until every
   project is read; `stats` is always present and `prs.today`, `total` and `at` are optional; the
   command is split at spaces with no shell; the steward reports too; the panel isn't drawn in a
-  classroom or the work view; an old number is never amber.
+  classroom or the work view; an old number is never amber. From the end review: the card opening
+  lower near the icon buttons, and only on hover or keyboard focus; the focused town-list row
+  under Morning and the icon buttons; no ring at 0%; a reset time no date can hold being invalid.
 - The documentation of `prompt_cache.requests` says it counts the main conversation's API requests
   this session. It doesn't say that the count changes with every reply that brings new
   `rate_limits`, and the live test on 2026-11-20 recorded the field without watching it change.
