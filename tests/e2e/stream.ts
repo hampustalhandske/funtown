@@ -1,11 +1,11 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
 
-/** `state` as the server sends it: every lead carries its own folder, which a stub that gives none has in its house's. */
+/** `state` as the server sends it: every lead carries its own folder, which a stub that gives none has in its house's, and the Town has `stats`, empty (nothing read) unless the stub gives one. */
 function served(state: unknown): unknown {
   const town = state as { houses?: { cwd: string; leads?: object[] }[] };
   if (!Array.isArray(town?.houses)) return state;
-  return { ...town, houses: town.houses.map((h) => ({ ...h, leads: h.leads?.map((l) => ({ cwd: h.cwd, ...l })) })) };
+  return { stats: { prs: {}, usage: {} }, ...town, houses: town.houses.map((h) => ({ ...h, leads: h.leads?.map((l) => ({ cwd: h.cwd, ...l })) })) };
 }
 
 const sse = (t: unknown) => `retry: 50\nevent: state\ndata: ${JSON.stringify(served(t))}\n\n`;
@@ -133,14 +133,17 @@ export const removeProjectFolder = (cwd: string) => pagePost("/projects/remove",
 /** Presses "Show terminal" in a background lead's panel, which reveals its live terminal (and connects it, if the panel was open under 300 ms). */
 export const showTerminal = (panel: Locator) => panel.getByRole("button", { name: /show terminal/i }).click();
 
-/** The text a viewer can see on the page: text nodes that are not transparent, hidden or clipped to a box of 2 px or less (a small box that does not clip hides nothing). */
+/**
+ * The text a viewer can see on the page: text nodes that are not transparent, hidden or clipped to a box of 2 px or less (a small box that does not clip hides nothing).
+ * The stats panel's numbers (text in it with no letters) are left out, so a word there is still seen; an age chip such as "52 min" is a word here, which the stats spec handles.
+ */
 export function visibleWords(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const seen: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.textContent?.trim();
-      if (!text) continue;
+      if (!text || (n.parentElement?.closest(".stats") && !/\p{L}/u.test(text))) continue;
       const own = getComputedStyle(n.parentElement!);
       let hidden = own.fontSize === "0px" || /^rgba\(.*, 0\)$/.test(own.color) || own.visibility === "hidden";
       for (let el = n.parentElement; el && !hidden; el = el.parentElement) {
@@ -174,11 +177,25 @@ export async function scrollsBack(page: Page, root: Locator) {
   return (await first()) < before;
 }
 
-/** The columns and rows the session's client last printed as `size:<cols>x<rows>` (the fake prints it at start and on every resize). */
+/**
+ * The columns and rows the session's client last printed as `size:<cols>x<rows>` (the fake prints it at start and on every
+ * resize). The screen's rows are read as one line, as a narrow terminal wraps the first one inside the size.
+ */
 export async function sizeShown(screen: Locator) {
-  const all = [...(await screen.innerText()).matchAll(/size:(\d+)x(\d+)/g)];
+  const all = [...(await screen.innerText()).replaceAll("\n", "").matchAll(/size:(\d+)x(\d+)/g)];
   const last = all[all.length - 1];
   return last ? { cols: Number(last[1]), rows: Number(last[2]), count: all.length } : null;
+}
+
+/** Passes when the shown terminal in the sheet keeps its row count for a second and ends inside the window. */
+export async function keepsItsRows(page: Page) {
+  const rows = page.locator(".sheet .xterm-rows > div");
+  const before = await rows.count();
+  expect(before).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  expect(await rows.count()).toBe(before);
+  const box = (await page.locator(".sheet .screen > .terminal").boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
 }
 
 /** An init script that counts what the page asks of Web Audio (`window.__starts`, one per note) and of the Notification API (`window.__notes`, permission granted). */

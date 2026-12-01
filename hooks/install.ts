@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { shellQuote } from "../server/shell-quote.ts";
 
 const EVENTS = [
   "SessionStart",
@@ -19,9 +20,6 @@ const HOLD = "funtown-hold.ts";
 const LETTER = "funtown-letter";
 const ASK = "funtown-ask";
 const MARKERS = [MARKER, HOLD, LETTER, ASK];
-
-/** `path` as one single-quoted shell word. */
-const shellQuote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
 
 type Command = { type?: string; command?: string; timeout?: number; async?: boolean };
 type Group = { matcher?: string; hooks?: Command[] };

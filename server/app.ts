@@ -14,6 +14,8 @@ import { describe, serverLogger } from "./errors.ts";
 import { morning, openJournal } from "./journal.ts";
 import { createSteward } from "./steward.ts";
 import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
+import { createMerged } from "./merged.ts";
+import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 
@@ -115,7 +117,9 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * be open. `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
- * `gh` (default "gh") lists each house's open PRs. With a `stewardDir`, a steward session there
+ * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
+ * carries as `stats.prs`; each `gh` call may take `ghMs` (default 30 s), and each `claude --bg` `startMs` (default 2 min). A `StatusLine` event on `/events` never
+ * reaches the town; it may bring a usage reading for `stats.usage` (see `createUsage`). With a `stewardDir`, a steward session there
  * pre-reviews each ready PR asked for with `POST /review { cwd, number }` (page Origin and
  * token; 409 for a draft or with reviews off) using the text of `stewardPrompt` (a path, default
  * server/steward.md; an empty file turns reviews off); an attach that isn't ready within
@@ -130,7 +134,9 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * login shell, `shell` (an executable) started there on first connect; `POST /shells/close`
  * or removing the project ends it. `avatar` (a path) holds the id chosen with `POST /avatar { id }`
  * (page Origin and token; 400 for an id not matching /^[a-z0-9-]{1,32}$/, 500 without a path or
- * when the file can't be written), which the State carries as `avatar`.
+ * when the file can't be written), which the State carries as `avatar`. `statusLine` is the
+ * user's status line command, split at spaces into a program and its arguments (empty or only
+ * spaces = none), which each lead and the steward started here runs.
  */
 export async function startServer(opts: {
   port: number;
@@ -145,6 +151,9 @@ export async function startServer(opts: {
   switchLog?: string;
   gh?: string;
   prMs?: number;
+  mergedMs?: number;
+  ghMs?: number;
+  startMs?: number;
   stewardPrompt?: string;
   stewardCardPrompt?: string;
   stewardDir?: string;
@@ -153,9 +162,11 @@ export async function startServer(opts: {
   projects?: string;
   avatar?: string;
   shell?: string;
+  statusLine?: string;
 }): Promise<{ url: string; claude: Town["claude"]; close(): Promise<void> }> {
   const run = opts.run ?? defaultRun;
   const claude = opts.claude ?? "claude";
+  const statusLine = (opts.statusLine ?? "").split(" ").filter((word) => word !== "");
   const pollMs = opts.pollMs ?? 2_000;
   const dist = normalize(join(opts.distDir ?? DEFAULT_DIST, "/"));
   const version = await checkVersion(claude);
@@ -193,6 +204,8 @@ export async function startServer(opts: {
   }
   const gh = opts.gh ?? "gh";
   const prMs = opts.prMs ?? 60_000;
+  const ghMs = opts.ghMs ?? 30_000;
+  const startMs = opts.startMs ?? 120_000;
   // cwd -> its open PRs, from the last gh list that worked
   const prLists = new Map<string, Pr[]>();
   // cwd -> when its last gh list worked, or said there is no GitHub repo (the server's clock)
@@ -203,6 +216,8 @@ export async function startServer(opts: {
   const prRunning = new Map<string, Promise<void>>();
   const prAbort = new AbortController();
   const prFailing = new Set<string>();
+  const usage = createUsage({ unlistedMs, listed: (session) => town.cwds().has(session), changed: () => broadcast() });
+  const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
   // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
   /** The text of the prompt file at `path`, or undefined when it is empty (its requests are off) or there is no steward folder. */
@@ -217,6 +232,7 @@ export async function startServer(opts: {
       ? createSteward({
           claude,
           dir: opts.stewardDir,
+          statusLine,
           prompt,
           cardPrompt,
           town,
@@ -225,6 +241,7 @@ export async function startServer(opts: {
           journal,
           logError,
           retryMs: prMs,
+          startMs,
           readyMs: opts.stewardReadyMs ?? 15_000,
           answerMs: opts.stewardAnswerMs ?? 30 * 60_000,
           changed: () => broadcast(),
@@ -236,10 +253,13 @@ export async function startServer(opts: {
   let port = 0;
 
   const snapshot = () => {
-    const state = town.snapshot(holds.cards().map((card) => {
-      const word = steward?.word(card);
-      return word ? { ...card, word } : card;
-    }));
+    const state: Town = {
+      ...town.snapshot(holds.cards().map((card) => {
+        const word = steward?.word(card);
+        return word ? { ...card, word } : card;
+      })),
+      stats: { prs: mergedPrs.prs(Date.now()), usage: usage.windows() },
+    };
     const stewardId = steward?.lead()?.id;
     if (avatar !== undefined) state.avatar = avatar;
     for (const house of state.houses) {
@@ -288,7 +308,7 @@ export async function startServer(opts: {
     for (const cwd of cwds) {
       if (prRunning.has(cwd) || Date.now() - (prAsked.get(cwd) ?? -Infinity) < prMs) continue;
       prAsked.set(cwd, Date.now());
-      const run = listPrs(gh, cwd, prAbort.signal)
+      const run = listPrs(gh, cwd, prAbort.signal, ghMs)
         .then(
           (prs) => {
             if (closed || !prAsked.has(cwd)) return;
@@ -335,6 +355,7 @@ export async function startServer(opts: {
       } else {
         town.expire();
       }
+      usage.expire();
       const listed = town.cwds();
       const cwds = houseCwds();
       const phases = new Map<string, PhaseFile>();
@@ -345,7 +366,9 @@ export async function startServer(opts: {
       town.setPhases(phases);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);
-      pollPrs(cwds.filter((cwd) => cwd !== stewardCwd));
+      const polled = cwds.filter((cwd) => cwd !== stewardCwd);
+      pollPrs(polled);
+      mergedPrs.poll(polled);
       steward?.pump();
       broadcast();
       applyReason = "";
@@ -457,6 +480,12 @@ export async function startServer(opts: {
         return;
       }
       const event = body.value as HookEvent;
+      if (path === "/events" && event?.hook_event_name === "StatusLine") {
+        // A status line run says nothing about what a lead is doing: it never reaches the town, the holds or the steward.
+        usage.reading(event);
+        res.writeHead(204).end();
+        return;
+      }
       if (path === "/hold") {
         holds.hold(event, res);
         return;
@@ -547,7 +576,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        const id = await startBackground(claude, cwd);
+        const id = await startBackground(claude, cwd, { statusLine }, startMs);
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start session", err, cwd);
@@ -599,7 +628,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        const id = await startBackground(claude, cwd, prompt);
+        const id = await startBackground(claude, cwd, { prompt }, startMs);
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start run", err, cwd);
@@ -850,7 +879,7 @@ export async function startServer(opts: {
       closed = true;
       clearTimeout(pollTimer);
       prAbort.abort();
-      const children = Promise.all([polling, ...prRunning.values(), steward?.close()]);
+      const children = Promise.all([polling, ...prRunning.values(), mergedPrs.close(), steward?.close()]);
       terminals.close();
       holds.close();
       for (const res of clients) res.end();

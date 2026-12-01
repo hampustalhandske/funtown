@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { errorLines, hold, houseAt, listed, mainEnv, pastes, postPage, pr, realDir, sleep, townWhere, until } from "./helpers.ts";
+import { expectLeadSettings } from "./lead-settings.ts";
 
 const MAIN = resolve(import.meta.dirname, "../server/main.ts");
 
@@ -148,6 +149,18 @@ async function mainWithReadyPr(homePrompt?: string, homeCardPrompt?: string) {
   await main.running();
   return { ...m, main, project };
 }
+
+it("a_lead_started_from_main_gets_the_words_of_FUNTOWN_STATUSLINE", async () => {
+  // Breaks if main doesn't pass the variable on to the server.
+  const m = mainEnv();
+  const project = realDir();
+  mkdirSync(join(m.home, ".funtown"), { recursive: true });
+  writeFileSync(join(m.home, ".funtown", "projects.json"), JSON.stringify([project]));
+  const main = startMain({ ...m.env, FUNTOWN_STATUSLINE: "/my/line.sh --short" });
+  await main.running();
+  expect((await postPage({ url: main.url() }, "/sessions", { cwd: project })).status).toBe(201);
+  await expectLeadSettings(m.fake.started()[0].argv[2], ["/my/line.sh", "--short"]);
+}, 15_000);
 
 /** Holds a Bash permission from s1 in `project` on the server at `url`; resolves with the town once its card shows. */
 async function cardIn(url: string, project: string) {

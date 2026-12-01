@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
+import { parseObject } from "../server/json.ts";
 
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
@@ -48,8 +49,7 @@ function findTty(): string | null {
 // The hook must never fail or stall Claude: any error is logged and the exit code stays 0.
 let step = "read event";
 try {
-  // Input that parses but isn't an object (e.g. `null`) fails below, still under "read event".
-  const event = JSON.parse(readFileSync(0, "utf8"));
+  const event = parseObject(readFileSync(0, "utf8"));
   const at = Date.now();
   event.funtown = {
     tty: findTty(),

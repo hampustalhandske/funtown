@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { alive, E2E_FAKE_DIR, E2E_URL, FakeClaude, listed, listedBg } from "../fake-claude.ts";
-import { addProjectFolder, betaState, fontOf, questionCard, removeProjectFolder, scrollsBack, showTerminal, sizeShown, stubStream } from "./stream.ts";
+import { addProjectFolder, betaState, fontOf, keepsItsRows, questionCard, removeProjectFolder, scrollsBack, showTerminal, sizeShown, stubStream } from "./stream.ts";
 
 const fake = FakeClaude.at(E2E_FAKE_DIR);
 const sid = "abcd1234-0000-4000-8000-000000000000";
@@ -517,6 +517,15 @@ test.describe("the terminal sheet at 390 px", () => {
     await expect.poll(async () => (await sizeShown(screen(page)))!.rows).toBeGreaterThanOrEqual(12);
   });
 });
+
+for (const width of [390, 860]) {
+  test(`at_${width}_px_a_shown_terminal_keeps_its_row_count_and_its_bottom_inside_the_window`, async ({ page }) => {
+    // Catches a terminal box that grows with its own rows: each fit adds one, so it runs off the window and resizes the session's client without end.
+    await page.setViewportSize({ width, height: 800 });
+    await openSheet(page);
+    await keepsItsRows(page);
+  });
+}
 
 test.describe("early attach", () => {
   /** The `claude attach` clients started for beta since `before` (the fake's pid file outlives a test). */

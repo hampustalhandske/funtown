@@ -14,6 +14,7 @@ import { keyOf, layout, type Placed } from "./layout.ts";
 import type { InLine } from "./line.ts";
 import { nextHouse, type Direction, type Door, type Move } from "./mark.ts";
 import { gaitOf, walkWords, type Gait } from "./walk.ts";
+import { StatsPanel } from "./StatsPanel.tsx";
 import { useWalks } from "./Walker.tsx";
 import { Village } from "./Village.tsx";
 
@@ -331,6 +332,7 @@ export function TownPage() {
           {ICONS.settings}
         </button>
       </nav>
+      {town && !showing && <StatsPanel stats={town.stats} now={now} />}
       {sheet && <KeySheet onClose={hideSheet} />}
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}

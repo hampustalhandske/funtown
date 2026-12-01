@@ -116,19 +116,12 @@ it("hook_exits_0_and_logs_post_events_when_the_server_drops_the_connection", asy
   expect(r.lines).toEqual([expect.objectContaining({ source: "hook", step: "post /events" })]);
 });
 
-it("hook_exits_0_logs_read_event_and_posts_nothing_when_stdin_is_not_json", async () => {
+it.each(["made-up {", "\"made-up\"", "null"])("hook_exits_0_logs_a_fixed_read_event_line_and_posts_nothing_when_stdin_is_%s", async (text) => {
+  // Catches input that is not a JSON object crashing the hook, being posted on or logged as a failed post, or getting anything but a fixed log line.
   const { port, bodies } = await captureServer();
-  const r = await runScript(HOOK, `http://127.0.0.1:${port}`, "not json {");
+  const r = await runScript(HOOK, `http://127.0.0.1:${port}`, text);
   expect(r).toMatchObject({ code: 0, out: "" });
-  expect(r.lines).toEqual([expect.objectContaining({ source: "hook", step: "read event" })]);
-  expect(bodies).toEqual([]);
-});
-
-it("hook_logs_read_event_not_post_events_and_posts_nothing_when_stdin_is_json_null", async () => {
-  const { port, bodies } = await captureServer();
-  const r = await runScript(HOOK, `http://127.0.0.1:${port}`, "null");
-  expect(r).toMatchObject({ code: 0, out: "" });
-  expect(r.lines).toEqual([expect.objectContaining({ source: "hook", step: "read event" })]);
+  expect(r.lines).toEqual([{ source: "hook", step: "read event", message: "Error: input is not a JSON object" }]);
   expect(bodies).toEqual([]);
 });
 

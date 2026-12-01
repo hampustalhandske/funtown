@@ -41,7 +41,7 @@ export function glanceOf(house: House, now: number): Glance {
 }
 
 /** `at` as the local clock time, "14:02". */
-const clock = (at: number): string => {
+export const clock = (at: number): string => {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };

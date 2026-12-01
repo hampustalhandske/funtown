@@ -20,6 +20,12 @@ export const listedBg = (sessionId: string, cwd: string, over: Partial<Listed> =
 /** One entry of `gh pr list --json number,title,url,isDraft,headRefOid,statusCheckRollup`; the rollup is whatever gh would print (a list, or anything for a bad one). */
 export type Pr = { number: number; title: string; url: string; isDraft: boolean; headRefOid: string; statusCheckRollup: unknown };
 
+/** One entry of `gh pr list --state merged --json mergedAt,url`. */
+export type Merged = { mergedAt: string; url: string };
+
+/** A merged PR `number` of the example repo, merged at `at` (an ISO time or a Date). */
+export const merged = (number: number, at: string | Date): Merged => ({ mergedAt: new Date(at).toISOString(), url: `https://github.com/example/repo/pull/${number}` });
+
 /** An open, ready PR with a fixed title, url and head commit and no checks unless given. */
 export const pr = (number: number, over: Partial<Pr> = {}): Pr => ({
   number, title: `PR ${number}`, url: `https://github.com/example/repo/pull/${number}`, isDraft: false, headRefOid: `head-${number}`, statusCheckRollup: [], ...over,
@@ -118,7 +124,7 @@ export class FakeClaude {
   }
   /** Empties the list and the `--bg` and `stop` records and clears every failure switch. */
   reset(): this {
-    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "list-fail", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
+    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
     return this.list([]);
   }
   /** Sets what `agents --json` prints. */
@@ -157,8 +163,10 @@ export class FakeClaude {
     if (v !== null) this.put("version", v);
     return this;
   }
-  failBg(on = true): this {
+  /** Makes `--bg` print `stderr` and exit 1; false turns it off. */
+  failBg(on = true, stderr = "bg failed\n"): this {
     this.flag("bg-fail", on);
+    if (on) this.put("bg-fail", stderr);
     return this;
   }
   /** Makes `stop` fail without removing anything. */
@@ -232,7 +240,39 @@ export class FakeClaude {
   prsFail(cwd: string, text: string): this {
     return this.prs(cwd, { fail: text });
   }
-  /** The `pr list` calls so far: the folder each ran in and its arguments. */
+  /** Sets what `pr list --state merged` prints when run in `cwd`; null makes it fail there with a network error, `{ fail }` with that text on stderr and exit 1, anything else is printed as it is. */
+  merged(cwd: string, list: Merged[] | null | { fail: string } | string | object): this {
+    const f = join(this.dir, "merged.json");
+    const all = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
+    this.put("merged.json", JSON.stringify({ ...all, [cwd]: list }));
+    return this;
+  }
+  /** Makes `pr list --state merged` run in `cwd` fail with `text` on stderr and exit 1, as gh does. */
+  mergedFail(cwd: string, text: string): this {
+    return this.merged(cwd, { fail: text });
+  }
+  /** Makes `pr list --state merged` wait `ms` before it answers (0 turns it off). */
+  delayMerged(ms: number): this {
+    this.flag("merged-delay", ms > 0);
+    if (ms > 0) this.put("merged-delay", String(ms));
+    return this;
+  }
+  /** Makes each `pr list --state merged` started from now on hang for a minute and ignore SIGTERM. */
+  hangMerged(): this {
+    this.flag("merged-ignores-term", true);
+    return this.delayMerged(60_000);
+  }
+  /** Pids of every `pr list --state merged` process since the last reset. */
+  mergedPids(): number[] {
+    const f = join(this.dir, "merged.pids");
+    return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map(Number) : [];
+  }
+  /** The `pr list --state merged` calls so far (never the open-list calls): the folder each ran in and its arguments. */
+  mergedCalls(): { cwd: string; argv: string[] }[] {
+    const f = join(this.dir, "merged-calls.jsonl");
+    return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  }
+  /** The open `pr list` calls so far: the folder each ran in and its arguments. */
   prCalls(): { cwd: string; argv: string[] }[] {
     const f = join(this.dir, "pr-calls.jsonl");
     return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];

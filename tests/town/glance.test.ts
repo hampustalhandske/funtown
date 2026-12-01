@@ -84,7 +84,7 @@ describe("fogWords", () => {
 });
 
 describe("townFog", () => {
-  const town = (over: Partial<Town> = {}): Town => ({ houses: [], cards: [], started: NOW - 600_000, claude: { version: "2.1.325", problems: [] }, ...over });
+  const town = (over: Partial<Town> = {}): Town => ({ houses: [], cards: [], started: NOW - 600_000, claude: { version: "2.1.325", problems: [] }, stats: { prs: {}, usage: {} }, ...over });
 
   test("a_list_that_worked_within_10_seconds_is_no_fog_and_one_older_is_fog_since_it_last_worked", async () => {
     // Catches fog on a healthy town, and none (or the wrong time) once the session list stopped working.

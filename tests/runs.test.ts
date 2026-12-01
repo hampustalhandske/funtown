@@ -4,7 +4,7 @@ import { leadsOf, listed, realDir, start, townWhere, postPage } from "./helpers.
 /** A server with one house (a listed session) in a real folder. */
 async function withHouse() {
   const cwd = realDir();
-  const s = await start();
+  const s = await start({ statusLine: "/my/line.sh" }); // which a run must not get
   s.fake.list([listed("s1", cwd)]);
   await townWhere(s.url, (t) => leadsOf(t).length === 1);
   return { ...s, cwd };

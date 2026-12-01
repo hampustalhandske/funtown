@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { E2E_FAKE_DIR, FakeClaude, listedBg } from "../fake-claude.ts";
-import { addProjectFolder, betaState, questionCard, removeProjectFolder, showTerminal, sizeShown, stubStream } from "./stream.ts";
+import { addProjectFolder, betaState, keepsItsRows, questionCard, removeProjectFolder, showTerminal, sizeShown, stubStream } from "./stream.ts";
 
 const fake = FakeClaude.at(E2E_FAKE_DIR);
 const sid = "abcd1234-0000-4000-8000-000000000000";
@@ -102,3 +102,12 @@ test.describe("the terminal sheet over the town at 390 px", () => {
     expect((await sizeShown(rows))!.cols).toBeGreaterThanOrEqual(40);
   });
 });
+
+for (const width of [390, 860]) {
+  test(`at_${width}_px_over_the_town_a_shown_terminal_keeps_its_row_count_and_its_bottom_inside_the_window`, async ({ page }) => {
+    // Catches a terminal box that grows with its own rows in the town's own sheet rules, which the work view doesn't share.
+    await page.setViewportSize({ width, height: 800 });
+    await showAttached(await openPanel(page));
+    await keepsItsRows(page);
+  });
+}
