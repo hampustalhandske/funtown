@@ -80,6 +80,9 @@ test.describe("the terminal sheet over the town at 1280 x 800", () => {
 
   test("with_a_card_the_buttons_stay_inside_the_window_on_the_sheet_and_on_the_narrow_panel", async ({ page }) => {
     // Catches a tall card pushing Show terminal, Hide terminal and Close session below the window.
+    await page.goto("/");
+    // the server lists the session (so it can attach) before the page gets the stubbed card
+    await expect(page.getByRole("button", { name: `beta, ${basename(cwd)},` })).toBeAttached();
     await stubStream(page, betaState(basename(cwd), cwd, sid, [questionCard(sid, cwd)]));
     const panel = await openPanel(page);
     await expect(panel.getByText("Which queue?")).toBeAttached({ timeout: 10_000 });

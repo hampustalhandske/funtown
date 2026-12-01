@@ -424,8 +424,11 @@ test.describe("the terminal sheet at 1280 x 800", () => {
   test("with_a_card_the_buttons_stay_inside_the_window_on_the_sheet_and_on_the_narrow_panel", async ({ page }) => {
     // Catches a tall card pushing Show terminal, Hide terminal and Close session below the window.
     fake.list([bg()]);
-    await stubStream(page, betaState(project, cwd, sid, [questionCard(sid, cwd)]));
     await page.goto("/work.html");
+    // the server lists the session (so it can attach) before the page gets the stubbed card
+    await expect(row(page, "beta")).toBeVisible();
+    await stubStream(page, betaState(project, cwd, sid, [questionCard(sid, cwd)]));
+    await page.reload();
     await row(page, "beta").click({ position: { x: 5, y: 5 } });
     const panel = page.getByRole("dialog");
     await expect(panel.getByText("Which queue?")).toBeAttached({ timeout: 10_000 });
@@ -469,6 +472,10 @@ test.describe("the terminal sheet at 1280 x 800", () => {
 
   test("a_card_shows_in_the_column_and_takes_no_rows_from_the_terminal", async ({ page }) => {
     // Catches a card stacked above the terminal, which would cost it rows.
+    fake.list([bg()]);
+    await page.goto("/work.html");
+    // the server lists the session (so it can attach) before the page gets the stubbed state
+    await expect(row(page, "beta")).toBeVisible();
     const stream = await stubStream(page, betaState(project, cwd, sid, []));
     const panel = await openSheet(page);
     const terminal = panel.getByLabel("Session terminal");
