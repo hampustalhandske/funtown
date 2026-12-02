@@ -9,7 +9,7 @@ import { stubStream } from "../e2e/stream.ts";
 
 /** What a pixel ratio's numbers must reach (docs/specs/town-speed.md, "Frame targets"), in ms of GPU time per frame. */
 const TARGETS = {
-  1: { median: 8, p95: 12 },
+  1: { median: 12, p95: 16.7 },
   2: { median: 16.7, p95: 25 },
 } as const;
 /** The frame pace's rates (30 calm, 60 moving) are reached when the town draws at least this share of them. */

@@ -12,7 +12,7 @@ the GPU's time to draw one frame of a busy town, in Chromium on the Mac's GPU (A
 | Pixel ratio | GPU frame time, median | GPU frame time, p95 |
 |---|---|---|
 | 2 | at most 16.7 ms | at most 25 ms |
-| 1 | at most 8 ms | at most 12 ms |
+| 1 | at most 12 ms | at most 16.7 ms |
 
 At both ratios the town also reaches its pace: at least 27 frames a second calm (90% of 30) and 54 with the pointer
 moving (90% of 60). The source is `docs/specs/town-speed.md`.

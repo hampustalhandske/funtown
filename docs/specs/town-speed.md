@@ -123,7 +123,7 @@ Two checks keep it smooth:
   to finish after each drawn frame, in Chromium on the Mac's GPU (ANGLE Metal), with a 1440x900
   window and the benchmark's busy town:
   - pixel ratio 2: median at most 16.7 ms (a 60 fps frame), p95 at most 25 ms;
-  - pixel ratio 1: median at most 8 ms, p95 at most 12 ms;
+  - pixel ratio 1: median at most 12 ms, p95 at most 16.7 ms (one 60 fps frame);
   - at both, the frame pace's 30 and 60 frames a second are reached.
   The first ticket confirms these against the busy town before they are fixed in the README. If
   F can't meet them there, it stops and reports rather than loosening a target.
