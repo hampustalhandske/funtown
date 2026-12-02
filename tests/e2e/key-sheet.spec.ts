@@ -211,7 +211,9 @@ for (const path of ["/", "/work.html"]) {
     await open(page, lettered(), path);
     await page.keyboard.press("?");
     await expect(sheet(page)).toBeVisible();
-    const fits = await sheet(page).evaluate((s) => s.scrollWidth <= s.clientWidth);
+    // Measures in the bundled font: the wider fallback wraps "multi-select)." at its hyphen.
+    await page.evaluate(() => document.fonts.ready);
+    const fits =await sheet(page).evaluate((s) => s.scrollWidth <= s.clientWidth);
     const broken = await sheet(page).locator("td").evaluateAll((cells) =>
       cells.flatMap((cell) => {
         const text = cell.firstChild;

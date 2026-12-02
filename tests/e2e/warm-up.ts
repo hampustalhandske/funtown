@@ -1,4 +1,5 @@
 import { chromium, type FullConfig } from "@playwright/test";
+import { untilDrawn, watchFrames } from "./frames.ts";
 import { house, lead, stubStream, town } from "./stream.ts";
 
 /**
@@ -12,20 +13,10 @@ export default async function warmUp(config: FullConfig) {
   const browser = await chromium.launch(launchOptions);
   try {
     const page = await browser.newPage();
-    await page.addInitScript(() => {
-      const w = window as unknown as { __drawn: boolean };
-      w.__drawn = false;
-      for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"] as const) {
-        const real = WebGL2RenderingContext.prototype[name] as (...a: unknown[]) => void;
-        (WebGL2RenderingContext.prototype as unknown as Record<string, unknown>)[name] = function (this: WebGL2RenderingContext, ...a: unknown[]) {
-          w.__drawn = true;
-          return real.apply(this, a);
-        };
-      }
-    });
+    await watchFrames(page);
     await stubStream(page, town(["alpha", "beta", "gamma"].map((p, i) => house(p, [lead({ id: `s${i}`, name: `lead-${i}` })]))));
     await page.goto(`${baseURL}/`);
-    await page.waitForFunction(() => (window as unknown as { __drawn: boolean }).__drawn);
+    await untilDrawn(page);
     // The compile is in the first frame, which no later frame can start before it ends.
     for (let i = 0; i < 3; i++) await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
   } finally {

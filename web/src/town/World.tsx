@@ -63,8 +63,8 @@ const GROUND_MATERIAL = new MeshToonMaterial({ vertexColors: true, gradientMap: 
 /**
  * The island's world in `light` (from `lightAt`): terrain, sea, sky with its stars and moon, one key light (the sun or the moon)
  * with its 4096 shadow map over the whole island, a sky-and-ground fill, fog in the horizon colour as far off as the camera's distance asks (`hazeFor`), the window glass lit as
- * `light.lamps` says, and the post passes (a multisampled target, the tilt-shift, the output pass). It takes over the canvas's
- * drawing while it is shown and gives it back, with the fog and tone mapping it changed, when it goes.
+ * `light.lamps` says, and the post passes (a half-float target, the tilt-shift once across and once down, the output pass).
+ * It takes over the canvas's drawing while it is shown and gives it back, with the fog and tone mapping it changed, when it goes.
  */
 export function World({ light }: { light: Light }) {
   const ground = useMemo(terrainGeometry, []);
@@ -103,10 +103,12 @@ export function World({ light }: { light: Light }) {
   }, [light, scene, water]);
 
   const composer = useMemo(() => {
-    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+    // Half-float colour keeps the night sea's dark gradient free of steps. No multisampling: at a Retina screen's pixel
+    // ratio of 2 it costs most of a frame, and the edges look the same without it.
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
     const post = new EffectComposer(gl, target);
     post.addPass(new RenderPass(scene, camera));
-    for (const [x, y] of [[1, 0], [0, 1], [1, 0], [0, 1]]) {
+    for (const [x, y] of [[1, 0], [0, 1]]) {
       const pass = new ShaderPass(TILT_SHIFT);
       pass.uniforms.uDir.value = new Vector2(x, y);
       pass.uniforms.uFocus.value = FOCUS.middle;
@@ -124,7 +126,9 @@ export function World({ light }: { light: Light }) {
     for (const pass of composer.passes) {
       if (!(pass instanceof ShaderPass) || !("uRes" in pass.uniforms)) continue;
       pass.uniforms.uRes.value.set(size.width * ratio, size.height * ratio);
-      pass.uniforms.uAmount.value = 1.4 * ratio;
+      // 1.4 pixels at a ratio of 1, times sqrt(2): Gaussian widths add as squares, so one pass each way this wide blurs as
+      // much as two of 1.4, the tilt-shift's look, for half the passes.
+      pass.uniforms.uAmount.value = 1.4 * Math.SQRT2 * ratio;
     }
   }, [composer, gl, size]);
 

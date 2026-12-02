@@ -258,3 +258,16 @@ _Avoid_: quota, limit
 A usage window's numbers taken from a lead's status line run that came with a reply. A run with
 the same request count as before is not a reading, so an idle lead never makes a number look fresh.
 _Avoid_: poll, sample
+
+**GPU frame time**:
+How long the GPU takes to finish one frame of the town, from the frame's draw calls to the last pixel.
+The frame-time benchmark reports it as a median and a p95 at pixel ratios of 1 and 2, against the
+frame targets in `web/README.md`.
+_Avoid_: FPS (frames a second is the pace, which can hold while the GPU is near its limit), render time
+
+**Frame budget**:
+The work one frame of the town may ask of the GPU, counted rather than timed: full-window passes
+weighted by their samples per pixel, multisampled targets, and draw calls. A browser test in
+`npm test` holds every frame of a busy town at a pixel ratio of 2 to it, so it fails the same way on
+any machine.
+_Avoid_: performance budget, frame target (that is the timed one)
