@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-12-02 09:55 · A frame-time benchmark (`npm run bench:frames`, never run by `npm test` or CI) times the GPU per frame of a busy town at pixel ratios of 1 and 2 against the town's frame targets, which `web/README.md` lists.
 - 2026-12-01 07:39 · Three browser tests of a lead's terminal wait until the server has listed the lead before they open it: the server refuses a terminal for a lead it hasn't listed yet, so they failed in about one run of four.
 - 2026-12-01 06:54 · The browser tests open the town once before they start: on a new CI machine, the first WebGL start and shader compile froze the page for 3.6 to 5 s, so the first test could reach its 5 s limit. CI also lists each browser test's time and keeps a trace of a failed one.
 - 2026-11-30 20:36 · On the stats panel, only the hovered coin's card shows while another coin is focused (both did); the focused coin's card comes back when the pointer leaves.

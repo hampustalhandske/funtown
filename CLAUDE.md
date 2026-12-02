@@ -80,7 +80,7 @@ Contracts (source of truth: this list)
   ends on Close shell, `exit`, Remove project (asks first) or the server's close.
 - Env `FUNTOWN_` + `PORT`, `URL`, `CLAUDE`, `GH`, `STATE`, `ANSWERS`, `JOURNAL`, `LOG`, `RUN`,
   `SWITCHES`, `STEWARD`, `PROJECTS`, `AVATAR` (paths default to `~/.funtown/`), `STATUSLINE` (the user's status line command, split at spaces, no shell; empty = none); `startServer` takes the paths and `statusLine` as options.
-Commands: `npm start` (reinstalls hooks, serves); `npm run install-hooks`/`uninstall-hooks`; `npm test`.
+Commands: `npm start` (reinstalls hooks, serves); `npm run install-hooks`/`uninstall-hooks`; `npm test`; `npm run bench:frames` (the frame-time benchmark, on a quiet Mac, never in `npm test` or CI; `web/README.md`).
 Decisions that bind
 - Funtown sends nothing but the opt-in "Suggest"; the `claude` and `gh` it runs talk to Anthropic and
   GitHub as usual. 127.0.0.1, `Host` 127.0.0.1 or localhost; no reading Claude's folder; sessions only
