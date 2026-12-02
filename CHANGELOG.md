@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-12-02 11:40 · The key sheet's 390 px browser tests wait for the bundled font before they measure: measured in the wider fallback font, "multi-select)." wraps at its hyphen, which failed CI once on a cold runner.
 - 2026-12-02 10:12 · The town is smooth on a Retina screen: its post passes drop multisampling and blur once across and once down instead of twice each, which looks the same and takes a busy town's GPU time a frame at a pixel ratio of 2 from about 38 ms to 14 ms (10.9 ms at a ratio of 1). A frame-budget test in `npm test` counts each frame's full-window passes, multisampled targets and draw calls, so this lag can't come back unseen.
 - 2026-12-02 09:55 · A frame-time benchmark (`npm run bench:frames`, never run by `npm test` or CI) times the GPU per frame of a busy town at pixel ratios of 1 and 2 against the town's frame targets, which `web/README.md` lists.
 - 2026-12-01 07:39 · Three browser tests of a lead's terminal wait until the server has listed the lead before they open it: the server refuses a terminal for a lead it hasn't listed yet, so they failed in about one run of four.
