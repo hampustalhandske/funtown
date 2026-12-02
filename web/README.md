@@ -17,6 +17,21 @@ the GPU's time to draw one frame of a busy town, in Chromium on the Mac's GPU (A
 At both ratios the town also reaches its pace: at least 27 frames a second calm (90% of 30) and 54 with the pointer
 moving (90% of 60). The source is `docs/specs/town-speed.md`.
 
+## The frame budget
+
+Time depends on the machine, so `npm test` and CI hold the town to a budget it counts instead: the work each drawn frame
+of the busy town asks of the GPU at a pixel ratio of 2, in a 1440x900 window, calm and with the pointer moving
+(`tests/e2e/frame-budget.spec.ts`). It wraps the GL context from outside the page, as the frame-pace test does.
+
+| Budget | Limit | The town today |
+|---|---|---|
+| Full-window passes, each weighted by its framebuffer's samples per pixel | at most 5 | 4: the scene, the tilt-shift across and down, the output |
+| Multisampled targets larger than a quarter of the canvas | none | none |
+| Draw calls | at most 239 (the busy town's 209 plus 30) | 207 |
+
+The canvas counts as one sample, and the shadow map, a fixed square, is not a full-window pass. A failure names the
+budget it went over and the counted value.
+
 ## The benchmark
 
     npm run bench:frames
