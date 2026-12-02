@@ -103,8 +103,8 @@ export function World({ light }: { light: Light }) {
   }, [light, scene, water]);
 
   const composer = useMemo(() => {
-    // Half-float colour keeps the night sea's dark gradient free of steps; no multisampling, which at a Retina screen's
-    // pixel ratio of 2 cost most of a frame for edges that look the same without it.
+    // Half-float colour keeps the night sea's dark gradient free of steps. No multisampling: at a Retina screen's pixel
+    // ratio of 2 it costs most of a frame, and the edges look the same without it.
     const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
     const post = new EffectComposer(gl, target);
     post.addPass(new RenderPass(scene, camera));
@@ -126,7 +126,8 @@ export function World({ light }: { light: Light }) {
     for (const pass of composer.passes) {
       if (!(pass instanceof ShaderPass) || !("uRes" in pass.uniforms)) continue;
       pass.uniforms.uRes.value.set(size.width * ratio, size.height * ratio);
-      // One pass each way, each blurring sqrt(2) times as far, is as wide as two passes in a row.
+      // 1.4 pixels at a ratio of 1, times sqrt(2): Gaussian widths add as squares, so one pass each way this wide blurs as
+      // much as two of 1.4, the tilt-shift's look, for half the passes.
       pass.uniforms.uAmount.value = 1.4 * Math.SQRT2 * ratio;
     }
   }, [composer, gl, size]);

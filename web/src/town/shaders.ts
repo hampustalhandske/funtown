@@ -137,8 +137,8 @@ export const inkMaterial = (colour: string, width: number) =>
 
 /**
  * One pass of the tilt-shift blur, for three's ShaderPass: a 9-tap Gaussian along `uDir`, none inside a band `uBand` either
- * side of the screen height `uFocus` (0 bottom, 1 top), growing to `uAmount` pixels beyond it. Run horizontal and vertical
- * twice. `uRes` is the target's size in pixels.
+ * side of the screen height `uFocus` (0 bottom, 1 top), growing to `uAmount` pixels beyond it. Run once horizontal and once
+ * vertical. `uRes` is the target's size in pixels.
  */
 export const TILT_SHIFT = {
   uniforms: {

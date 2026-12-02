@@ -7,8 +7,6 @@ import base from "./playwright.config.ts";
 export default defineConfig({
   ...base,
   testDir: "tests/bench",
-  reporter: "list",
   // A test times 300 frames and, at a pixel ratio of 2 on slow code, each takes 70 ms.
   timeout: 240_000,
-  retries: 0,
 });
