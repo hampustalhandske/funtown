@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * The layers Esc closes, topmost first: the undo window, a text box (made by the module itself, from the
@@ -168,7 +168,8 @@ export function useWalk<T extends { key: string }>(list: T[], current: string | 
 export function useKey(key: string, run: () => void, enabled = true): void {
   const latest = useRef(run);
   latest.current = run;
-  useEffect(() => {
+  // In the commit that shows the change (a card's Enter cap), so the key works as soon as it is shown.
+  useLayoutEffect(() => {
     if (!enabled) return;
     listen();
     const name = key.toLowerCase();

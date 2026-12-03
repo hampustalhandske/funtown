@@ -50,8 +50,7 @@ test("enter_waits_for_the_cards_first_second_then_sends_the_pick_after_the_undo_
 test("a_card_closed_elsewhere_during_the_undo_window_says_already_closed_never_sent", async ({ page }) => {
   // Catches a send to a closed ask that reads as if the agent got it.
   await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]), 404);
-  const brief = await cardIn(page, "csv-export");
-  await page.clock.runFor(1000);
+  const brief = await armedCard(page);
   await page.keyboard.press("Enter");
   await page.clock.runFor(1500);
   await expect(brief.getByRole("alert")).toHaveText("This request is already closed.");
@@ -106,6 +105,7 @@ test("enter_typed_in_a_cards_text_box_sends_nothing_and_leaving_the_box_starts_t
   await page.keyboard.press("Enter");
   await expect(sending(brief)).toHaveCount(0);
   await page.clock.runFor(1000);
+  await expect(brief.locator(".go kbd")).toHaveText("Enter");
   await page.keyboard.press("Enter");
   await expect(sending(brief)).toHaveText("Sending Drop it... Esc to undo");
   await settle(page);
@@ -126,6 +126,7 @@ test("leaving_the_terminal_starts_the_cards_second_again", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(sending(brief)).toHaveCount(0);
   await page.clock.runFor(1000);
+  await expect(brief.locator(".go kbd")).toHaveText("Enter");
   await page.keyboard.press("Enter");
   await expect(sending(brief)).toBeVisible();
 });
@@ -151,6 +152,7 @@ test("a_held_enter_sends_once_and_a_repeat_never_arms", async ({ page }) => {
   const brief = await cardIn(page, "csv-export");
   await page.keyboard.down("Enter");
   await page.clock.runFor(1000);
+  await expect(brief.locator(".go kbd")).toHaveText("Enter");
   await page.keyboard.down("Enter"); // a second down with no up is a repeat
   await page.keyboard.up("Enter");
   await expect(sending(brief)).toHaveCount(0);
