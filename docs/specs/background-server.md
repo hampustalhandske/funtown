@@ -247,11 +247,12 @@ A closed terminal tab sends SIGHUP; today that kills the server uncleanly and le
 **After a Node update.** launchd can't start a job whose program is missing: it records exit 78
 (EX_CONFIG) and writes nothing to the job's output file (checked on this Mac with a missing
 program, 2026-12-05). So the line naming the fix comes from the event hook, which runs with the
-Node on Claude's own PATH: on a **SessionStart** event whose post to `/events` is refused, it
-reads the plist (when there is one) and, if the Node it names doesn't exist, appends
-`<ISO> hook background-server: the background server can't start: its Node (<path>) is gone;
-run npm run install-server in <checkout>` to the error log. Other events, other errors and a
-present Node add nothing. It stays inside the hook's 800 ms and still exits 0. Beat: a shell
+Node on Claude's own PATH: on a **SessionStart** event (source startup or resume, so once per
+session) whose post to `/events` is refused, it reads the plist (when there is one) and, if the
+Node it names doesn't exist, appends `<ISO> hook background-server: the background server can't
+start: its Node (<path>) is gone; run npm run install-server in <checkout>` to the error log.
+Other events, a missing plist and a present Node add nothing; any other error on the way (a plist
+or module it can't load) is logged under the same step. It stays inside the hook's 800 ms and still exits 0. Beat: a shell
 wrapper as the Launch Agent's program, which could log it at login but would add a shell the
 binding lines don't allow; a log line on every refused event, which would fill the log.
 

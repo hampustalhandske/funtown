@@ -12,7 +12,15 @@ import { installHooksAndServe } from "./serve.ts";
  * runs; the recovery line printed first says so.
  */
 const file = plistPath();
-const readNow = () => (existsSync(file) ? readPlist(readFileSync(file, "utf8")) : undefined);
+/** The plist as it is now; nothing when it is missing, not ours, or can't be read (that one says why). */
+const readNow = () => {
+  try {
+    return existsSync(file) ? readPlist(readFileSync(file, "utf8")) : undefined;
+  } catch (err) {
+    console.error(`funtown: can't read the background server's plist ${file}: ${(err as Error).message}`);
+    return undefined;
+  }
+};
 const first = readNow();
 
 // Whether this run stopped the job, and whether it got as far as serving.
@@ -29,7 +37,10 @@ process.on("exit", () => {
   }
   try {
     // A signal during the stop leaves the job still exiting, and launchd refuses a start until it is gone.
-    if (stopped) waitGoneSync();
+    if (stopped && isLoaded()) {
+      console.log("waiting for the background server to stop before it starts again...");
+      if (!waitGoneSync()) throw new Error(`the background server didn't stop, so it wasn't started again; run npm run install-server in ${plist.checkout}`);
+    }
     bootstrap(file);
   } catch (err) {
     console.error((err as Error).message);

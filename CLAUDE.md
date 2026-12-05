@@ -53,7 +53,7 @@ Contracts (source of truth: this list)
   `/answer { card, decision, answers?, feedback? }`; log `by` funtown, terminal
   (typed in Funtown's own terminal for that lead), elsewhere, dropped or unshown (an ask from a listed lead that was never carded:
   a terminal lead's question or plan, or no page open), with the card's kind and severity.
-- Logs: `<ISO> <hook|hold|server> <step>: <message>`; a dead run-file pid: `server unclean-exit`; the background server's own output: `~/.funtown/server.log`; a refused startup or resume SessionStart with the plist's Node gone, or a plist the hook can't read: `hook background-server`.
+- Logs: `<ISO> <hook|hold|server> <step>: <message>`; a dead run-file pid: `server unclean-exit`; the background server's own output: `~/.funtown/server.log`; a refused startup or resume SessionStart with the plist's Node gone, or a plist or module the hook can't load: `hook background-server`.
 - Terminal: `/term?lead=` runs `claude attach` in a pty per socket; closing the socket kills it, and the client's exit
   closes the socket with code 4000 + its exit code (4000 + 128 + the signal when killed).
 - Workflow: `<cwd>/.claude/phase.json` `{ phase, note?, steps?: string[], tags?: { roleOrName: [] }, goal?, spec? }` (`steps` = the

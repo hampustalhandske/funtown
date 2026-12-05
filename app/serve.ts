@@ -14,7 +14,8 @@ export async function installHooksAndServe(): Promise<void> {
     encoding: "utf8",
     timeout: 30_000,
   });
-  if (install.error || install.status !== 0) {
+  // A signal that killed the installer (Ctrl+C reaches the whole process group) ends this process too: nothing to log.
+  if (install.error || (install.status !== 0 && !install.signal)) {
     // The failure's own line ("SyntaxError: ...") out of the stack the installer prints.
     const named = install.stderr.split("\n").find((l) => /^\w*Error\b/.test(l));
     const why = install.error ?? named ?? `hook install exited with ${install.status ?? install.signal}`;

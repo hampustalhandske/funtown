@@ -175,3 +175,15 @@ it("the_recovery_line_is_printed_when_a_plist_exists_even_with_the_job_not_loade
   t.child.kill("SIGTERM");
   await t.exited;
 }, 20_000);
+
+it("an_unreadable_plist_is_named_and_npm_start_still_serves_and_stops_cleanly", async () => {
+  const t = start({ plist: false });
+  // A folder where the plist should be: reading it fails with EISDIR, at start and at exit.
+  mkdirSync(t.plist, { recursive: true });
+  await t.running();
+  t.child.kill("SIGTERM");
+  expect((await t.exited).code).toBe(0);
+  expect(t.output()).toContain("EISDIR");
+  expect(t.output()).not.toContain("crash");
+  expect(t.launchctl.changes()).toEqual([]);
+}, 20_000);
