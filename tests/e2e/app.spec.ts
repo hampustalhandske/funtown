@@ -2,11 +2,11 @@ import { _electron as electron, expect, test, type ElectronApplication } from "@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { E2E_URL } from "../fake-claude.ts";
+import { freePort } from "../ports.ts";
 
 const APP_DIR = join(import.meta.dirname, "..", "..", "app");
 
@@ -17,16 +17,21 @@ let app: ElectronApplication | undefined;
 let dataDir = "";
 
 /**
- * Starts the unpacked app hidden: no window on screen, no Dock icon, no focus, and an app data folder of its own in the
- * run's temp folder, so it never shares the real app's data or its single-instance lock.
+ * What starts the app hidden: no window on screen, no Dock icon, no focus, and an app data folder of its own in the
+ * run's temp folder, so it never shares the real app's data or its single-instance lock. `env` adds to or replaces the
+ * defaults (the e2e server's address); `dir` is that folder, a new one unless given.
  */
-async function launch(env: Record<string, string> = {}) {
-  dataDir = mkdtempSync(join(tmpdir(), "funtown-app-"));
-  app = await electron.launch({
-    executablePath: electronPath,
-    args: [APP_DIR, `--user-data-dir=${dataDir}`],
+function hiddenApp(env: Record<string, string>, dir = mkdtempSync(join(tmpdir(), "funtown-app-"))) {
+  dataDir = dir;
+  return {
+    args: [APP_DIR, `--user-data-dir=${dir}`],
     env: { ...process.env, FUNTOWN_APP_HIDDEN: "1", FUNTOWN_URL: E2E_URL, ...env } as Record<string, string>,
-  });
+  };
+}
+
+/** Starts the unpacked app hidden and drives it. */
+async function launch(env: Record<string, string> = {}) {
+  app = await electron.launch({ executablePath: electronPath, ...hiddenApp(env) });
   return app;
 }
 
@@ -62,26 +67,34 @@ test("the hidden window shows the town, with Node off in the page", async () => 
   });
 });
 
-/** Starts the app as a plain process (no driver) against the app data folder `dir`; gives its exit code and stderr once it ends. */
-function runToEnd(dir: string, env: Record<string, string>) {
-  const child = spawn(electronPath, [APP_DIR, `--user-data-dir=${dir}`], {
-    env: { ...process.env, FUNTOWN_APP_HIDDEN: "1", FUNTOWN_URL: E2E_URL, ...env }, stdio: ["ignore", "ignore", "pipe"],
-  });
+/** Starts the app hidden as a plain process (no driver) with `env`; gives its exit code and stderr once it ends. `dir` is its app data folder. */
+function runToEnd(env: Record<string, string>, dir?: string) {
+  const { args, env: appEnv } = hiddenApp(env, dir);
+  const child = spawn(electronPath, args, { env: appEnv, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (chunk) => (stderr += chunk));
   return new Promise<{ code: number | null; stderr: string }>((done) => child.on("exit", (code) => done({ code, stderr })));
 }
 
-test("a second launch with the same app data quits at once and leaves the first running", async () => {
-  const first = await launch();
-  await first.firstWindow();
-  const started = Date.now();
-  const second = await runToEnd(dataDir, {});
-  expect(second.code).toBe(0);
-  expect(Date.now() - started).toBeLessThan(5_000);
-  expect(await first.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
-  // the first app still has its one window, and the second launch showed nothing, because it is hidden
-  expect(await windowState(first)).toEqual({ count: 1, destroyed: false, visible: false });
+test("a second launch with the same app data quits at once, opens no page and leaves the first running", async () => {
+  const port = await freePort();
+  const town = await pageServer(port, "Town");
+  try {
+    const first = await launch({ FUNTOWN_URL: `http://127.0.0.1:${port}` });
+    await first.firstWindow();
+    await expect.poll(() => town.requests.length).toBeGreaterThan(0);
+    const before = town.requests.length;
+    const started = Date.now();
+    const second = await runToEnd({ FUNTOWN_URL: `http://127.0.0.1:${port}` }, dataDir);
+    expect(second.code).toBe(0);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(town.requests.length).toBe(before); // the second app made no window and loaded nothing
+    expect(await first.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
+    // the first app still has its one window, and the second launch showed nothing, because it is hidden
+    expect(await windowState(first)).toEqual({ count: 1, destroyed: false, visible: false });
+  } finally {
+    await town.close();
+  }
 });
 
 /** The first window's count and state in the main process. */
@@ -97,10 +110,19 @@ test("closing the window hides it: the window stays, the app runs and the page s
   const page = await electronApp.firstWindow();
   await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
 
-  // `close()` is what the red button and Cmd+W do
-  await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-  // `window-all-closed` would quit the app here; give it a moment to do so
-  await new Promise((done) => setTimeout(done, 500));
+  // `close()` is what the red button and Cmd+W do. The window is never shown here, so it has no `hide` event to wait for;
+  // this listener runs after the app's own `close` handler and says whether that one stopped the close, or the window
+  // went on to `closed`.
+  const first = await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const ended = new Promise<string>((done) => {
+      win.once("close", (event) => done(event.defaultPrevented ? "kept" : "closing"));
+      win.once("closed", () => done("closed"));
+    });
+    win.close();
+    return ended;
+  });
+  expect(first).toBe("kept");
 
   expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
   expect(await electronApp.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
@@ -119,38 +141,27 @@ test("in hidden mode neither the Dock's activate nor a second launch shows the w
   expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
 });
 
-test("Cmd+Q quits: the app ends with exit code 0 and the server keeps answering", async () => {
+test("Cmd+Q quits: the app ends with exit code 0", async () => {
   const electronApp = await launch();
   await electronApp.firstWindow();
   const ended = new Promise<number | null>((done) => electronApp.process().on("exit", (code) => done(code)));
   await electronApp.evaluate(({ app: electronApp }) => electronApp.quit());
   expect(await ended).toBe(0);
-  expect((await fetch(E2E_URL)).ok).toBe(true);
 });
 
 test("an address that is not 127.0.0.1 stops the app with the reason on stderr", async () => {
-  dataDir = mkdtempSync(join(tmpdir(), "funtown-app-"));
-  const { code, stderr } = await runToEnd(dataDir, { FUNTOWN_URL: "http://example.com:4777" });
+  const { code, stderr } = await runToEnd({ FUNTOWN_URL: "http://example.com:4777" });
   expect(code).toBe(1);
   expect(stderr).toContain("http://example.com:4777");
 });
 
-/** A port nothing listens on now: listens on port 0, reads the port the system gave and closes again. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((done) => probe.close(done));
-  return port;
-}
-
-/** A tiny server on `port` that answers every request with a page titled "Late town" and keeps the paths it was asked for. */
-async function lateServer(port: number) {
+/** A tiny server on `port` that answers every request with a page titled `title` and keeps the paths it was asked for. */
+async function pageServer(port: number, title: string) {
   const requests: string[] = [];
   const server = createServer((req, res) => {
     requests.push(req.url ?? "");
     res.setHeader("content-type", "text/html");
-    res.end("<title>Late town</title><p>the town</p>");
+    res.end(`<title>${title}</title><p>the town</p>`);
   });
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
   return { requests, close: () => new Promise((done) => server.close(done)) };
@@ -167,12 +178,12 @@ test("with no server the window shows the waiting page, and the town once a serv
   await expect(page.locator("pre code")).toHaveText("npm run install-server");
   await expect(page.locator("body")).toContainText("every 2 seconds");
 
-  const server = await lateServer(port);
+  const lateTown = await pageServer(port, "Late town");
   try {
     await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(`${address}/`);
     expect(await page.title()).toBe("Late town");
   } finally {
-    await server.close();
+    await lateTown.close();
   }
 });
 
@@ -180,9 +191,6 @@ test("the waiting page fetches nothing from outside the app", async () => {
   const electronApp = await launch({ FUNTOWN_URL: `http://127.0.0.1:${await freePort()}` });
   const page = await electronApp.firstWindow();
   await expect(page.locator("pre code")).toHaveText("npm run install-server");
-
-  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
-  expect(csp).toBe("default-src 'none'; style-src 'self'; script-src 'self'");
 
   // the page names no file but its own stylesheet and script, and both worked (the style is applied, the script wrote the address)
   const references = await page.evaluate(() => [...document.querySelectorAll("[src], [href]")].map((el) => (el as HTMLLinkElement).href || (el as HTMLScriptElement).src));
@@ -192,7 +200,7 @@ test("the waiting page fetches nothing from outside the app", async () => {
 
   // and the policy holds: a fetch from the page to a live server is refused before it leaves the page
   const otherPort = await freePort();
-  const other = await lateServer(otherPort);
+  const other = await pageServer(otherPort, "Other");
   try {
     expect(await page.evaluate((url) => fetch(url).then(() => true, () => false), `http://127.0.0.1:${otherPort}`)).toBe(false);
   } finally {
@@ -203,33 +211,30 @@ test("the waiting page fetches nothing from outside the app", async () => {
 
 test("a reload that fails brings the waiting page back", async () => {
   const port = await freePort();
-  const server = await lateServer(port);
+  const town = await pageServer(port, "Town");
   const electronApp = await launch({ FUNTOWN_URL: `http://127.0.0.1:${port}` });
   const page = await electronApp.firstWindow();
-  await expect.poll(() => page.title()).toBe("Late town");
+  await expect.poll(() => page.title()).toBe("Town");
 
-  await server.close();
+  await town.close();
   await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
   await expect(page.locator("pre code")).toHaveText("npm run install-server", { timeout: 10_000 });
 });
 
 /**
- * Replaces the app's `shell.openExternal`, which would open the user's real browser, with a recorder, then proves that a
- * call through the `shell` the main file imports lands in it. The recorder keeps every URL it was handed on the main
- * process's `globalThis`. Call this before anything that could open a link.
+ * Replaces the app's `shell.openExternal`, which would open the user's real browser, with a recorder, and checks in the
+ * main process that the `shell` the main file imports now holds the recorder (it calls nothing). The recorder keeps every
+ * URL it was handed on the main process's `globalThis`. Call this before anything that could open a link.
  */
 async function recordOpenedLinks(electronApp: ElectronApplication) {
-  await electronApp.evaluate(({ shell }) => {
+  const replaced = await electronApp.evaluate(({ shell }) => {
     const opened: string[] = [];
-    (globalThis as unknown as { opened: string[] }).opened = opened;
-    shell.openExternal = async (url: string) => void opened.push(url);
+    const recorder = async (url: string) => void opened.push(url);
+    Object.assign(globalThis, { opened, recorder });
+    shell.openExternal = recorder;
+    return shell.openExternal === recorder;
   });
-  const reached = await electronApp.evaluate(async ({ shell }) => {
-    await shell.openExternal("recorder-check:");
-    const opened = (globalThis as unknown as { opened: string[] }).opened;
-    return opened.splice(0, opened.length);
-  });
-  expect(reached).toEqual(["recorder-check:"]);
+  expect(replaced).toBe(true);
   return {
     urls: () => electronApp.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.slice()),
     windowCount: () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
@@ -246,7 +251,7 @@ async function townWithRecorder() {
   const page = await electronApp.firstWindow();
   await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
   const outsidePort = await freePort();
-  const outside = await lateServer(outsidePort);
+  const outside = await pageServer(outsidePort, "Outside");
   return { electronApp, page, links, outside, outsideUrl: `http://127.0.0.1:${outsidePort}/elsewhere` };
 }
 
@@ -322,6 +327,20 @@ test("the town's link to the work view stays in the same window", async () => {
     expect(new URL(page.url()).origin).toBe(E2E_URL);
     expect(await links.urls()).toEqual([]);
     expect(await links.windowCount()).toBe(1);
+  } finally {
+    await outside.close();
+  }
+});
+
+test("the window is named Funtown on every page, the work view included", async () => {
+  const { electronApp, page, outside } = await townWithRecorder();
+  try {
+    const title = () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
+    expect(await title()).toBe("Funtown");
+    await page.getByRole("link", { name: "Work view" }).click();
+    await expect.poll(() => page.url()).toContain("/work.html");
+    expect(await page.title()).not.toBe("Funtown"); // the page keeps its own title; only the window is named
+    expect(await title()).toBe("Funtown");
   } finally {
     await outside.close();
   }

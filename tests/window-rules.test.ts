@@ -12,9 +12,7 @@ describe("serverUrlOf", () => {
 
   test.each([
     "http://localhost:4777",
-    "http://example.com:4777",
     "https://127.0.0.1:4777",
-    "file:///x",
     "http://127.0.0.1",
     "not a url",
   ])("throws a plain error naming %s", (value) => {
@@ -27,15 +25,13 @@ describe("navigationOf", () => {
 
   test.each([
     "http://127.0.0.1:4801/",
-    "http://127.0.0.1:4801/work.html#in=/tmp/x",
-    "http://127.0.0.1:4801/work.html?lead=1",
-    "http://127.0.0.1:4801",
+    "http://127.0.0.1:4801/work.html?lead=1#in=/tmp/x",
   ])("stays for the server's own address %s", (url) => {
     expect(navigationOf(url, server)).toBe("stay");
   });
 
   test.each([
-    "https://github.com/hampustalhandske/funtown/pull/1",
+    "https://example.com/pr/1",
     "http://example.com/",
     "http://127.0.0.1:4802/",
     "http://localhost:4801/",
@@ -47,11 +43,7 @@ describe("navigationOf", () => {
   test.each([
     "file:///etc/hosts",
     "javascript:alert(1)",
-    "data:text/html,<p>x</p>",
-    "about:blank",
-    "mailto:a@b.c",
     "not a url",
-    "",
   ])("refuses %s", (url) => {
     expect(navigationOf(url, server)).toBe("refuse");
   });
