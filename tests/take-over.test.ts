@@ -1,29 +1,26 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { missingNodeLine, plistPath, plistText } from "../app/launch-agent.ts";
 import { FakeLaunchctl } from "./fake-launchctl.ts";
-import { mainEnv, realDir, until } from "./helpers.ts";
+import { commandsIn, crashArgs, mainEnv, realDir, startMain, until } from "./helpers.ts";
 
 const CHECKOUT = resolve(import.meta.dirname, "..");
 const TAKE_OVER = join(CHECKOUT, "app/take-over.ts");
 /** Where the background server's plist says it lives: not this checkout. */
 const MAIN_CHECKOUT = "/funtown-test-main-checkout";
 
-const children: ChildProcess[] = [];
 const blockers: Server[] = [];
 afterEach(() => {
-  for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   for (const b of blockers.splice(0)) b.close();
 });
 
 /**
  * Runs `node [--import ...] app/take-over.ts` as `npm start` does, with a temp HOME, a fake
  * `launchctl` and port 0. `plist` writes the background server's plist into that HOME, naming
- * `node`; `loaded` says whether the fake has the job loaded; `nodeArgs` and `extra` go to Node and its env.
+ * `node`; `writePlist()` writes it later, as an install does while this runs; `loaded` says whether the fake has the job
+ * loaded; `delay` is how long a bootout leaves it loaded; `nodeArgs` and `extra` go to Node and its env.
  */
 function start({ plist = true, node = process.execPath, loaded = true, delay = 0, nodeArgs = [], extra = {} }: {
   plist?: boolean; node?: string; loaded?: boolean; delay?: number; nodeArgs?: string[]; extra?: NodeJS.ProcessEnv;
@@ -31,39 +28,14 @@ function start({ plist = true, node = process.execPath, loaded = true, delay = 0
   const m = mainEnv();
   const launchctl = FakeLaunchctl.create().loaded(loaded).delayBootout(delay);
   const file = plistPath(m.home);
-  if (plist) {
+  const writePlist = () => {
     mkdirSync(join(m.home, "Library", "LaunchAgents"), { recursive: true });
     writeFileSync(file, plistText({ node, checkout: MAIN_CHECKOUT, env: {}, log: join(m.dir, "server.log") }));
-  }
+  };
+  if (plist) writePlist();
   const env = { ...m.env, FUNTOWN_LAUNCHCTL: launchctl.path, CLAUDE_CONFIG_DIR: undefined, ...extra };
-  const child = spawn(process.execPath, [...nodeArgs, TAKE_OVER], { env, cwd: realDir() });
-  children.push(child);
-  let output = "";
-  child.stdout.on("data", (d) => (output += d));
-  child.stderr.on("data", (d) => (output += d));
-  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((r) => child.on("exit", (code, signal) => r({ code, signal })));
-  const running = () => until(() => output.includes("running at"), 10_000);
-  return { ...m, launchctl, plist: file, child, exited, running, output: () => output };
+  return { ...m, launchctl, plist: file, writePlist, ...startMain(TAKE_OVER, env, { nodeArgs, cwd: realDir() }) };
 }
-
-/** Node arguments that load a module failing 100 ms after the server prints that it is running. */
-function crashArgs(dir: string): string[] {
-  const module = join(dir, "fails-after-start.mjs");
-  writeFileSync(
-    module,
-    `const write = process.stdout.write.bind(process.stdout);\n` +
-      `process.stdout.write = (chunk, ...rest) => {\n` +
-      `  if (String(chunk).includes("running at")) setTimeout(() => { throw new Error("boom-after-start"); }, 100);\n` +
-      `  return write(chunk, ...rest);\n` +
-      `};\n`,
-  );
-  return ["--import", pathToFileURL(module).href];
-}
-
-/** The hook commands of the `settings.json` at `path`. */
-const commandsIn = (path: string) =>
-  Object.values((JSON.parse(readFileSync(path, "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> }).hooks)
-    .flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)));
 
 /** The port of a listener this test started, to hold another server's port. */
 async function takenPort(): Promise<number> {
@@ -159,4 +131,47 @@ it("when_the_plists_node_is_gone_it_prints_the_fix_line_instead_of_bootstrapping
   expect((await t.exited).code).toBe(0);
   expect(t.launchctl.changes()).toEqual(["bootout"]);
   expect(t.output()).toContain(missingNodeLine(node, MAIN_CHECKOUT));
+}, 20_000);
+
+it("a_plist_installed_while_it_runs_is_bootstrapped_when_it_exits", async () => {
+  const t = start({ plist: false, loaded: false });
+  await t.running();
+  t.writePlist();
+  t.child.kill("SIGTERM");
+  expect((await t.exited).code).toBe(0);
+  expect(t.launchctl.changes()).toEqual(["bootstrap"]);
+  expect(t.launchctl.isLoaded()).toBe(true);
+}, 20_000);
+
+it("a_plist_installed_while_it_runs_with_its_node_gone_prints_the_fix_line_instead", async () => {
+  const node = join(realDir(), "gone", "node");
+  const t = start({ plist: false, loaded: false, node });
+  await t.running();
+  t.writePlist();
+  t.child.kill("SIGTERM");
+  await t.exited;
+  expect(t.launchctl.changes()).toEqual([]);
+  expect(t.output()).toContain(missingNodeLine(node, MAIN_CHECKOUT));
+}, 20_000);
+
+it.each([["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const)(
+  "%s_during_a_slow_bootout_still_ends_in_one_bootstrap_once_the_job_is_gone",
+  async (signal, code) => {
+    const t = start({ delay: 1500 });
+    // The recovery line comes before the stop starts.
+    await until(() => t.output().includes("npm run install-server"), 10_000);
+    t.child.kill(signal);
+    expect((await t.exited).code).toBe(code);
+    expect(t.launchctl.changes()).toEqual(["bootout", "bootstrap"]);
+    expect(t.launchctl.isLoaded()).toBe(true);
+  },
+  20_000,
+);
+
+it("the_recovery_line_is_printed_when_a_plist_exists_even_with_the_job_not_loaded", async () => {
+  const t = start({ loaded: false });
+  await t.running();
+  expect(t.output()).toContain(`npm run install-server in ${MAIN_CHECKOUT}`);
+  t.child.kill("SIGTERM");
+  await t.exited;
 }, 20_000);

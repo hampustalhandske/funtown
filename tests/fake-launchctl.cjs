@@ -31,8 +31,7 @@ if (argv[0] === "print") {
     cp.spawn(process.execPath, ["-e", clear], { detached: true, stdio: "ignore" }).unref();
   } else fs.rmSync(file("loaded"), { force: true });
 } else if (argv[0] === "bootstrap") {
-  if (fs.existsSync(file("bootstrap-fail"))) fail(5, "Bootstrap failed: 5: Input/output error");
-  if (loaded) fail(5, "Bootstrap failed: 5: Input/output error");
+  if (loaded || fs.existsSync(file("bootstrap-fail"))) fail(5, "Bootstrap failed: 5: Input/output error");
   fs.writeFileSync(file("loaded"), "");
 } else {
   fail(64, `fake launchctl: unknown command ${argv[0]}`);

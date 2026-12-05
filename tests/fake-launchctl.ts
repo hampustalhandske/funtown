@@ -42,9 +42,8 @@ export class FakeLaunchctl {
     return this;
   }
   /** Makes `bootstrap` fail. */
-  failBootstrap(on = true): this {
-    if (on) writeFileSync(join(this.dir, "bootstrap-fail"), "");
-    else rmSync(join(this.dir, "bootstrap-fail"), { force: true });
+  failBootstrap(): this {
+    writeFileSync(join(this.dir, "bootstrap-fail"), "");
     return this;
   }
   /** Every call so far, oldest first. */

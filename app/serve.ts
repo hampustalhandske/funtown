@@ -3,11 +3,9 @@ import { join } from "node:path";
 import { appendError, defaultErrorLog } from "../server/errors.ts";
 
 /**
- * Puts Funtown's hooks back where this checkout lives, then starts the server exactly as
- * `node server/main.ts` does; resolves once it serves. A hook install that fails (a
- * `settings.json` that isn't JSON, say) is one `server hooks` line in the error log and one
- * line on stderr, and never keeps the server down. Works from any folder: every path is this
- * file's own. A server that fails to start exits the process with 1 instead of resolving.
+ * Installs the hooks of this checkout, then starts the server as `node server/main.ts` does;
+ * resolves once it serves, or exits the process with 1 when it can't start. A failed hook
+ * install is logged and printed, and never keeps the server down.
  */
 export async function installHooksAndServe(): Promise<void> {
   const checkout = join(import.meta.dirname, "..");

@@ -42,13 +42,13 @@ crashed comes back.
 
 Run `npm run install-server` again after a `git pull` (it stops the old server normally and
 starts the new one), after a Node update (the plist names the Node that was used, so a removed
-Node means the server can't start; the first Claude session you start then adds a
+Node means the server can't start; the first Claude session you start or resume then adds a
 `background-server` line to `~/.funtown/errors.log` naming this command), and after a
 hard-killed `npm start`. If another server holds the port when you run it, it writes the Launch
-Agent but doesn't start it.
+Agent but doesn't start it; if that server is an `npm start`, it starts it when it stops.
 
-`npm start` still works from any checkout. When the background server is installed it stops it,
-says so and names `npm run install-server` in its checkout, serves from its own checkout, and
+`npm start` still works from any checkout. When the background server is installed it says so
+first and names `npm run install-server` in its checkout, stops it, serves from its own checkout, and
 starts the background server again when it stops (Ctrl+C, a closed terminal, a kill that can be
 caught, or a crash). A `kill -9` can't be caught, so the background server stays stopped until
 you run `npm run install-server`. Without a background server, `npm start` is as before.

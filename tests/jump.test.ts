@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { leadsOf, listed, post, start, tokenOf, townWhere } from "./helpers.ts";
+import { fakeClaude, leadsOf, listed, post, start, tokenOf, townWhere } from "./helpers.ts";
 
 type Call = [string, string[]];
 afterEach(() => vi.restoreAllMocks());
@@ -27,11 +27,13 @@ const jump = async (url: string, body: unknown, origin: string | null = url, tok
 /** Starts a server whose `run` records its calls (or fails when `fail` is set), with lead s1 present. */
 async function withLead(termProgram: string | null, tty = "ttys001", fail = false) {
   const calls: Call[] = [];
-  const s = await start({ pollMs: 60_000, run: async (f, a) => {
+  // Listed before the server starts, so its first poll sees the lead (the next is 60 s away).
+  const fake = fakeClaude();
+  fake.list([listed("s1", "/work/demo-app")]);
+  const s = await start({ fake, pollMs: 60_000, run: async (f, a) => {
     calls.push([f, a]);
     if (fail) throw new Error("boom");
   } });
-  s.fake.list([listed("s1", "/work/demo-app")]);
   await townWhere(s.url, (t) => leadsOf(t).length === 1);
   await post(s.url, ev("SessionStart", {}, termProgram, tty));
   return { ...s, calls };
@@ -39,8 +41,9 @@ async function withLead(termProgram: string | null, tty = "ttys001", fail = fals
 
 describe("step in the Town state", () => {
   it("step_is_the_last_pretooluse_text_for_lead_and_subagent_and_survives_posttooluse_and_stop", async () => {
-    const { url, fake } = await start({ pollMs: 60_000, run: async () => {} });
+    const fake = fakeClaude();
     fake.list([listed("s1", "/work/demo-app")]);
+    const { url } = await start({ fake, pollMs: 60_000, run: async () => {} });
     expect(leadsOf(await townWhere(url, (t) => leadsOf(t).length === 1))[0].step).toBeNull();
 
     await post(url, ev("SubagentStart", { agent_id: "x1", agent_type: "Explore" }));

@@ -19,14 +19,16 @@ const checkout = resolve(import.meta.dirname, "..");
 const home = homedir();
 const plist = plistPath(home);
 
-/** The main checkout when `checkout` is a linked git worktree; nothing for a main checkout or a folder that isn't a git repo. */
+/** The main checkout when `checkout` is a linked git worktree; nothing for a main checkout. When git fails (missing, or no repo here) it warns why and gives nothing. */
 function mainCheckout(): string | undefined {
-  const git = (arg: string) => realpathSync(resolve(checkout, execFileSync("git", ["rev-parse", arg], { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()));
+  const git = (arg: string) => realpathSync(resolve(checkout, execFileSync("git", ["rev-parse", arg], { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()));
   try {
     const common = git("--git-common-dir");
     return git("--git-dir") === common ? undefined : dirname(common);
-  } catch {
-    return undefined; // git is missing or this isn't a repo: no linked worktree to refuse
+  } catch (err) {
+    const why = String((err as { stderr?: string }).stderr ?? "").trim().split("\n")[0] || (err as Error).message;
+    console.warn(`Warning: can't tell whether this is a linked git worktree (${why}); installing anyway.`);
+    return undefined;
   }
 }
 

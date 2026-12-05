@@ -4,7 +4,6 @@ import { LABEL, launchEnv, missingNodeLine, plistPath, plistText, readPlist } fr
 const base = { node: "/opt/node/bin/node", checkout: "/Users/x/funtown", env: { PATH: "/usr/local/bin:/usr/bin" }, log: "/Users/x/.funtown/server.log" };
 
 it("the_plist_lives_under_the_given_home_in_launch_agents_named_by_the_label", () => {
-  expect(LABEL).toBe("local.funtown.server");
   expect(plistPath("/Users/x")).toBe("/Users/x/Library/LaunchAgents/local.funtown.server.plist");
 });
 

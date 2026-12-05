@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readPlist } from "../app/launch-agent.ts";
 import { FakeLaunchctl } from "./fake-launchctl.ts";
-import { fakeClaude, realDir } from "./helpers.ts";
+import { fakeClaude, realDir, refusedUrl } from "./helpers.ts";
 
 const APP = join(import.meta.dirname, "../app");
 const LABEL = "local.funtown.server";
@@ -16,15 +16,6 @@ const listeners: Server[] = [];
 afterEach(() => {
   for (const s of listeners.splice(0)) s.close();
 });
-
-/** A port nothing listens on. */
-async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const port = (s.address() as { port: number }).port;
-  await new Promise((r) => s.close(r));
-  return port;
-}
 
 /**
  * A temp home, a temp git repo holding a copy of `app/` (so the install runs from a main checkout
@@ -44,7 +35,7 @@ async function setup({ claude = true, gh = true } = {}) {
   if (claude) symlinkSync(fakeClaude().path, links.claude);
   if (gh) symlinkSync(fakeClaude().path, links.gh);
   const launchctl = FakeLaunchctl.create();
-  const port = await freePort();
+  const port = Number(new URL(await refusedUrl()).port);
   const env: NodeJS.ProcessEnv = {
     ...process.env, HOME: home, PATH: `${bin}:/usr/bin:/bin`, FUNTOWN_LAUNCHCTL: launchctl.path, FUNTOWN_PORT: String(port),
     FUNTOWN_LOG: "/nowhere/log", FUNTOWN_CLAUDE: undefined, FUNTOWN_GH: undefined, CLAUDE_CONFIG_DIR: undefined, FUNTOWN_STATUSLINE: undefined,
@@ -138,6 +129,18 @@ it("install_in_a_linked_worktree_names_the_main_checkout_and_writes_and_calls_no
   expect(r.err).toContain(s.repo);
   expect(existsSync(s.plist)).toBe(false);
   expect(s.launchctl.calls()).toEqual([]);
+}, 20_000);
+
+it("install_where_git_cant_tell_warns_with_git_s_reason_and_installs_anyway", async () => {
+  const s = await setup();
+  // A copy of app/ in a folder that is no git repo.
+  const loose = realDir();
+  cpSync(APP, join(loose, "app"), { recursive: true });
+  const r = await s.run("install", {}, loose);
+  expect(r.status, r.err).toBe(0);
+  expect(r.err).toContain("can't tell whether this is a linked git worktree");
+  expect(r.err).toContain("not a git repository");
+  expect(existsSync(s.plist)).toBe(true);
 }, 20_000);
 
 it("install_never_reaches_the_real_launchctl_under_vitest", async () => {

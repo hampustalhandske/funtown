@@ -1,16 +1,10 @@
-import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { errorLines, mainEnv, realDir, until } from "./helpers.ts";
+import { expect, it } from "vitest";
+import { commandsIn, errorLines, mainEnv, realDir, startMain } from "./helpers.ts";
 
 const CHECKOUT = resolve(import.meta.dirname, "..");
 const ENTRY = join(CHECKOUT, "app/background.ts");
-
-const children: ChildProcess[] = [];
-afterEach(() => {
-  for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
-});
 
 /**
  * Starts `node app/background.ts` as launchd does: from a folder that is not the checkout, with a
@@ -19,19 +13,8 @@ afterEach(() => {
 function startEntry(extra: NodeJS.ProcessEnv = {}) {
   const m = mainEnv();
   delete m.env.CLAUDE_CONFIG_DIR;
-  const child = spawn(process.execPath, [ENTRY], { env: { ...m.env, ...extra }, cwd: realDir() });
-  children.push(child);
-  let output = "";
-  child.stdout.on("data", (d) => (output += d));
-  child.stderr.on("data", (d) => (output += d));
-  const running = () => until(() => output.includes("running at"), 10_000);
-  return { ...m, child, running };
+  return { ...m, ...startMain(ENTRY, { ...m.env, ...extra }, { cwd: realDir() }) };
 }
-
-/** The hook commands of the `settings.json` at `path`. */
-const commandsIn = (path: string) =>
-  Object.values((JSON.parse(readFileSync(path, "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> }).hooks)
-    .flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)));
 
 it("started_with_a_temp_HOME_it_writes_the_hooks_of_its_checkout_into_HOME_claude_settings_then_serves", async () => {
   const e = startEntry();
