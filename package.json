@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "vite build",
-    "start": "vite build && node hooks/install.ts install && node server/main.ts",
+    "start": "vite build && node app/take-over.ts",
     "install-hooks": "node hooks/install.ts install",
     "uninstall-hooks": "node hooks/install.ts uninstall",
     "install-server": "vite build && node app/install.ts install",
