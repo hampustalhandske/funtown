@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-12-05 18:06 · Funtown's server can run in the background: `npm run install-server` in my main checkout starts it at login and after a crash, so the town is there without a terminal open. `npm start` stops it while it runs and starts it again when it stops, and the install command is the one to run after a pull or a Node update.
 - 2026-12-03 07:28 · A card's Enter works from the moment its Enter hint shows: the key used to be registered a moment after the hint was drawn, so a press right then did nothing. The card key tests wait for the hint before they press Enter.
 - 2026-12-02 11:40 · The key sheet's 390 px browser tests wait for the bundled font before they measure: measured in the wider fallback font, "multi-select)." wraps at its hyphen, which failed CI once on a cold runner.
 - 2026-12-02 10:12 · The town is smooth on a Retina screen: its post passes drop multisampling and blur once across and once down instead of twice each, which looks the same and takes a busy town's GPU time a frame at a pixel ratio of 2 from about 38 ms to 14 ms (10.9 ms at a ratio of 1). A frame-budget test in `npm test` counts each frame's full-window passes, multisampled targets and draw calls, so this lag can't come back unseen.

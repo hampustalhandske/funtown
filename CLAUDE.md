@@ -7,11 +7,12 @@ milestone notes; its `spikes/` hold the Claude Code 2.1.325 behaviours v2 builds
 note's Reproduce before relying on it.
 
 ## Map
-- `hooks/`: `funtown-hook.ts` (async, every event to `/events` with tty and `at`; 800 ms, exits 0);
+- `hooks/`: `funtown-hook.ts` (async, every event to `/events` with tty and `at`; 800 ms, exits 0; on a SessionStart (source startup or resume) whose post is refused it names a gone background-server Node in the error log, see Logs);
   `funtown-hold.ts` (sync, 2 h, PermissionRequest, AskUserQuestion, ExitPlanMode: waits on `/hold`);
   `funtown-status-line.ts` (a lead's status line, same 800 ms and log rule as the hook, no tty lookup: posts only the session id, the two usage windows, the request count and its start time to `/events`, prints nothing of its own; its arguments, when there are any, are the user's command: no shell, the same stdin bytes, 5 s, its output and exit code passed on, while a detached copy of the script without arguments posts with the first one's start time (`FUNTOWN_STARTED_AT`, set only for that copy), which its 800 ms count from too, so a slow post never holds the line back);
   `letter.md` (printed at SessionStart; `~/.funtown/letter.md` overrides, empty = off); `ask.md` (the ask text, printed at
-  SessionStart the same way; `~/.funtown/ask.md` overrides, empty = off); `install.ts`.
+  SessionStart the same way; `~/.funtown/ask.md` overrides, empty = off); `install.ts`. The hooks are reinstalled from the background server's checkout on every start of it.
+- `app/` (plain Node modules, no `package.json` yet; the Mac app joins it later): `launch-agent.ts` the Launch Agent (label `local.funtown.server`, the plist's text and reading it back, the carried environment, `launchctl` through `FUNTOWN_LAUNCHCTL`, `missingNodeLine`); `install.ts` behind `npm run install-server`/`uninstall-server`; `background.ts` what the Launch Agent runs (`serve.ts`: the hooks from its own checkout, then the server); `take-over.ts` what `npm start` runs after the build.
 - `server/` on 127.0.0.1:4777: `agents.ts` runs `claude`; `town.ts` merges the 2 s poll and hook
   events; `journal.ts`; `holds.ts` cards; `terminal.ts` `claude attach` and shells; `errors.ts` the error log;
   `workflow.ts` phase file, `gh pr list`; `merged.ts` the merged PRs behind `stats.prs`; `usage.ts` the usage windows behind `stats.usage` and the count rule; `steward.ts` the steward; `card-request.ts` the brief she reads for her word; `severity.ts` each card's severity and picks; `brief-parts.ts` the brief's parts the page reads too; `projects.ts` added projects and `houseOf`, the folder of the house a folder belongs to; `avatar.ts` the chosen avatar file; `shell-quote.ts` one single-quoted shell word, for the hook commands and the status line command; `json.ts` the JSON object check, which the hook scripts share;
@@ -52,7 +53,7 @@ Contracts (source of truth: this list)
   `/answer { card, decision, answers?, feedback? }`; log `by` funtown, terminal
   (typed in Funtown's own terminal for that lead), elsewhere, dropped or unshown (an ask from a listed lead that was never carded:
   a terminal lead's question or plan, or no page open), with the card's kind and severity.
-- Logs: `<ISO> <hook|hold|server> <step>: <message>`; a dead run-file pid: `server unclean-exit`.
+- Logs: `<ISO> <hook|hold|server> <step>: <message>`; a dead run-file pid: `server unclean-exit`; the background server's own output: `~/.funtown/server.log`; a refused startup or resume SessionStart with the plist's Node gone, or a plist or module the hook can't load: `hook background-server`.
 - Terminal: `/term?lead=` runs `claude attach` in a pty per socket; closing the socket kills it, and the client's exit
   closes the socket with code 4000 + its exit code (4000 + 128 + the signal when killed).
 - Workflow: `<cwd>/.claude/phase.json` `{ phase, note?, steps?: string[], tags?: { roleOrName: [] }, goal?, spec? }` (`steps` = the
@@ -79,8 +80,8 @@ Contracts (source of truth: this list)
   per project (`$SHELL -l`), kept when its socket closes, replay from a line start in the last 256 KB;
   ends on Close shell, `exit`, Remove project (asks first) or the server's close.
 - Env `FUNTOWN_` + `PORT`, `URL`, `CLAUDE`, `GH`, `STATE`, `ANSWERS`, `JOURNAL`, `LOG`, `RUN`,
-  `SWITCHES`, `STEWARD`, `PROJECTS`, `AVATAR` (paths default to `~/.funtown/`), `STATUSLINE` (the user's status line command, split at spaces, no shell; empty = none); `startServer` takes the paths and `statusLine` as options.
-Commands: `npm start` (reinstalls hooks, serves); `npm run install-hooks`/`uninstall-hooks`; `npm test`; `npm run bench:frames` (the frame-time benchmark, on a quiet Mac, never in `npm test` or CI; `web/README.md`).
+  `SWITCHES`, `STEWARD`, `PROJECTS`, `AVATAR` (paths default to `~/.funtown/`), `STATUSLINE` (the user's status line command, split at spaces, no shell; empty = none); `startServer` takes the paths and `statusLine` as options. The Launch Agent sets `FUNTOWN_CLAUDE` and `FUNTOWN_GH` to the absolute paths it found; `FUNTOWN_LAUNCHCTL` (tests only) names a fake `launchctl`.
+Commands: `npm start` (builds, then takes over: stops the background server when installed, reinstalls hooks, serves, hands the server back on exit; a kill -9 leaves it stopped); `npm run install-server` (in the main checkout: builds, writes the Launch Agent, starts it; also the one command after a pull, a Node update or a hard-killed `npm start`)/`uninstall-server`; `npm run install-hooks`/`uninstall-hooks`; `npm test`; `npm run bench:frames` (the frame-time benchmark, on a quiet Mac, never in `npm test` or CI; `web/README.md`).
 Decisions that bind
 - Funtown sends nothing but the opt-in "Suggest"; the `claude` and `gh` it runs talk to Anthropic and
   GitHub as usual. 127.0.0.1, `Host` 127.0.0.1 or localhost; no reading Claude's folder; sessions only

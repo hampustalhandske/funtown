@@ -268,7 +268,7 @@ it("hooks_installed_from_a_checkout_whose_path_holds_shell_characters_still_run"
   // `$`, `"`, a backtick and `'` in the path: each breaks a command that quotes the path wrongly.
   const repo = join(realDir(), `it's a $repo "with" \`ticks\``);
   const root = resolve(import.meta.dirname, "..");
-  for (const part of ["hooks", "server", "package.json"]) cpSync(join(root, part), join(repo, part), { recursive: true });
+  for (const part of ["app", "hooks", "server", "package.json"]) cpSync(join(root, part), join(repo, part), { recursive: true });
   const dir = realDir();
   const settings = join(dir, "settings.json");
   const env = { ...process.env, HOME: join(dir, "home"), FUNTOWN_STATE: join(dir, "installed.json"), FUNTOWN_LOG: join(dir, "errors.log") };

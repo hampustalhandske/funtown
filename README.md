@@ -18,10 +18,51 @@ Early and in progress.
     npm install
     npm start               # serves http://127.0.0.1:4777
 
-`npm start` first adds Funtown's hooks to Claude Code's `settings.json` (in
+`npm start` builds the page, then adds Funtown's hooks to Claude Code's `settings.json` (in
 `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`), so they stay current with each update;
 `npm run install-hooks` does only that step. `npm run uninstall-hooks` removes them again,
 leaving your own hooks as they were.
+
+### Run it in the background
+
+Funtown's server can run as a macOS Launch Agent (macOS's way to start a program at login and
+restart it after a crash), so the town is at http://127.0.0.1:4777 whenever you are logged in,
+with no terminal open. In your main checkout, not a git worktree, which would be deleted
+(the command refuses and names the main checkout):
+
+    npm run install-server
+
+It builds the page, writes `~/Library/LaunchAgents/local.funtown.server.plist` with the
+absolute paths of the Node you ran it with and the `claude` and `gh` it finds on your PATH
+(`FUNTOWN_CLAUDE` and `FUNTOWN_GH` win when set), and starts it. It prints what it wrote. It
+refuses when it can't find `claude`; without `gh` it installs and warns that pull requests
+won't show. The server's output goes to `~/.funtown/server.log`. It reinstalls the hooks from
+the main checkout every time it starts. A server you stopped on purpose stays stopped; one that
+crashed comes back.
+
+Run `npm run install-server` again after a `git pull` (it stops the old server normally and
+starts the new one), after a Node update (the plist names the Node that was used, so a removed
+Node means the server can't start; the first Claude session you start or resume then adds a
+`background-server` line to `~/.funtown/errors.log` naming this command), and after a
+hard-killed `npm start`. If another server holds the port when you run it, it writes the Launch
+Agent but doesn't start it; if that server is an `npm start`, it starts it when it stops.
+
+`npm start` still works from any checkout. When the background server is installed it says so
+first and names `npm run install-server` in its checkout, stops it, serves from its own checkout, and
+starts the background server again when it stops (Ctrl+C, a closed terminal, a kill that can be
+caught, or a crash). A `kill -9` can't be caught, so the background server stays stopped until
+you run `npm run install-server`. Without a background server, `npm start` is as before.
+
+To see its state:
+
+    launchctl print gui/$(id -u)/local.funtown.server
+
+To remove it:
+
+    npm run uninstall-server
+
+That stops it and deletes the plist. The hooks (`npm run uninstall-hooks`), `~/.funtown` and
+the log stay.
 
 ### Your own status line
 
@@ -48,7 +89,8 @@ session in `~/.funtown/steward` to review the pull requests you ask it to (an em
 turns that off). Nothing is sent to it unless you ask. Sessions come from
 `claude agents --json`, terminals from `claude attach`; the server never reads Claude
 Code's own files. The only Claude Code file Funtown touches is `settings.json`, where the
-installer adds and removes its own hook entries. Every lead Funtown starts, and the steward,
+installer adds and removes its own hook entries. `npm run install-server` writes one more
+file, the Launch Agent plist in `~/Library/LaunchAgents`. Every lead Funtown starts, and the steward,
 runs a small status line script (`hooks/funtown-status-line.ts`) that sends this Mac's own
 server the session id, the two usage windows (the share used and when each resets), the
 session's request count and the time the script started, nothing else. It prints only what

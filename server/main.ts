@@ -69,7 +69,8 @@ try {
 } catch (err) {
   logError("run file", err);
 }
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
+// SIGHUP is what a closed terminal tab sends.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   process.on(signal, () => {
     void close().finally(() => {
       rmSync(runFile, { force: true });

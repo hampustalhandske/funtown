@@ -1,8 +1,9 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach } from "vitest";
 import WebSocket from "ws";
 import { startServer } from "../server/app.ts";
@@ -18,6 +19,7 @@ const fakes: FakeClaude[] = [];
 const dirs: string[] = [];
 const holds: AbortController[] = [];
 const sockets: WebSocket[] = [];
+const children: ChildProcess[] = [];
 
 /** Sets the variables a real terminal gives the server, runs `body`, and puts the old values back. */
 export async function inTerminal(body: () => Promise<void>): Promise<void> {
@@ -76,6 +78,7 @@ export async function start(opts: StartOptions & { fake?: FakeClaude } = {}): Pr
 afterEach(async () => {
   for (const h of holds.splice(0)) h.abort();
   for (const w of sockets.splice(0)) w.terminate();
+  for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   await Promise.all(open.splice(0).map((s) => s.close()));
   for (const f of fakes.splice(0)) f.dispose();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -250,11 +253,12 @@ function fakePs(): string {
 /**
  * Runs the hook `script` against `url` with `input` on stdin and its error log in a fresh temp
  * folder; resolves with its exit code, stdout, run time and error-log lines. Its tty lookup
- * uses the fake `ps`, so how fast the machine's own `ps` is never adds a line.
+ * uses the fake `ps`, so how fast the machine's own `ps` is never adds a line. `extra` is
+ * added to its environment (HOME, say).
  */
-export async function runScript(script: string, url: string, input: string) {
+export async function runScript(script: string, url: string, input: string, extra: NodeJS.ProcessEnv = {}) {
   const log = join(realDir(), "errors.log");
-  const env = { ...process.env, PATH: `${fakePs()}:${process.env.PATH}`, FUNTOWN_URL: url, FUNTOWN_LOG: log };
+  const env = { ...process.env, PATH: `${fakePs()}:${process.env.PATH}`, ...extra, FUNTOWN_URL: url, FUNTOWN_LOG: log };
   const t0 = Date.now();
   // Asynchronous, as spawnSync would block a test server's event loop.
   const child = spawn(process.execPath, [script], { env });
@@ -291,6 +295,45 @@ export function mainEnv() {
   };
   return { dir, ...paths, env, fake };
 }
+
+/**
+ * Starts `node [...nodeArgs] script` with `env` (in `cwd` when given), killed after the test.
+ * `exited` resolves with how it ended, `running` once it says it is running, `url` is the
+ * address it says it runs at, `output` all it printed.
+ */
+export function startMain(script: string, env: NodeJS.ProcessEnv, { nodeArgs = [], cwd }: { nodeArgs?: string[]; cwd?: string } = {}) {
+  const child = spawn(process.execPath, [...nodeArgs, script], { env, cwd });
+  children.push(child);
+  let output = "";
+  child.stdout.on("data", (d) => (output += d));
+  child.stderr.on("data", (d) => (output += d));
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((r) => child.on("exit", (code, signal) => r({ code, signal })));
+  const running = () => until(() => output.includes("running at"), 10_000);
+  const url = () => /running at (\S+)/.exec(output)![1];
+  return { child, exited, running, url, output: () => output };
+}
+
+/**
+ * Node arguments that load a module in `dir` which runs `fail` (a statement) 100 ms after the
+ * server prints that it is running; by default it throws.
+ */
+export function crashArgs(dir: string, fail = 'throw new Error("boom-after-start")'): string[] {
+  const module = join(dir, "fails-after-start.mjs");
+  writeFileSync(
+    module,
+    `const write = process.stdout.write.bind(process.stdout);\n` +
+      `process.stdout.write = (chunk, ...rest) => {\n` +
+      `  if (String(chunk).includes("running at")) setTimeout(() => { ${fail}; }, 100);\n` +
+      `  return write(chunk, ...rest);\n` +
+      `};\n`,
+  );
+  return ["--import", pathToFileURL(module).href];
+}
+
+/** The hook commands of the `settings.json` at `path`. */
+export const commandsIn = (path: string) =>
+  Object.values((JSON.parse(readFileSync(path, "utf8")) as { hooks: Record<string, { hooks: { command: string }[] }[]> }).hooks)
+    .flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)));
 
 /** A loopback URL with no listener: a free port, closed again, so a connection to it is refused. */
 export async function refusedUrl(): Promise<string> {

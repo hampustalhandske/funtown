@@ -304,7 +304,8 @@ export class FakeClaude {
     const f = join(this.dir, "shell-starts.jsonl");
     return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
   }
+  /** Removes the fake's folder. A server killed at a test's end can leave a fake call still writing there, so a few retries. */
   dispose() {
-    rmSync(this.dir, { recursive: true, force: true });
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
