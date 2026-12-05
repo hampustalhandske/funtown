@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,6 +46,16 @@ export function realDir(): string {
   const d = realpathSync(mkdtempSync(join(tmpdir(), "funtown-proj-")));
   dirs.push(d);
   return d;
+}
+
+/**
+ * Copies one part of this checkout (`app`, `hooks`, a file) to the same name under `to`, leaving out the Mac app's
+ * own dependencies and packed build, which are hundreds of MB and no part of the server or the hooks.
+ */
+export function copyFromCheckout(part: string, to: string): void {
+  const root = join(import.meta.dirname, "..");
+  const skipped = new Set([join(root, "app", "node_modules"), join(root, "app", "out")]);
+  cpSync(join(root, part), join(to, part), { recursive: true, filter: (from) => !skipped.has(from) });
 }
 
 /** A fake `claude` removed after the test. */

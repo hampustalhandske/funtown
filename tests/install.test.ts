@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
-import { realDir, refusedUrl } from "./helpers.ts";
+import { copyFromCheckout, realDir, refusedUrl } from "./helpers.ts";
 
 const INSTALL = resolve(import.meta.dirname, "../hooks/install.ts");
 const LETTER = resolve(import.meta.dirname, "../hooks/letter.md");
@@ -267,12 +267,7 @@ it("the_repo_letter_file_exists_is_not_empty_and_fits_session_start_contexts_100
 it("hooks_installed_from_a_checkout_whose_path_holds_shell_characters_still_run", async () => {
   // `$`, `"`, a backtick and `'` in the path: each breaks a command that quotes the path wrongly.
   const repo = join(realDir(), `it's a $repo "with" \`ticks\``);
-  const root = resolve(import.meta.dirname, "..");
-  // The Mac app's own dependencies and packed build (hundreds of MB) are no part of the hooks, so they stay behind.
-  const skipped = new Set([join(root, "app", "node_modules"), join(root, "app", "out")]);
-  for (const part of ["app", "hooks", "server", "package.json"]) {
-    cpSync(join(root, part), join(repo, part), { recursive: true, filter: (from) => !skipped.has(from) });
-  }
+  for (const part of ["app", "hooks", "server", "package.json"]) copyFromCheckout(part, repo);
   const dir = realDir();
   const settings = join(dir, "settings.json");
   const env = { ...process.env, HOME: join(dir, "home"), FUNTOWN_STATE: join(dir, "installed.json"), FUNTOWN_LOG: join(dir, "errors.log") };

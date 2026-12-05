@@ -1,13 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readPlist } from "../app/launch-agent.ts";
 import { FakeLaunchctl } from "./fake-launchctl.ts";
-import { fakeClaude, realDir, refusedUrl } from "./helpers.ts";
+import { copyFromCheckout, fakeClaude, realDir, refusedUrl } from "./helpers.ts";
 
-const APP = join(import.meta.dirname, "../app");
 const LABEL = "local.funtown.server";
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, stdio: "ignore" });
@@ -26,7 +25,7 @@ async function setup({ claude = true, gh = true } = {}) {
   const home = join(realDir(), "home");
   mkdirSync(home);
   const repo = realDir();
-  cpSync(APP, join(repo, "app"), { recursive: true });
+  copyFromCheckout("app", repo);
   git(repo, "init", "-q");
   git(repo, "add", "app");
   git(repo, "commit", "-q", "-m", "app");
@@ -135,7 +134,7 @@ it("install_where_git_cant_tell_warns_with_git_s_reason_and_installs_anyway", as
   const s = await setup();
   // A copy of app/ in a folder that is no git repo.
   const loose = realDir();
-  cpSync(APP, join(loose, "app"), { recursive: true });
+  copyFromCheckout("app", loose);
   const r = await s.run("install", {}, loose);
   expect(r.status, r.err).toBe(0);
   expect(r.err).toContain("can't tell whether this is a linked git worktree");
