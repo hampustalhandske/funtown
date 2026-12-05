@@ -1,12 +1,13 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, shell } from "electron";
 import { join } from "node:path";
-import { serverUrlOf } from "./window-rules.ts";
+import { navigationOf, serverUrlOf } from "./window-rules.ts";
 
 /**
  * The Funtown window: one plain window that loads the town from the server at `FUNTOWN_URL` (default
  * http://127.0.0.1:4777). It is only a window; the server runs on its own. Electron runs this file as it is, types
  * and all. When the server doesn't answer, the window shows the app's own waiting page (`waiting.html`) and tries the
- * server again every 2 seconds until it answers. `FUNTOWN_APP_HIDDEN=1` (the tests) keeps the window hidden and the app out of the Dock.
+ * server again every 2 seconds until it answers. The window stays on Funtown's own page: a link to another address
+ * opens in the default browser, and no new window is ever made. `FUNTOWN_APP_HIDDEN=1` (the tests) keeps the window hidden and the app out of the Dock.
  */
 
 const hidden = process.env.FUNTOWN_APP_HIDDEN === "1";
@@ -42,6 +43,23 @@ function openWindow() {
     show: false,
     backgroundColor: "#efe6d6",
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
+  });
+
+  // The window shows only Funtown's own page. A link elsewhere goes to the default browser, anything else is refused,
+  // and a new window is never opened: `navigationOf` decides, for a click, a script's `window.open` and a redirect alike.
+  const hand = (url: string) => {
+    const where = navigationOf(url, serverUrl);
+    if (where === "browser") void shell.openExternal(url).catch(() => {});
+    return where;
+  };
+  const guard = (event: Electron.Event, url: string) => {
+    if (hand(url) !== "stay") event.preventDefault();
+  };
+  win.webContents.on("will-navigate", (event, url) => guard(event, url));
+  win.webContents.on("will-redirect", (event, url) => guard(event, url));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    hand(url);
+    return { action: "deny" };
   });
 
   const loadTown = () => win.loadURL(serverUrl).catch(() => {}); // a failed load is handled by `did-fail-load` below

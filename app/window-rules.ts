@@ -19,3 +19,22 @@ export function serverUrlOf(env: Record<string, string | undefined>): string {
   }
   return url.origin;
 }
+
+/** What the window does with a URL it was asked to go to: stay on the page, hand it to the default browser, or refuse it. */
+export type Navigation = "stay" | "browser" | "refuse";
+
+/**
+ * Decides what to do with `url` from the page: `"stay"` for the server's own origin (any path, query or hash),
+ * `"browser"` for any other `http:` or `https:` address, `"refuse"` for everything else (`file:`, `javascript:`,
+ * `data:`, `about:`, and text that is no URL). `server` is the address `serverUrlOf` gave.
+ */
+export function navigationOf(url: string, server: string): Navigation {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "refuse";
+  }
+  if (parsed.origin === new URL(server).origin) return "stay";
+  return parsed.protocol === "http:" || parsed.protocol === "https:" ? "browser" : "refuse";
+}

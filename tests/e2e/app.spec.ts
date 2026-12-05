@@ -164,3 +164,117 @@ test("a reload that fails brings the waiting page back", async () => {
   await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
   await expect(page.locator("pre code")).toHaveText("npm run install-server", { timeout: 10_000 });
 });
+
+/**
+ * Replaces the app's `shell.openExternal`, which would open the user's real browser, with a recorder, then proves that a
+ * call through the `shell` the main file imports lands in it. The recorder keeps every URL it was handed on the main
+ * process's `globalThis`. Call this before anything that could open a link.
+ */
+async function recordOpenedLinks(electronApp: ElectronApplication) {
+  await electronApp.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    (globalThis as unknown as { opened: string[] }).opened = opened;
+    shell.openExternal = async (url: string) => void opened.push(url);
+  });
+  const reached = await electronApp.evaluate(async ({ shell }) => {
+    await shell.openExternal("recorder-check:");
+    const opened = (globalThis as unknown as { opened: string[] }).opened;
+    return opened.splice(0, opened.length);
+  });
+  expect(reached).toEqual(["recorder-check:"]);
+  return {
+    urls: () => electronApp.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.slice()),
+    windowCount: () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
+  };
+}
+
+/**
+ * Opens the town hidden with the recorder in place. The "outside" address is a server of the test on another port, so
+ * no test ever reaches the network: to the window it is another origin, which is all the rule looks at.
+ */
+async function townWithRecorder() {
+  const electronApp = await launch();
+  const links = await recordOpenedLinks(electronApp);
+  const page = await electronApp.firstWindow();
+  await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
+  const outsidePort = await freePort();
+  const outside = await lateServer(outsidePort);
+  return { electronApp, page, links, outside, outsideUrl: `http://127.0.0.1:${outsidePort}/elsewhere` };
+}
+
+test("window.open makes no window: an outside address goes to the browser, the town's own path nowhere", async () => {
+  const { page, links, outside, outsideUrl } = await townWithRecorder();
+  try {
+    expect(await page.evaluate((url) => window.open(url) === null, outsideUrl)).toBe(true);
+    expect(await links.urls()).toEqual([outsideUrl]);
+
+    expect(await page.evaluate(() => window.open("/work.html") === null)).toBe(true);
+    expect(await links.urls()).toEqual([outsideUrl]);
+
+    expect(await links.windowCount()).toBe(1);
+    expect(outside.requests).toEqual([]);
+  } finally {
+    await outside.close();
+  }
+});
+
+for (const target of [undefined, "_blank"]) {
+  test(`a click on an outside link${target ? ` (target=${target})` : ""} goes to the browser and the window stays on the town`, async () => {
+    const { page, links, outside, outsideUrl } = await townWithRecorder();
+    try {
+      await page.evaluate(([url, to]) => {
+        const link = document.createElement("a");
+        link.id = "outside-link";
+        link.href = url;
+        link.textContent = "outside";
+        if (to) link.target = to;
+        document.body.append(link);
+      }, [outsideUrl, target] as const);
+      await page.locator("#outside-link").evaluate((link: HTMLAnchorElement) => link.click());
+
+      await expect.poll(() => links.urls()).toEqual([outsideUrl]);
+      expect(page.url()).toBe(`${E2E_URL}/`);
+      expect(await links.windowCount()).toBe(1);
+      expect(outside.requests).toEqual([]);
+    } finally {
+      await outside.close();
+    }
+  });
+}
+
+test("will-navigate and will-redirect stop everything but the town's own address", async () => {
+  const { electronApp, links, outside, outsideUrl } = await townWithRecorder();
+  try {
+    // Chromium itself blocks a page's link to file: and treats about: as its own, so neither reaches the window's
+    // handlers by a click. The main process is asked directly instead: each event is a stand-in that notes `preventDefault`.
+    const asked = (url: string) => electronApp.evaluate(({ BrowserWindow }, address) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      return ["will-navigate", "will-redirect"].map((name) => {
+        let stopped = false;
+        contents.emit(name, { preventDefault: () => (stopped = true) }, address);
+        return stopped;
+      });
+    }, url);
+    expect(await asked(`${E2E_URL}/work.html#x`)).toEqual([false, false]);
+    expect(await asked("file:///etc/hosts")).toEqual([true, true]);
+    expect(await asked("about:blank")).toEqual([true, true]);
+    expect(await links.urls()).toEqual([]);
+    expect(await asked(outsideUrl)).toEqual([true, true]);
+    expect(await links.urls()).toEqual([outsideUrl, outsideUrl]);
+  } finally {
+    await outside.close();
+  }
+});
+
+test("the town's link to the work view stays in the same window", async () => {
+  const { page, links, outside } = await townWithRecorder();
+  try {
+    await page.getByRole("link", { name: "Work view" }).click();
+    await expect.poll(() => page.url()).toContain("/work.html");
+    expect(new URL(page.url()).origin).toBe(E2E_URL);
+    expect(await links.urls()).toEqual([]);
+    expect(await links.windowCount()).toBe(1);
+  } finally {
+    await outside.close();
+  }
+});
