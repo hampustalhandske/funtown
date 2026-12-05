@@ -1,6 +1,8 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,4 +85,82 @@ test("an address that is not 127.0.0.1 stops the app with the reason on stderr",
   const { code, stderr } = await runToEnd(dataDir, { FUNTOWN_URL: "http://example.com:4777" });
   expect(code).toBe(1);
   expect(stderr).toContain("http://example.com:4777");
+});
+
+/** A port nothing listens on now: listens on port 0, reads the port the system gave and closes again. */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((done) => probe.close(done));
+  return port;
+}
+
+/** A tiny server on `port` that answers every request with a page titled "Late town" and keeps the paths it was asked for. */
+async function lateServer(port: number) {
+  const requests: string[] = [];
+  const server = createServer((req, res) => {
+    requests.push(req.url ?? "");
+    res.setHeader("content-type", "text/html");
+    res.end("<title>Late town</title><p>the town</p>");
+  });
+  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  return { requests, close: () => new Promise((done) => server.close(done)) };
+}
+
+test("with no server the window shows the waiting page, and the town once a server answers", async () => {
+  const port = await freePort();
+  const address = `http://127.0.0.1:${port}`;
+  const electronApp = await launch({ FUNTOWN_URL: address });
+  const page = await electronApp.firstWindow();
+
+  await expect(page.locator("body")).toContainText("isn't answering", { timeout: 10_000 });
+  await expect(page.locator("body")).toContainText(address);
+  await expect(page.locator("pre code")).toHaveText("npm run install-server");
+  await expect(page.locator("body")).toContainText("every 2 seconds");
+
+  const server = await lateServer(port);
+  try {
+    await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(`${address}/`);
+    expect(await page.title()).toBe("Late town");
+  } finally {
+    await server.close();
+  }
+});
+
+test("the waiting page fetches nothing from outside the app", async () => {
+  const electronApp = await launch({ FUNTOWN_URL: `http://127.0.0.1:${await freePort()}` });
+  const page = await electronApp.firstWindow();
+  await expect(page.locator("pre code")).toHaveText("npm run install-server");
+
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+  expect(csp).toBe("default-src 'none'; style-src 'self'; script-src 'self'");
+
+  // the page names no file but its own stylesheet and script, and both worked (the style is applied, the script wrote the address)
+  const references = await page.evaluate(() => [...document.querySelectorAll("[src], [href]")].map((el) => (el as HTMLLinkElement).href || (el as HTMLScriptElement).src));
+  expect(references.map((url) => url.replace(/^.*\/app\//, ""))).toEqual(["waiting.css", "waiting.js"]);
+  expect(await page.evaluate(() => getComputedStyle(document.body).display)).toBe("flex");
+  await expect(page.locator("#address")).toContainText(/^http:\/\/127\.0\.0\.1:\d+$/);
+
+  // and the policy holds: a fetch from the page to a live server is refused before it leaves the page
+  const otherPort = await freePort();
+  const other = await lateServer(otherPort);
+  try {
+    expect(await page.evaluate((url) => fetch(url).then(() => true, () => false), `http://127.0.0.1:${otherPort}`)).toBe(false);
+  } finally {
+    await other.close();
+  }
+  expect(other.requests).toEqual([]);
+});
+
+test("a reload that fails brings the waiting page back", async () => {
+  const port = await freePort();
+  const server = await lateServer(port);
+  const electronApp = await launch({ FUNTOWN_URL: `http://127.0.0.1:${port}` });
+  const page = await electronApp.firstWindow();
+  await expect.poll(() => page.title()).toBe("Late town");
+
+  await server.close();
+  await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
+  await expect(page.locator("pre code")).toHaveText("npm run install-server", { timeout: 10_000 });
 });

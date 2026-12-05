@@ -1,0 +1,16 @@
+/* The waiting page's look: a plain, calm page in the town's sand and ink, in the system font. */
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #efe6d6;
+  color: #2b2a33;
+  font: 16px/1.5 system-ui, -apple-system, sans-serif;
+}
+main { max-width: 34rem; padding: 2rem; }
+h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+p { margin: 0.5rem 0; }
+pre { margin: 0.75rem 0; padding: 0.75rem 1rem; background: #2b2a33; color: #efe6d6; border-radius: 6px; }
+code { font: 0.95em ui-monospace, SFMono-Regular, Menlo, monospace; }
+.note { margin-top: 1.25rem; color: #5b5866; }

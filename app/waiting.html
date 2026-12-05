@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'" />
+    <title>Funtown</title>
+    <link rel="stylesheet" href="waiting.css" />
+    <script src="waiting.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Funtown's server isn't answering</h1>
+      <p>Nothing answers at <strong id="address">the server's address</strong>.</p>
+      <p>To start it, run this in your Funtown checkout:</p>
+      <pre><code>npm run install-server</code></pre>
+      <p>The same command starts it again after a Node update or a hard-killed <code>npm start</code>.</p>
+      <p class="note">This window tries again every 2 seconds and opens the town as soon as the server answers.</p>
+    </main>
+  </body>
+</html>
