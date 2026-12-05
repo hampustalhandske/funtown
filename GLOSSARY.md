@@ -14,6 +14,12 @@ _Avoid_: shell, wrapper, desktop app
 The Funtown server as the Launch Agent runs it, from the main checkout, at login and after a crash.
 _Avoid_: daemon, service
 
+**Waiting page**:
+What the app's window shows while the server doesn't answer: the address it waits for and
+`npm run install-server`. The app's own file, not the server's; the window tries again every 2
+seconds and opens the town when the server answers.
+_Avoid_: error page, splash
+
 **Open time**:
 The time from the click or key that shows a session's terminal to its text being visible in it.
 _Avoid_: load time, attach time

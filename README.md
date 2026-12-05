@@ -64,6 +64,21 @@ To remove it:
 That stops it and deletes the plist. The hooks (`npm run uninstall-hooks`), `~/.funtown` and
 the log stay.
 
+### The app
+
+Funtown also comes as a Mac app: a window on the town, so it opens from the Dock instead of a
+browser tab. It is only a window; the server has to run on its own (the background server above).
+Build it in your checkout:
+
+    npm run build-app
+
+It prints the path of the `Funtown.app` it packed (under `app/out`). Open it, or drag it to
+Applications. With no server running, its window shows a waiting page that names
+`npm run install-server` and opens the town as soon as the server answers. Closing the window
+hides it (the Dock icon brings it back); Cmd+Q quits the app, and the server keeps running. The
+app is signed ad hoc, for free, and Node is switched off inside it. More in
+[app/README.md](app/README.md).
+
 ### Your own status line
 
 The status line of a lead Funtown starts, and of the steward, is empty until you name a

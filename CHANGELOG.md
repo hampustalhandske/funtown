@@ -2,6 +2,7 @@
 
 One line per change, newest first.
 
+- 2026-12-05 22:31 · Funtown has a Mac app: `npm run build-app` packs a Funtown.app that is a window on the town, with Node off inside it. It runs only over the background server; with the server down it shows a waiting page that names `npm run install-server` and opens the town when the server answers. Closing the window hides it, Cmd+Q quits and the server keeps running.
 - 2026-12-05 18:06 · Funtown's server can run in the background: `npm run install-server` in my main checkout starts it at login and after a crash, so the town is there without a terminal open. `npm start` stops it while it runs and starts it again when it stops, and the install command is the one to run after a pull or a Node update.
 - 2026-12-03 07:28 · A card's Enter works from the moment its Enter hint shows: the key used to be registered a moment after the hint was drawn, so a press right then did nothing. The card key tests wait for the hint before they press Enter.
 - 2026-12-02 11:40 · The key sheet's 390 px browser tests wait for the bundled font before they measure: measured in the wider fallback font, "multi-select)." wraps at its hyphen, which failed CI once on a cold runner.
