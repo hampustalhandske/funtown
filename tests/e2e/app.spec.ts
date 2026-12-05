@@ -19,7 +19,8 @@ let dataDir = "";
 /**
  * What starts the app hidden: no window on screen, no Dock icon, no focus, and an app data folder of its own in the
  * run's temp folder, so it never shares the real app's data or its single-instance lock. `env` adds to or replaces the
- * defaults (the e2e server's address); `dir` is that folder, a new one unless given.
+ * defaults (the e2e server's address); `dir` is that folder, a new one unless given. It also becomes `dataDir`, which
+ * `afterEach` deletes.
  */
 function hiddenApp(env: Record<string, string>, dir = mkdtempSync(join(tmpdir(), "funtown-app-"))) {
   dataDir = dir;
@@ -230,7 +231,7 @@ async function recordOpenedLinks(electronApp: ElectronApplication) {
   const replaced = await electronApp.evaluate(({ shell }) => {
     const opened: string[] = [];
     const recorder = async (url: string) => void opened.push(url);
-    Object.assign(globalThis, { opened, recorder });
+    Object.assign(globalThis, { opened });
     shell.openExternal = recorder;
     return shell.openExternal === recorder;
   });
@@ -337,9 +338,18 @@ test("the window is named Funtown on every page, the work view included", async 
   try {
     const title = () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
     expect(await title()).toBe("Funtown");
+    // Resolves once the work view's own title has arrived; the app's listener, added first, has run by then.
+    const workTitle = electronApp.evaluate(({ BrowserWindow }) => new Promise<string>((done) => {
+      const { webContents } = BrowserWindow.getAllWindows()[0];
+      const seen = (_event: unknown, pageTitle: string) => {
+        if (pageTitle === "Funtown") return;
+        webContents.off("page-title-updated", seen);
+        done(pageTitle);
+      };
+      webContents.on("page-title-updated", seen);
+    }));
     await page.getByRole("link", { name: "Work view" }).click();
-    await expect.poll(() => page.url()).toContain("/work.html");
-    expect(await page.title()).not.toBe("Funtown"); // the page keeps its own title; only the window is named
+    expect(await workTitle).toBe("Funtown work"); // the page keeps its own title; only the window is named
     expect(await title()).toBe("Funtown");
   } finally {
     await outside.close();
