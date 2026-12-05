@@ -10,6 +10,10 @@ Funtown's own window on the Mac, showing the town and the work view. Say "Mac ap
 must be said.
 _Avoid_: shell, wrapper, desktop app
 
+**Background server**:
+The Funtown server as the Launch Agent runs it, from the main checkout, at login and after a crash.
+_Avoid_: daemon, service
+
 **Open time**:
 The time from the click or key that shows a session's terminal to its text being visible in it.
 _Avoid_: load time, attach time
