@@ -75,9 +75,57 @@ function runToEnd(dir: string, env: Record<string, string>) {
 test("a second launch with the same app data quits at once and leaves the first running", async () => {
   const first = await launch();
   await first.firstWindow();
+  const started = Date.now();
   const second = await runToEnd(dataDir, {});
   expect(second.code).toBe(0);
+  expect(Date.now() - started).toBeLessThan(5_000);
   expect(await first.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
+  // the first app still has its one window, and the second launch showed nothing, because it is hidden
+  expect(await windowState(first)).toEqual({ count: 1, destroyed: false, visible: false });
+});
+
+/** The first window's count and state in the main process. */
+function windowState(electronApp: ElectronApplication) {
+  return electronApp.evaluate(({ BrowserWindow }) => {
+    const all = BrowserWindow.getAllWindows();
+    return { count: all.length, destroyed: all[0]?.isDestroyed() ?? true, visible: all[0]?.isVisible() ?? false };
+  });
+}
+
+test("closing the window hides it: the window stays, the app runs and the page stays connected", async () => {
+  const electronApp = await launch();
+  const page = await electronApp.firstWindow();
+  await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
+
+  // `close()` is what the red button and Cmd+W do
+  await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  // `window-all-closed` would quit the app here; give it a moment to do so
+  await new Promise((done) => setTimeout(done, 500));
+
+  expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
+  expect(await electronApp.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
+  expect(page.isClosed()).toBe(false);
+  await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
+  expect(page.url()).toBe(`${E2E_URL}/`);
+});
+
+test("in hidden mode neither the Dock's activate nor a second launch shows the window", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  await electronApp.evaluate(({ app: electronApp }) => {
+    electronApp.emit("activate");
+    electronApp.emit("second-instance", {}, [], "", {});
+  });
+  expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
+});
+
+test("Cmd+Q quits: the app ends with exit code 0 and the server keeps answering", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  const ended = new Promise<number | null>((done) => electronApp.process().on("exit", (code) => done(code)));
+  await electronApp.evaluate(({ app: electronApp }) => electronApp.quit());
+  expect(await ended).toBe(0);
+  expect((await fetch(E2E_URL)).ok).toBe(true);
 });
 
 test("an address that is not 127.0.0.1 stops the app with the reason on stderr", async () => {

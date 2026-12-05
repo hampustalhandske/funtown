@@ -7,7 +7,8 @@ import { navigationOf, serverUrlOf } from "./window-rules.ts";
  * http://127.0.0.1:4777). It is only a window; the server runs on its own. Electron runs this file as it is, types
  * and all. When the server doesn't answer, the window shows the app's own waiting page (`waiting.html`) and tries the
  * server again every 2 seconds until it answers. The window stays on Funtown's own page: a link to another address
- * opens in the default browser, and no new window is ever made. `FUNTOWN_APP_HIDDEN=1` (the tests) keeps the window hidden and the app out of the Dock.
+ * opens in the default browser, and no new window is ever made. Closing the window (the red button, Cmd+W) hides it;
+ * Cmd+Q quits; the Dock icon and a second launch bring it back. `FUNTOWN_APP_HIDDEN=1` (the tests) keeps the window hidden and the app out of the Dock.
  */
 
 const hidden = process.env.FUNTOWN_APP_HIDDEN === "1";
@@ -23,8 +24,22 @@ try {
 // An accessory app has no Dock icon and never takes focus, so a test run never interrupts the user.
 if (hidden) app.setActivationPolicy("accessory");
 
-// A second launch quits at once; showing the first window comes later.
+// A second launch quits at once; the first app's `second-instance` event (below) brings its window forward.
 if (!app.requestSingleInstanceLock()) app.quit();
+
+/** The one window, once it is open. It lives as long as the app does: closing it only hides it. */
+let mainWindow: BrowserWindow | undefined;
+
+/** True once the app is quitting (Cmd+Q, `app.quit()`): from then on a window may really close. */
+let quitting = false;
+app.on("before-quit", () => (quitting = true));
+
+/** Brings the window forward. Hidden mode (the tests) never shows it, whatever asks. */
+function showWindow() {
+  if (hidden || !mainWindow) return;
+  mainWindow.show();
+  mainWindow.focus();
+}
 
 /** How long the waiting page waits between two tries of the server, in milliseconds. */
 const RETRY_MS = 2000;
@@ -89,8 +104,21 @@ function openWindow() {
     void retryUntilAnswered();
   });
 
+  // The red button and Cmd+W close the window; it hides instead, so the page keeps its state.
+  win.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+  });
+
+  mainWindow = win;
   void loadTown();
   if (!hidden) win.show();
 }
+
+// The Dock icon is clicked, or a second launch is made: the window comes forward. Closing the last window quits
+// nothing (no `window-all-closed` handler: only Cmd+Q ends the app).
+app.on("activate", showWindow);
+app.on("second-instance", showWindow);
 
 void app.whenReady().then(openWindow);
