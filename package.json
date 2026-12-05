@@ -13,7 +13,7 @@
     "uninstall-hooks": "node hooks/install.ts uninstall",
     "install-server": "vite build && node app/install.ts install",
     "uninstall-server": "node app/install.ts uninstall",
-    "test": "eslint . && vite build && vitest run && playwright test",
+    "test": "eslint . && vite build && npm ci --prefix app && vitest run && playwright test",
     "bench:frames": "playwright test --config playwright.bench.config.ts",
     "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"
   },

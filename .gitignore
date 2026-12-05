@@ -17,3 +17,7 @@ playwright-report/
 CLAUDE.local.md
 .scratch/
 .claude/never-push
+
+# The Mac app: its own dependencies and the packed app
+app/node_modules/
+app/out/

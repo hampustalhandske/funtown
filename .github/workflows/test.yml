@@ -39,6 +39,12 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright install chromium
         if: steps.chromium.outputs.cache-hit != 'true'
+      # `npm test` installs the app's dependencies; Electron's own download comes on first use, so it is cached.
+      - name: Cache Electron's download
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('app/package-lock.json') }}
       - run: npm test
       # Playwright writes test-results/ only for the tests that failed.
       - name: Keep the failed browser tests' output
