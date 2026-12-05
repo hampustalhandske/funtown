@@ -8,12 +8,7 @@ const DEFAULT_URL = "http://127.0.0.1:4777";
  */
 export function serverUrlOf(env: Record<string, string | undefined>): string {
   const value = env.FUNTOWN_URL || DEFAULT_URL;
-  let url: URL | undefined;
-  try {
-    url = new URL(value);
-  } catch {
-    // reported below, with every other bad value
-  }
+  const url = URL.parse(value);
   if (!url || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) {
     throw new Error(`FUNTOWN_URL must be http://127.0.0.1:<port>, got ${value}`);
   }
@@ -29,12 +24,8 @@ export type Navigation = "stay" | "browser" | "refuse";
  * `data:`, `about:`, and text that is no URL). `server` is the address `serverUrlOf` gave.
  */
 export function navigationOf(url: string, server: string): Navigation {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return "refuse";
-  }
+  const parsed = URL.parse(url);
+  if (!parsed) return "refuse";
   if (parsed.origin === new URL(server).origin) return "stay";
   return parsed.protocol === "http:" || parsed.protocol === "https:" ? "browser" : "refuse";
 }

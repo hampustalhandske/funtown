@@ -7,7 +7,7 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
 
 - `main.ts`: the app's main file, run by Electron as it is. It opens one window on the town at
   `FUNTOWN_URL` (default `http://127.0.0.1:4777`) with Node off in the page, context isolation
-  and the sandbox on. Closing the window (the red button, Cmd+W) hides it, so the page keeps its
+  and the sandbox on. The window is named Funtown on every page. Closing the window (the red button, Cmd+W) hides it, so the page keeps its
   state; Cmd+Q quits, and the server keeps running. The Dock icon and a second launch bring the
   window back (a second launch quits at once). `FUNTOWN_APP_HIDDEN=1` (tests) never shows the
   window or a Dock icon.
@@ -20,7 +20,7 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   server doesn't answer. It names the address it waits for and `npm run install-server`, loads
   nothing from outside the app, and the window tries the server again every 2 seconds and opens
   the town when it answers.
-- `forge.config.js`: how Forge packs the app: name Funtown, bundle id `local.funtown.app`, only the
+- `forge.config.js`: how Forge packs the app (and exports the bundle id and fuse list `check-pack.ts` checks): name Funtown, bundle id `local.funtown.app`, only the
   files in its `CARRIED` list (add a file's name there when the window needs it), a free ad-hoc
   signature with the hardened runtime off, and the four Node fuses (`RunAsNode`,
   `EnableNodeOptionsEnvironmentVariable`, `EnableNodeCliInspectArguments`,
@@ -32,7 +32,7 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
 check. Open the `Funtown.app` it prints (under `app/out/Funtown-darwin-<arch>/`), or drag it to
 Applications. The app shows the town only while the background server runs
 (`npm run install-server`); otherwise it shows the waiting page. `npm test` runs the app's smoke
-test, `tests/e2e/app.spec.ts`, which starts the app hidden against a fake server.
+test, `tests/e2e/app.spec.ts`, which starts the app hidden against the browser tests' real server, run with a fake `claude`.
 
 - `launch-agent.ts`: the Launch Agent (label `local.funtown.server`). It builds the plist's text
   and reads it back, picks the environment the background server gets, wraps `launchctl`

@@ -1,15 +1,9 @@
 import { app, BrowserWindow, shell } from "electron";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { navigationOf, serverUrlOf } from "./window-rules.ts";
 
-/**
- * The Funtown window: one plain window that loads the town from the server at `FUNTOWN_URL` (default
- * http://127.0.0.1:4777). It is only a window; the server runs on its own. Electron runs this file as it is, types
- * and all. When the server doesn't answer, the window shows the app's own waiting page (`waiting.html`) and tries the
- * server again every 2 seconds until it answers. The window stays on Funtown's own page: a link to another address
- * opens in the default browser, and no new window is ever made. Closing the window (the red button, Cmd+W) hides it;
- * Cmd+Q quits; the Dock icon and a second launch bring it back. `FUNTOWN_APP_HIDDEN=1` (the tests) keeps the window hidden and the app out of the Dock.
- */
+// The Funtown window: one plain window over the server at `FUNTOWN_URL`, which runs on its own; see app/README.md.
 
 const hidden = process.env.FUNTOWN_APP_HIDDEN === "1";
 
@@ -23,9 +17,6 @@ try {
 
 // An accessory app has no Dock icon and never takes focus, so a test run never interrupts the user.
 if (hidden) app.setActivationPolicy("accessory");
-
-// A second launch quits at once; the first app's `second-instance` event (below) brings its window forward.
-if (!app.requestSingleInstanceLock()) app.quit();
 
 /** The one window, once it is open. It lives as long as the app does: closing it only hides it. */
 let mainWindow: BrowserWindow | undefined;
@@ -55,6 +46,7 @@ function openWindow() {
     minWidth: 800,
     minHeight: 560,
     center: true,
+    title: "Funtown",
     show: false,
     backgroundColor: "#efe6d6",
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
@@ -62,45 +54,53 @@ function openWindow() {
 
   // The window shows only Funtown's own page. A link elsewhere goes to the default browser, anything else is refused,
   // and a new window is never opened: `navigationOf` decides, for a click, a script's `window.open` and a redirect alike.
-  const hand = (url: string) => {
+  const route = (url: string) => {
     const where = navigationOf(url, serverUrl);
-    if (where === "browser") void shell.openExternal(url).catch(() => {});
+    if (where === "browser") {
+      shell.openExternal(url).catch((error) => console.error(`funtown app: can't open ${url} in the browser:`, error));
+    }
     return where;
   };
   const guard = (event: Electron.Event, url: string) => {
-    if (hand(url) !== "stay") event.preventDefault();
+    if (route(url) !== "stay") event.preventDefault();
   };
   win.webContents.on("will-navigate", (event, url) => guard(event, url));
   win.webContents.on("will-redirect", (event, url) => guard(event, url));
   win.webContents.setWindowOpenHandler(({ url }) => {
-    hand(url);
+    route(url);
     return { action: "deny" };
   });
 
-  const loadTown = () => win.loadURL(serverUrl).catch(() => {}); // a failed load is handled by `did-fail-load` below
+  // A failed load is not reported here on purpose: it fires `did-fail-load` below, which shows the waiting page.
+  const loadTown = () => win.loadURL(serverUrl).catch(() => {});
+
+  // The window is named Funtown on every page: a page's own <title> (the work view has one) never renames it.
+  win.on("page-title-updated", (event) => event.preventDefault());
 
   // Any answer at all, whatever its status, means the server is up: then the town loads. One try runs at a time.
   let retrying = false;
   async function retryUntilAnswered() {
     if (retrying) return;
     retrying = true;
-    while (!win.isDestroyed()) {
-      await new Promise((done) => setTimeout(done, RETRY_MS));
-      if (win.isDestroyed()) break;
-      const answered = await fetch(serverUrl, { signal: AbortSignal.timeout(RETRY_MS) }).then(() => true, () => false);
-      if (answered) {
-        retrying = false;
-        void loadTown();
-        return;
+    try {
+      for (;;) {
+        await sleep(RETRY_MS);
+        const answered = await fetch(serverUrl, { signal: AbortSignal.timeout(RETRY_MS) }).then(() => true, () => false);
+        if (win.isDestroyed()) return;
+        if (answered) {
+          void loadTown();
+          return;
+        }
       }
+    } finally {
+      retrying = false;
     }
-    retrying = false;
   }
 
   // The town failed to load (an aborted navigation, -3, is no failure): show the waiting page and wait for the server.
   win.webContents.on("did-fail-load", (_event, errorCode, _description, failedUrl, isMainFrame) => {
     if (!isMainFrame || errorCode === -3 || !failedUrl.startsWith(serverUrl)) return;
-    void win.loadFile(WAITING_PAGE, { query: { url: serverUrl } }).catch(() => {});
+    win.loadFile(WAITING_PAGE, { query: { url: serverUrl } }).catch((error) => console.error("funtown app: can't load the waiting page:", error));
     void retryUntilAnswered();
   });
 
@@ -116,9 +116,13 @@ function openWindow() {
   if (!hidden) win.show();
 }
 
-// The Dock icon is clicked, or a second launch is made: the window comes forward. Closing the last window quits
-// nothing (no `window-all-closed` handler: only Cmd+Q ends the app).
-app.on("activate", showWindow);
-app.on("second-instance", showWindow);
-
-void app.whenReady().then(openWindow);
+// A second launch quits at once and registers nothing, so it opens no window and loads no page. In the first app its
+// `second-instance` event brings the window forward, as does the Dock icon (`activate`). Closing the window never
+// quits the app: the `close` handler above hides it, so it never closes and only Cmd+Q ends the app.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("activate", showWindow);
+  app.on("second-instance", showWindow);
+  void app.whenReady().then(openWindow);
+}
