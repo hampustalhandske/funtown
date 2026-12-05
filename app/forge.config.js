@@ -14,13 +14,24 @@ const CARRIED = [
   "package.json",
 ];
 
+/** The bundle id of the packed app; `check-pack.ts` checks the signature carries it. */
+export const BUNDLE_ID = "local.funtown.app";
+
+/** The Node fuses turned off on the packed app; `check-pack.ts` checks each one is off. */
+export const FUSES_OFF = [
+  FuseV1Options.RunAsNode,
+  FuseV1Options.EnableNodeOptionsEnvironmentVariable,
+  FuseV1Options.EnableNodeCliInspectArguments,
+  FuseV1Options.EnableCookieEncryption,
+];
+
 /** Forge's `ignore` hook: true for a path (relative to `app/`, with a leading slash) to leave out. */
 const leftOut = (path) => path !== "" && !CARRIED.includes(path.slice(1));
 
 export default {
   packagerConfig: {
     name: "Funtown",
-    appBundleId: "local.funtown.app",
+    appBundleId: BUNDLE_ID,
     ignore: leftOut,
     // A free ad-hoc signature: identity "-" needs no certificate. The hardened runtime is off for
     // every file, because an ad-hoc app with it on cannot load its own signed framework.
@@ -37,10 +48,7 @@ export default {
     packageAfterExtract: async (_config, buildPath) => {
       await flipFuses(join(buildPath, "Electron.app"), {
         version: FuseVersion.V1,
-        [FuseV1Options.RunAsNode]: false,
-        [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
-        [FuseV1Options.EnableNodeCliInspectArguments]: false,
-        [FuseV1Options.EnableCookieEncryption]: false,
+        ...Object.fromEntries(FUSES_OFF.map((fuse) => [fuse, false])),
       });
     },
   },
