@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 import { parseObject } from "../server/json.ts";
 
@@ -46,10 +46,28 @@ function findTty(): string | null {
   return null;
 }
 
+/**
+ * Called when a SessionStart post was refused: when the background server's Launch Agent names a
+ * Node that no longer exists, launchd can't start it and writes nothing, so this line in the
+ * error log is where the user learns the fix. No plist, or a Node that is there, adds nothing.
+ * The module loads here, on this path only, so a checkout without `app/` never stops the hook.
+ */
+async function nameMissingNode(): Promise<void> {
+  try {
+    const { missingNodeLine, plistPath, readPlist } = await import("../app/launch-agent.ts");
+    const plist = readPlist(readFileSync(plistPath(), "utf8"));
+    if (plist && !existsSync(plist.node)) log("background-server", missingNodeLine(plist.node, plist.checkout));
+  } catch {
+    // No module, no plist (or none we can read) means no background server to name.
+  }
+}
+
 // The hook must never fail or stall Claude: any error is logged and the exit code stays 0.
 let step = "read event";
+let hookEvent: unknown;
 try {
   const event = parseObject(readFileSync(0, "utf8"));
+  hookEvent = event.hook_event_name;
   const at = Date.now();
   event.funtown = {
     tty: findTty(),
@@ -66,5 +84,6 @@ try {
   if (!res.ok) log("post /events", `returned ${res.status}`);
 } catch (err) {
   if (!(step === "post /events" && isRefused(err))) log(step, err);
+  else if (hookEvent === "SessionStart") await nameMissingNode();
 }
 process.exit(0);

@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { refusedUrl, runScript } from "./helpers.ts";
+import { missingNodeLine, plistPath, plistText } from "../app/launch-agent.ts";
+import { errorLines, realDir, refusedUrl, runScript } from "./helpers.ts";
 
 const HOOK = resolve(import.meta.dirname, "../hooks/funtown-hook.ts");
 const event = {
@@ -146,4 +147,72 @@ it("hook_stamps_at_before_its_ps_calls_so_a_slow_ps_does_not_make_the_event_late
   expect(got).toHaveLength(1);
   // Stamped before ps, `at` is at least the ps timeout older than the POST; stamped after, only milliseconds.
   expect(got[0].receivedAt - JSON.parse(got[0].body).funtown.at).toBeGreaterThanOrEqual(250);
+});
+
+/**
+ * Runs the hook on `hookEvent` against `url` with HOME in a fresh temp folder, which holds a
+ * plist naming `node` and `checkout` when `node` is given. Returns the exit code and the error-log lines.
+ */
+async function runWithPlist(hookEvent: string, url: string, plist?: { node: string; checkout: string }) {
+  const home = realDir();
+  const log = join(home, "errors.log");
+  if (plist) {
+    const path = plistPath(home);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, plistText({ ...plist, env: {}, log: join(home, "server.log") }));
+  }
+  const child = spawn(process.execPath, [HOOK], { env: { ...process.env, HOME: home, FUNTOWN_URL: url, FUNTOWN_LOG: log } });
+  child.stdin.end(JSON.stringify({ ...event, hook_event_name: hookEvent }));
+  const code = await new Promise((r) => child.on("close", r));
+  return { code, lines: errorLines(log) };
+}
+
+const GONE = { node: "/gone/node-v1/bin/node", checkout: "/work/funtown" };
+
+it("hook_names_the_fix_once_on_a_refused_session_start_when_the_plists_node_is_gone", async () => {
+  const r = await runWithPlist("SessionStart", await refusedUrl(), GONE);
+  expect(r.code).toBe(0);
+  expect(r.lines).toEqual([{ source: "hook", step: "background-server", message: missingNodeLine(GONE.node, GONE.checkout) }]);
+  expect(r.lines[0].message).toContain("npm run install-server");
+});
+
+it.each([
+  ["SessionStart", "the plist's node is present", { node: process.execPath, checkout: "/work/funtown" }],
+  ["SessionStart", "there is no plist", undefined],
+  ["PreToolUse", "the plist's node is gone", GONE],
+])("hook_adds_no_line_on_a_refused_%s_when_%s", async (hookEvent, _why, plist) => {
+  const r = await runWithPlist(hookEvent, await refusedUrl(), plist);
+  expect(r).toEqual({ code: 0, lines: [] });
+});
+
+it("hook_adds_no_line_on_a_session_start_that_reaches_a_listening_server", async () => {
+  const { port } = await captureServer();
+  const r = await runWithPlist("SessionStart", `http://127.0.0.1:${port}`, GONE);
+  expect(r).toEqual({ code: 0, lines: [] });
+});
+
+/** Runs a copy of the hook that has `server/` but no `app/`, on `hookEvent` against `url`. */
+async function runWithoutApp(hookEvent: string, url: string) {
+  const root = resolve(import.meta.dirname, "..");
+  const copy = realDir();
+  for (const part of ["hooks", "server"]) cpSync(join(root, part), join(copy, part), { recursive: true });
+  const log = join(copy, "errors.log");
+  const child = spawn(process.execPath, [join(copy, "hooks", "funtown-hook.ts")], {
+    env: { ...process.env, HOME: join(copy, "home"), FUNTOWN_URL: url, FUNTOWN_LOG: log },
+  });
+  child.stdin.end(JSON.stringify({ ...event, hook_event_name: hookEvent }));
+  const code = await new Promise((r) => child.on("close", r));
+  return { code, lines: errorLines(log) };
+}
+
+it("hook_posts_and_exits_0_from_a_checkout_without_app", async () => {
+  const { port, bodies } = await captureServer();
+  const r = await runWithoutApp("PreToolUse", `http://127.0.0.1:${port}`);
+  expect(r).toEqual({ code: 0, lines: [] });
+  expect(bodies).toHaveLength(1);
+});
+
+it("hook_exits_0_on_a_refused_session_start_from_a_checkout_without_app", async () => {
+  const r = await runWithoutApp("SessionStart", await refusedUrl());
+  expect(r).toEqual({ code: 0, lines: [] });
 });
