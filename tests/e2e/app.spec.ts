@@ -62,10 +62,16 @@ test("the hidden window shows the town, with Node off in the page", async () => 
       webSecurity: prefs.webSecurity, preload: prefs.preload ?? null, visible: win.isVisible(), size: win.getSize(), minimum: win.getMinimumSize(),
     };
   });
-  expect(window).toEqual({
+  const { size, ...rest } = window;
+  expect(rest).toEqual({
     sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, preload: null,
-    visible: false, size: [1280, 800], minimum: [800, 560],
+    visible: false, minimum: [800, 560],
   });
+  // 1280 by 800, or as much as a smaller screen allows (macOS shrinks a window to the screen; CI's is 1024 by 768).
+  expect(size[0]).toBeGreaterThanOrEqual(800);
+  expect(size[0]).toBeLessThanOrEqual(1280);
+  expect(size[1]).toBeGreaterThanOrEqual(560);
+  expect(size[1]).toBeLessThanOrEqual(800);
 });
 
 /** Starts the app hidden as a plain process (no driver) with `env`; gives its exit code and stderr once it ends. `dir` is its app data folder. */
