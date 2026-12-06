@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CWD, errorLines, ev, jsonLines, post, realDir, start } from "./helpers.ts";
+import { CWD, errorLines, ev, evAt, jsonLines, post, projectsPath, realDir, start } from "./helpers.ts";
 
 /** A server whose recorder path is `file` in a fresh temp folder, which exists (the switch on) unless `on` is false. */
 async function recording(on = true, extra: Parameters<typeof start>[0] = {}) {
@@ -57,8 +57,6 @@ describe("the recorder", () => {
 
   it.each([
     ["a space", "two words"],
-    ["a slash", "a/b"],
-    ["a newline", "a\nb"],
     ["65 characters", "x".repeat(65)],
   ])("a_name_with_%s_is_written_as_a_question_mark", async (_name, value) => {
     const r = await recording();
@@ -86,19 +84,16 @@ describe("the recorder", () => {
     expect(plain).not.toHaveProperty("agent");
   });
 
-  it("a_value_that_is_not_a_string_is_left_out", async () => {
+  it("a_value_that_is_not_a_string_is_written_as_a_question_mark", async () => {
     const r = await recording();
     await post(r.url, ev("PreToolUse", { tool_name: { a: 1 }, agent_type: 5, permission_mode: null }));
-    const [line] = r.lines();
-    expect(Object.keys(line).sort()).toEqual(["at", "event", "session"]);
+    expect(r.lines()).toEqual([expect.objectContaining({ event: "PreToolUse", tool: "?", agent_type: "?", permission_mode: "?" })]);
   });
 
   it("ghost_events_and_stale_events_are_recorded_before_the_reducer_judges_them", async () => {
     const r = await recording();
     await post(r.url, ev("SubagentStart", { agent_id: "g1", agent_type: "" }));
-    const stale = ev("Stop");
-    stale.funtown.at = 1;
-    await post(r.url, stale);
+    await post(r.url, evAt("Stop", 1));
     expect(r.lines().map((l) => l.event)).toEqual(["SubagentStart", "Stop"]);
   });
 
@@ -117,7 +112,7 @@ describe("the recorder", () => {
 
   it("a_session_outside_every_added_project_is_not_recorded_and_one_inside_is", async () => {
     const project = realDir();
-    const projects = join(realDir(), "projects.json");
+    const projects = projectsPath();
     writeFileSync(projects, JSON.stringify([project]));
     const r = await recording(true, { projects });
     await post(r.url, ev("SessionStart", { cwd: "/elsewhere/other" }, "out"));

@@ -270,3 +270,68 @@ describe("GET /morning", () => {
   });
 });
 
+
+describe("ghost agents are ignored", () => {
+  /** One of Claude Code's own helpers: an agent id with an empty agent type. */
+  const ghost = { agent_id: "g1", agent_type: "" };
+
+  it("a_ghost_stopping_after_the_leads_stop_leaves_the_stops_text_as_the_leads_newest_letter", async () => {
+    const s = await listedServer();
+    const stop = ev("Stop", { last_assistant_message: "The real reply." });
+    await s.send(stop, ev("SubagentStart", ghost), ev("SubagentStop", { ...ghost, last_assistant_message: "commit this" }));
+    expect((await s.letters()).map((l) => l.text)).toEqual(["The real reply."]);
+    const lead = await leadWhere(s.url, (l) => l?.letter !== undefined);
+    expect(lead.letter).toBe(stop.funtown.at);
+  });
+
+  it("a_ghosts_start_tool_and_stop_events_make_no_subagent_and_leave_the_lead_as_it_was", async () => {
+    const s = await listedServer();
+    await s.send(ev("Stop"));
+    const before = await leadWhere(s.url, (l) => l?.needs === "turn ended");
+    // The marker is a typed subagent's start: it leaves the lead's own stage alone.
+    await s.send(
+      ev("SubagentStart", ghost),
+      ev("PreToolUse", { ...ghost, tool_name: "Bash", tool_input: { command: "ls" } }),
+      ev("PostToolUse", { ...ghost, tool_name: "Bash", tool_input: { command: "ls" } }),
+      ev("SubagentStop", ghost),
+      ev("SubagentStart", sub),
+    );
+    const after = await leadWhere(s.url, (l) => l?.subagents.length > 0);
+    expect(after.subagents.map((a) => a.name)).toEqual(["Explore-1"]);
+    expect(after).toMatchObject({ stage: before.stage, activity: before.activity, needs: "turn ended" });
+  });
+
+  it("a_ghost_event_writes_no_journal_line_for_a_letter_or_a_stuck_character", async () => {
+    const journal = journalPath();
+    const s = await listedServer(journal);
+    await s.send(
+      ev("SubagentStart", ghost),
+      ev("SubagentStop", { ...ghost, last_assistant_message: "ghost text" }),
+      ev("StopFailure", { ...ghost, error: "rate_limit" }),
+      ev("Stop", { last_assistant_message: "marker" }),
+    );
+    await until(() => entries(journal).length >= 1);
+    await sleep(100);
+    expect(entries(journal).map((e) => (e.kind === "letter" ? e.letter.text : e.kind))).toEqual(["marker"]);
+  });
+
+  it("a_ghost_event_for_a_session_not_listed_yet_leaves_no_hook_data_for_when_it_is_listed", async () => {
+    const { url, fake } = await start();
+    await post(url, ev("SubagentStop", ghost, "s9"));
+    fake.list([listed("s9", CWD)]);
+    const lead = leadsOf(await townWhere(url, (t) => leadsOf(t).length === 1))[0];
+    expect(lead.tty).toBeNull();
+  });
+
+  it("an_agent_with_no_agent_type_field_is_still_agent_1_and_a_typed_agent_is_unchanged", async () => {
+    const s = await listedServer();
+    await s.send(
+      ev("SubagentStart", { agent_id: "n1" }),
+      ev("SubagentStart", sub),
+      ev("SubagentStop", { ...sub, last_assistant_message: "found it" }),
+    );
+    const lead = await leadWhere(s.url, (l) => l?.subagents.length === 2);
+    expect(lead.subagents.map((a) => a.name)).toEqual(["agent-1", "Explore-1"]);
+    expect((await s.letters()).map((l) => l.text)).toEqual(["found it"]);
+  });
+});

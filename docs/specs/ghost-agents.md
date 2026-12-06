@@ -120,10 +120,10 @@ letters and stuck characters.
   `at` is the server's clock in ms since 1970. `session` is a number per session id, from 1 in the
   order the server first heard it while recording; `agent` the same per agent id, present only
   when the event has an `agent_id`. `event`, `tool`, `agent_type` and `permission_mode` are copied
-  only when the event carries them as strings, and only when the string is a short name (letters,
-  digits, `_ . : -`, at most 64 characters, empty allowed); any other value is written as `?`.
-  `agent_type` and `permission_mode` are present exactly when the event has them, so `""` and
-  absent differ. Nothing else from the payload is read. The numbering restarts with the server;
+  only when the event carries them as a short name (letters, digits, `_ . : -`, at most 64
+  characters, empty allowed); a key present with any other value (a longer or odd string, a
+  number, null, an object) is written as `?`. `tool`, `agent_type` and `permission_mode` are
+  present exactly when the event has the key, so `""` and absent differ. Nothing else from the payload is read. The numbering restarts with the server;
   `at` tells runs apart.
 - **A failed write** other than "no such file" goes to the error log once, under step `recorder`,
   and not again until a write succeeds. The recorder never throws into `/events`.
