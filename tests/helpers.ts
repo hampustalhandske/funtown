@@ -1,6 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createServer as createNetServer } from "node:net";
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +7,7 @@ import { afterEach } from "vitest";
 import WebSocket from "ws";
 import { startServer } from "../server/app.ts";
 import { FakeClaude } from "./fake-claude.ts";
+import { freePort } from "./ports.ts";
 import type { Card, Town } from "../server/types.ts";
 
 export type Json = Record<string, unknown>;
@@ -46,6 +46,16 @@ export function realDir(): string {
   const d = realpathSync(mkdtempSync(join(tmpdir(), "funtown-proj-")));
   dirs.push(d);
   return d;
+}
+
+/**
+ * Copies one part of this checkout (`app`, `hooks`, a file) to the same name under `to`, leaving out the Mac app's
+ * own dependencies and packed build, which are hundreds of MB and no part of the server or the hooks.
+ */
+export function copyFromCheckout(part: string, to: string): void {
+  const root = join(import.meta.dirname, "..");
+  const skipped = new Set([join(root, "app", "node_modules"), join(root, "app", "out")]);
+  cpSync(join(root, part), join(to, part), { recursive: true, filter: (from) => !skipped.has(from) });
 }
 
 /** A fake `claude` removed after the test. */
@@ -337,11 +347,7 @@ export const commandsIn = (path: string) =>
 
 /** A loopback URL with no listener: a free port, closed again, so a connection to it is refused. */
 export async function refusedUrl(): Promise<string> {
-  const s = createNetServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
-  const port = (s.address() as { port: number }).port;
-  await new Promise((r) => s.close(r));
-  return `http://127.0.0.1:${port}`;
+  return `http://127.0.0.1:${await freePort()}`;
 }
 
 /** POSTs JSON to `path` as the page would: its Origin and token, unless `headers` replaces them. */

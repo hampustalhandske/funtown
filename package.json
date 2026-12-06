@@ -13,7 +13,8 @@
     "uninstall-hooks": "node hooks/install.ts uninstall",
     "install-server": "vite build && node app/install.ts install",
     "uninstall-server": "node app/install.ts uninstall",
-    "test": "eslint . && vite build && vitest run && playwright test",
+    "build-app": "npm ci --prefix app && rm -rf app/out && cd app && node_modules/.bin/electron-forge package && node check-pack.ts",
+    "test": "eslint . && vite build && npm ci --prefix app && vitest run && playwright test",
     "bench:frames": "playwright test --config playwright.bench.config.ts",
     "postinstall": "chmod +x node_modules/node-pty/prebuilds/*/spawn-helper"
   },

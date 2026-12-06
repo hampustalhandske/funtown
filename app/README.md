@@ -1,8 +1,41 @@
 # app
 
-The part of Funtown that runs on the Mac outside the page. Today it holds the background server;
-the Mac app joins it later. These are plain Node modules run by the root's Node, so the folder
-has no `package.json` of its own yet.
+The part of Funtown that runs on the Mac outside the page: the background server and the Mac app's
+window. The app is only a window over the server; it never starts or stops it. The server modules
+are plain Node modules run by the root's Node.
+`package.json` here belongs to the Mac app alone: Electron and its build tools are dev
+dependencies installed with `npm ci --prefix app` (`npm test` does it); the root has none.
+
+- `main.ts`: the app's main file, run by Electron as it is. It opens one window on the town at
+  `FUNTOWN_URL` (default `http://127.0.0.1:4777`) with Node off in the page, context isolation
+  and the sandbox on. The window is named Funtown on every page. Closing the window (the red
+  button, Cmd+W) hides it, so the page keeps its state; Cmd+Q quits, and the server keeps
+  running. The Dock icon and a second launch bring the window back (a second launch quits at
+  once). `FUNTOWN_APP_HIDDEN=1` (tests) never shows the window or a Dock icon.
+- `window-rules.ts`: the pure rules, no Electron: `serverUrlOf` says which address the window
+  loads and refuses anything but `http://127.0.0.1:<port>`; `navigationOf` says what the window
+  does with any other address (a click, `window.open` or a redirect): `stay` for the server's own
+  origin, `browser` for another `http:` or `https:` address (opened in the default browser), else
+  `refuse`. A new window is never made.
+- `waiting.html`, `waiting.css`, `waiting.js`: the waiting page, which the window shows while the
+  server doesn't answer. It names the address it waits for and `npm run install-server`, loads
+  nothing from outside the app, and the window tries the server again every 2 seconds and opens
+  the town when it answers.
+- `forge.config.js`: how Forge packs the app (and exports the bundle id and fuse list
+  `check-pack.ts` checks): name Funtown, bundle id `local.funtown.app`, only the files in its
+  `CARRIED` list (add a file's name there when the window needs it), a free ad-hoc signature
+  with the hardened runtime off, and the four Node fuses (`RunAsNode`,
+  `EnableNodeOptionsEnvironmentVariable`, `EnableNodeCliInspectArguments`,
+  `EnableCookieEncryption`) turned off before signing.
+- `check-pack.ts`: the build check. It reads the packed app's fuses and signature and exits
+  non-zero naming each one that is wrong, else prints the app's path.
+
+`npm run build-app` (at the root) installs these dependencies, packs to `app/out` and runs the
+check. Open the `Funtown.app` it prints (under `app/out/Funtown-darwin-<arch>/`), or drag it to
+Applications. The app shows the town only while the background server runs
+(`npm run install-server`); otherwise it shows the waiting page. `npm test` runs the app's smoke
+test, `tests/e2e/app.spec.ts`, which starts the app hidden against the browser tests' real
+server, run with a fake `claude`.
 
 - `launch-agent.ts`: the Launch Agent (label `local.funtown.server`). It builds the plist's text
   and reads it back, picks the environment the background server gets, wraps `launchctl`
