@@ -102,8 +102,9 @@ export const QUAY = { from: { x: 1.5, z: 5.0 }, to: { x: 10.0, z: 5.6 } };
 export const LIGHTHOUSE = { x: -3.0, z: 16.4, radius: 0.775 };
 
 /**
- * The island's named lots, in the order houses take them: the ring round the square. Each is the open spot nearest the square
- * at least the gap from every lot before it, the gap starting at 8 and dropping by 0.5 when none was left.
+ * The island's named lots, in the order houses take them: the ring round the square (GLOSSARY's "The ring"). Each is the
+ * dry meadow spot nearest the square, clear of the lanes, the quay and the lighthouse, at least the gap from every lot
+ * before it, the gap starting at 8 and dropping by 0.5 when none was left. `open()` below is the fallback rows' looser rule.
  */
 const LOTS: [x: number, z: number][] = [
   [9, 1.75], [0, 5.75], [-5.5, -1.75], [16, 5.75], [17.25, -2.25], [-13.5, -0.5],

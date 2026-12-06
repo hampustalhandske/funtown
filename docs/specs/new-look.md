@@ -294,8 +294,8 @@ approved shaders at 30 fps when calm.
   dawn from 06:00 to 07:00, day from 07:00 to 19:00, dusk from 19:00 to 20:00, then night. Sunrise
   (06:30) and sunset (19:30) are the middles of their bands. Windows and lamps are lit from dusk to
   dawn. The light always comes from the viewer's side. The page reads the clock once a minute.
-- **The frame pace:** a pure function from what is going on to a frame rate. 60 while anything walks,
-  the camera eases, or the pointer or a key acts on the town (keys typed in a typing place, a
+- **The frame pace:** a pure function from what is going on to a frame rate. 60 while anything
+  walks, the camera eases, or the pointer or a key acts on the town (keys typed in a typing place, a
   terminal included, don't count). 30 otherwise. 0 while the window is hidden or the page has lost
   the server, apart from one frame on a resize.
 - **Stillness:** only these move: the waving head's flag, working characters and the working Queen,
