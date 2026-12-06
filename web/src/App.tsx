@@ -8,7 +8,8 @@ import { LazyBoundary } from "./LazyBoundary.tsx";
 import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
 import { urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk } from "./keys.ts";
-import { FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
+import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
+import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { funtownToken } from "./token.ts";
 import { SwitchButton } from "./Switch.tsx";
@@ -138,8 +139,6 @@ export function askReview(cwd: string, number: number): Promise<Failure | null> 
 
 /** A ready review to show in the steward's panel: the PR's number and her review letter's id. */
 export type Review = { pr: number; letter: string };
-
-const CHECK_WORDS = { red: "checks failed", running: "checks running", green: "checks passed", none: "no checks" } as const;
 
 /** What a PR's checks say in words: "checks failed 12m ago" (plain "checks failed" without a time), "checks running", "checks passed", "no checks". */
 export function checkWords(parcel: Pick<Parcel, "checks" | "redAt">, now: number): string {
@@ -387,14 +386,22 @@ function HouseCard({
   const needsYou = house.leads.some((lead) => lead.stage === "needs_you");
   const glance = glanceOf(house, now);
   const fire = fireWord(glance);
+  const { phase } = house;
+  const old = phase !== undefined && isOldPhase(phase.at, now);
   return (
     <section className={`house${needsYou ? " needs_you" : ""}`} aria-label={house.project} title={house.cwd}>
       <h2>
         🏠 {house.project}
         {fire && <span className={`badge ${fire === "burning" || fire === "handled" ? fire : "fog"}`}>{fire}</span>}
         {glance.fog && <span className="badge fog">{fogWords(house)}</span>}
-        {house.phase && <span className="badge phase">{house.phase.phase}</span>}
-        {house.phase?.note && <span className="phase-note">{house.phase.note}</span>}
+        {phase && <span className={`badge phase${old ? " grey" : ""}`}>{phase.phase}</span>}
+        {phase && old && <span className="badge grey">old: {oldDays(phase.at, now)} days</span>}
+        {!phase && !house.leads.some((lead) => lead.steward) && <span className="badge grey">no phase file</span>}
+        {phase && <span className="phase-age">written {ageWords(phase.at, now)}</span>}
+        {phase?.tickets && givenCounts(phase.tickets).map(({ state, n }) => (
+          <span key={state} className={`chip${state === "blocked" && n > 0 ? " red" : ""}`}>{n} {state}</span>
+        ))}
+        {(phase?.summary || phase?.note) && <span className="phase-note">{cutPhaseText(phase.summary || phase.note!)}</span>}
         {house.phase?.goal && <span className="phase-line">goal: {house.phase.goal}</span>}
         {house.phase?.spec && <span className="phase-line">spec: {house.phase.spec}</span>}
       </h2>

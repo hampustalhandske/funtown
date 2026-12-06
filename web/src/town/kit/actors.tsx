@@ -53,24 +53,6 @@ export function Bob({ speed = 2, height = 0.03, children }: { speed?: number; he
   return <group ref={ref}>{children}</group>;
 }
 
-/** A paper slip on a stick, held up and waved: someone asking for you. */
-export function Slip() {
-  const ref = useRef<Group>(null);
-  const [phase] = useState(() => Math.random() * Math.PI * 2);
-  useFrame(({ clock }) => {
-    ref.current!.rotation.z = Math.sin(clock.elapsedTime * 3 + phase) * 0.18;
-  });
-  return (
-    <group ref={ref} position={[0.32, 0.5, 0]}>
-      <Clay colour={TONES.wood} position={[0, 0.6, 0]}><cylinderGeometry args={[0.025, 0.025, 1.2, 8]} /></Clay>
-      <Clay colour={TONES.paper} position={[0, 1.3, 0]}><boxGeometry args={[0.44, 0.32, 0.03]} /></Clay>
-      {[-0.025, 0.025].map((z) => (
-        <Clay key={z} colour={TONES.ribbon} position={[0, 1.3, z]}><sphereGeometry args={[0.055, 12, 8]} /></Clay>
-      ))}
-    </group>
-  );
-}
-
 /** Three little stars circling over a stuck head. */
 export function Dizzy() {
   const ref = useRef<Group>(null);
@@ -113,26 +95,11 @@ export function Sitting({ colour, hat }: { colour: string; hat: HatKind }) {
   );
 }
 
-/** A character in `pose`: standing and busy, standing still, standing with a slip held up, or sitting stuck. */
+/** A character in `pose`: standing and busy (bobbing faster while it asks; the crown on the board is the sign), standing still, or sitting stuck. */
 export function Body({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind }) {
   if (pose === "stuck") return <Sitting colour={colour} hat={hat} />;
   if (pose === "idle") return <Figure colour={colour} hat={hat} />;
-  return (
-    <group>
-      <Bob speed={pose === "queue" ? 3 : 2}><Figure colour={colour} hat={hat} /></Bob>
-      {pose === "queue" && <Slip />}
-    </group>
-  );
-}
-
-/** A little ribbon flag on a parcel whose review is ready. */
-export function Pennant() {
-  return (
-    <group position={[0.15, 0.4, 0]}>
-      <Clay colour={TONES.wood} position={[0, 0.25, 0]}><cylinderGeometry args={[0.02, 0.02, 0.5, 8]} /></Clay>
-      <Clay colour={TONES.ribbon} position={[0.11, 0.42, 0]} rotation={[0, 0, -Math.PI / 2]}><coneGeometry args={[0.09, 0.22, 3]} /></Clay>
-    </group>
-  );
+  return <Bob speed={pose === "queue" ? 3 : 2}><Figure colour={colour} hat={hat} /></Bob>;
 }
 
 type PickProps = { id: string; height: number; plate: string | null; /** Where the plate floats instead of `height` above the middle: [across, up, forward]. */ offset?: [number, number, number]; disabled?: boolean; onPick: () => void; onHover: (id: string | null) => void; children: ReactNode };

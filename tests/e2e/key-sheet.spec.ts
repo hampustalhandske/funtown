@@ -172,7 +172,7 @@ test("question_mark_opens_the_key_sheet_listing_every_key_and_where_it_works", a
   const row = (key: string, where: string) =>
     sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: new RegExp(`^${key.replace(/[+?]/g, "\\$&")}$`) }) }).filter({ hasText: where }).first();
   for (const [key, where] of [
-    ["Space", "any pane"], ["Shift+Space", "any pane"], ["Enter", "An open card"], ["Enter", "no pane open"], ["Esc", "terminal"],
+    ["Space", "any pane"], ["Shift+Space", "any pane"], ["Enter", "An open card"], ["Enter", "no pane open"], ["Enter", "Classroom, no pane open"], ["Esc", "board pressed"], ["Esc", "terminal"],
     ["← → ↑ ↓", "no pane open"], ["1–4", "one question"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
     ["Cmd+Enter", "reply box"], ["M", "typing places"], ["L", "typing places"], ["?", "typing places"], ["Cmd+Esc", "terminal"],
   ]) {

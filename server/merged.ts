@@ -70,6 +70,15 @@ export function createMerged(opts: { gh: string; ghMs: number; everyMs: number; 
       return prs;
     },
 
+    /**
+     * How many PRs have merged in the house at `cwd`, each counted once by its link, from its last good read (0 when gh
+     * said there is no GitHub repo); undefined until that first read, and for a folder that is not polled.
+     */
+    count(cwd: string): number | undefined {
+      const read = reads.get(cwd);
+      return read && new Set(read.list.map((pr) => pr.url)).size;
+    },
+
     /** Stops the calls running now and settles once they have exited; later answers are dropped. */
     async close(): Promise<void> {
       abort.abort();

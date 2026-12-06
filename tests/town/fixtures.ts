@@ -19,6 +19,15 @@ export const steward = (over: Partial<Lead> = {}, subagents: Character[] = []): 
 export const house = (project: string, leads: Lead[], over: Partial<House> = {}): House => ({ project, cwd: `/work/${project}`, leads, ...over });
 /** An open PR `number` whose checks passed. */
 export const parcel = (number: number, over: Partial<Parcel> = {}): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks: "green", ...over });
+/** The board tests' clock (noon UTC, 5 Dec 2026), a minute and a day. */
+export const BOARD_NOW = Date.UTC(2026, 11, 5, 12);
+export const MIN = 60_000;
+export const DAY = 24 * 60 * MIN;
+/** The house of alpha, with no leads. */
+export const alpha = (over: Partial<House> = {}): House => house("alpha", [], over);
+/** Alpha with a phase file at "Build" among `steps`, written 3 minutes before BOARD_NOW, with `phase` and `over` laid on top. */
+export const phased = (steps: string[], phase: Partial<NonNullable<House["phase"]>> = {}, over: Partial<House> = {}): House =>
+  alpha({ phase: { phase: "Build", steps, at: BOARD_NOW - 3 * MIN, ...phase }, ...over });
 /** A Town of `houses` with no cards and no Claude problems. */
 export const town = (houses: House[], over: Partial<Town> = {}): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] }, stats: { prs: {}, usage: {} }, ...over });
 /** A question card from lead `leadId`. */

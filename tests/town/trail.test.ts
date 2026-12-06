@@ -1,0 +1,264 @@
+import { describe, expect, test } from "vitest";
+import type { House } from "../../server/types.ts";
+import { alpha as house, BOARD_NOW as NOW, DAY, parcel as pr, phased } from "./fixtures.ts";
+
+const load = () => import("../../web/src/town/trail.ts");
+
+const EIGHT = ["Goal", "Map", "Grill", "Spec", "Tickets", "Build", "Review", "PR"];
+/** A house whose phase file says `phase` among eight steps, written 3 minutes before NOW unless `phase.at` says otherwise. */
+const filed = (phase: Partial<NonNullable<House["phase"]>>, over: Partial<House> = {}) => phased(EIGHT, phase, over);
+type P = { x: number; y: number };
+const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The index of the route's point nearest `p`. */
+const nearest = (route: P[], p: P) => route.reduce((best, q, i) => (dist(q, p) < dist(route[best], p) ? i : best), 0);
+
+describe("the trail's stops", () => {
+  test("stops_before_the_phase_are_done_the_phase_is_now_and_the_rest_later_in_order_along_the_road", async () => {
+    const { boardOf } = await load();
+    const board = boardOf(filed({ phase: "Build" }), false, NOW);
+    expect(board.state).toBe("fresh");
+    expect(board.stops.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "now", "later", "later"]);
+    expect(board.stops.map((s) => s.label)).toEqual(EIGHT);
+    const along = board.stops.map((s) => nearest(board.route, s));
+    expect(along, "each stop lies further along the road than the one before").toEqual([...along].sort((a, b) => a - b));
+    expect(new Set(along).size).toBe(8);
+    for (const s of board.stops) expect(dist(s, board.route[nearest(board.route, s)]), "a stop sits on the road").toBeLessThan(15);
+  });
+
+  test("a_step_back_shows_by_position_only", async () => {
+    const { boardOf } = await load();
+    const back = boardOf(filed({ phase: "Build" }), false, NOW);
+    const review = boardOf(filed({ phase: "Review" }), false, NOW);
+    expect(review.stops.map((s) => s.state)).toEqual(["done", "done", "done", "done", "done", "done", "now", "later"]);
+    expect(back.stops[6].state, "Review is later again after the step back to Build").toBe("later");
+  });
+
+  test("a_phase_not_among_the_steps_marks_no_stop_and_inks_no_road", async () => {
+    const { boardOf } = await load();
+    const board = boardOf(filed({ phase: "Polish" }), false, NOW);
+    expect(board.stops.map((s) => s.state)).toEqual(Array(8).fill("later"));
+    expect(board.inked).toBe(0);
+  });
+
+  test("a_phase_with_no_steps_gets_one_stop_and_it_is_the_phase", async () => {
+    const { boardOf } = await load();
+    const board = boardOf(filed({ phase: "Build", steps: undefined }), false, NOW);
+    expect(board.stops).toHaveLength(1);
+    expect(board.stops[0]).toMatchObject({ label: "Build", state: "now" });
+  });
+
+  test("the_road_is_inked_from_the_start_flag_to_the_current_stop_and_no_further", async () => {
+    const { boardOf, partOf } = await load();
+    for (const phase of ["Goal", "Build", "PR"]) {
+      const board = boardOf(filed({ phase }), false, NOW);
+      const inked = partOf(board.route, 0, board.inked);
+      const now = board.stops.find((s) => s.state === "now")!;
+      expect(dist(inked.at(-1)!, now), phase).toBeLessThan(2);
+      expect(dist(inked[0], board.flag), phase).toBeLessThan(2);
+    }
+  });
+
+  test("up_to_10_steps_run_in_one_row_to_the_right_and_11_to_24_go_out_along_the_top_and_back_along_the_bottom", async () => {
+    const { boardOf, FACE } = await load();
+    const steps = (n: number) => Array.from({ length: n }, (_, i) => `Step ${i + 1}`);
+    const ten = boardOf(filed({ phase: "Step 1", steps: steps(10) }), false, NOW);
+    expect(ten.end!.x, "the X is on the right").toBeGreaterThan(FACE.width * 0.75);
+    expect(ten.flag.x, "the flag is on the left").toBeLessThan(FACE.width * 0.25);
+
+    for (const n of [11, 24]) {
+      const board = boardOf(filed({ phase: "Step 1", steps: steps(n) }), false, NOW);
+      expect(board.stops).toHaveLength(n);
+      const [first, last] = [board.stops.slice(0, 3), board.stops.slice(-3)];
+      for (const s of first) expect(s.y, `${n}: the first stops are along the top`).toBeLessThan(FACE.height / 2);
+      for (const s of last) expect(s.y, `${n}: the last stops are along the bottom`).toBeGreaterThan(FACE.height / 2);
+      expect(board.end!.x, `${n}: the road comes back to the left`).toBeLessThan(FACE.width * 0.25);
+      const gaps = board.stops.slice(1).map((s, i) => dist(s, board.stops[i]));
+      expect(Math.min(...gaps), `${n}: stops stay apart`).toBeGreaterThan(80);
+      for (const s of board.stops) {
+        expect(s.x).toBeGreaterThan(0);
+        expect(s.x).toBeLessThan(FACE.width);
+      }
+    }
+  });
+});
+
+describe("the ticket stones and the gate", () => {
+  const states = (b: { stones: { state: string }[] }) => b.stones.map((s) => s.state);
+
+  test("one_stone_per_ticket_done_then_blocked_then_open_beside_the_current_leg_never_on_the_road_and_spaced", async () => {
+    const { boardOf, ROAD, partOf } = await load();
+    for (const steps of [EIGHT, Array.from({ length: 24 }, (_, i) => (i === 13 ? "Build" : `Step ${i + 1}`))]) {
+      const board = boardOf(filed({ phase: "Build", steps, tickets: { done: 7, blocked: 1, open: 4 } }), false, NOW);
+      expect(states(board)).toEqual([...Array(7).fill("done"), "blocked", ...Array(4).fill("open")]);
+      const at = board.stops.findIndex((s) => s.state === "now");
+      const [from, to] = [nearest(board.route, board.stops[at]), nearest(board.route, board.stops[at + 1])];
+      for (const s of board.stones) {
+        const on = nearest(board.route, s);
+        expect(on, "on the current leg").toBeGreaterThan(from);
+        expect(on, "on the current leg").toBeLessThan(to);
+        expect(dist(s, board.route[on]), "beside the road, not on it").toBeGreaterThan(ROAD / 2 + s.r);
+      }
+      for (const [i, a] of board.stones.entries()) {
+        for (const b of board.stones.slice(i + 1)) expect(dist(a, b), `${steps.length} steps: stones apart`).toBeGreaterThan(2.2 * a.r);
+      }
+      const inked = partOf(board.route, 0, board.inked).at(-1)!;
+      expect(dist(inked, board.stops[at]), "the road under the stones stays grey").toBeLessThan(2);
+    }
+  });
+
+  test("with_no_current_stop_the_stones_go_on_the_first_leg", async () => {
+    const { boardOf } = await load();
+    const board = boardOf(filed({ phase: "Polish", tickets: { open: 3 } }), false, NOW);
+    expect(states(board)).toEqual(["open", "open", "open"]);
+    const second = nearest(board.route, board.stops[1]);
+    for (const s of board.stones) expect(nearest(board.route, s)).toBeLessThan(second);
+  });
+
+  test("more_than_18_stones_are_smaller_and_more_than_30_tickets_draw_30_keeping_the_done_share", async () => {
+    const { boardOf } = await load();
+    const r = (done: number) => boardOf(filed({ tickets: { done } }), false, NOW).stones[0].r;
+    expect(r(19)).toBeLessThan(r(18));
+    const many = boardOf(filed({ tickets: { done: 20, blocked: 1, open: 39 } }), false, NOW);
+    expect(many.stones).toHaveLength(30);
+    expect(states(many).filter((s) => s === "done")).toHaveLength(10);
+    expect(states(many).filter((s) => s === "blocked").length, "a blocked ticket keeps its stone").toBeGreaterThan(0);
+    const lopsided = boardOf(filed({ tickets: { done: 999, blocked: 1 } }), false, NOW);
+    expect(states(lopsided)).toEqual([...Array(29).fill("done"), "blocked"]);
+  });
+
+  test("every_plan_at_every_step_lays_every_stone_clear_of_the_whole_road_and_of_each_other_and_on_the_face", { timeout: 60_000 }, async () => {
+    // Catches a leg with no room for its stones, which leaves stones out or throws, and stones crowding on the inside of a
+    // bend or landing on another part of a winding road. Where stones go depends on how many there are (a total over 30 draws
+    // 30, see above) and the coins, never on their states, so this walks every step count, every current step (and none),
+    // every stone count, each with no coins and with all six.
+    const { boardOf, ROAD, FACE } = await load();
+    for (let n = 1; n <= 24; n++) {
+      const steps = Array.from({ length: n }, (_, i) => `Step ${i + 1}`);
+      for (const phase of ["Polish", ...steps]) {
+        for (let count = 0; count <= 30; count++) for (const coins of [0, 6]) {
+          const blocked = Math.min(count, count % 4);
+          const parcels = Array.from({ length: coins }, (_, i) => pr(100 - i));
+          const board = boardOf(filed({ phase, steps, tickets: { done: count - blocked, blocked } }, { parcels }), false, NOW);
+          const what = `${n} steps at ${phase}, ${count} stones, ${parcels.length} coins`;
+          expect(board.stones, what).toHaveLength(count);
+          if (blocked > 0) expect(board.gate, what).not.toBeNull();
+          for (const [i, s] of board.stones.entries()) {
+            if (dist(s, board.route[nearest(board.route, s)]) <= ROAD / 2 + s.r) throw new Error(`${what}: a stone on the road`);
+            if (board.stones.slice(i + 1).some((b) => dist(s, b) <= 2.2 * s.r)) throw new Error(`${what}: two stones touch`);
+            if (Math.min(s.x, s.y, FACE.width - s.x, FACE.height - s.y) <= s.r * 1.25) throw new Error(`${what}: a stone off the face`);
+          }
+        }
+      }
+    }
+  });
+
+  test("no_ticket_counts_draw_no_stones_and_no_gate", async () => {
+    const { boardOf } = await load();
+    expect(boardOf(filed({}), false, NOW)).toMatchObject({ stones: [], gate: null });
+    expect(boardOf(house(), false, NOW)).toMatchObject({ stones: [], gate: null });
+  });
+
+  test("the_gate_crosses_the_road_at_the_first_blocked_stone_while_a_ticket_is_blocked", async () => {
+    const { boardOf } = await load();
+    const board = boardOf(filed({ tickets: { done: 2, blocked: 2, open: 2 } }), false, NOW);
+    const gate = board.gate!;
+    expect(dist(gate, board.route[nearest(board.route, gate)]), "on the road, between two of its points").toBeLessThan(10);
+    const closest = board.stones.reduce((best, s, i) => (dist(s, gate) < dist(board.stones[best], gate) ? i : best), 0);
+    expect(closest, "by the first blocked stone").toBe(2);
+    expect(boardOf(filed({ tickets: { done: 2, open: 2, blocked: 0 } }), false, NOW).gate).toBeNull();
+  });
+});
+
+describe("the cap and the crown", () => {
+  const OLD = NOW - 3 * DAY - 1;
+
+  test("a_fresh_file_an_old_file_and_no_file_give_the_boards_three_states", async () => {
+    const { boardOf } = await load();
+    expect(boardOf(filed({}), false, NOW).state).toBe("fresh");
+    expect(boardOf(filed({ at: OLD }), false, NOW).state).toBe("old");
+    expect(boardOf(house(), false, NOW).state).toBe("none");
+  });
+
+  test("the_cap_is_on_the_current_stop_upright_on_the_ledge_with_no_file_or_no_current_stop_and_fallen_on_an_old_file", async () => {
+    const { boardOf } = await load();
+    const fresh = boardOf(filed({ phase: "Build" }), false, NOW);
+    expect(fresh.cap).toEqual({ on: "stop", x: fresh.stops[5].x, y: fresh.stops[5].y });
+    expect(boardOf(house(), false, NOW).cap).toMatchObject({ on: "ledge", fallen: false });
+    expect(boardOf(filed({ phase: "Polish" }), false, NOW).cap).toMatchObject({ on: "ledge", fallen: false });
+    expect(boardOf(filed({ phase: "Build", at: OLD }), false, NOW).cap).toMatchObject({ on: "ledge", fallen: true });
+    expect(boardOf(filed({ phase: "Polish", at: OLD }), false, NOW).cap).toMatchObject({ on: "ledge", fallen: true });
+  });
+
+  test("a_card_puts_the_crown_on_the_current_stop_or_the_start_flag_even_over_a_blocked_ticket", async () => {
+    const { boardOf } = await load();
+    const blocked = { tickets: { done: 1, blocked: 1 } };
+    const fresh = boardOf(filed({ phase: "Build", ...blocked }), true, NOW);
+    expect(fresh.crown).toEqual({ on: "stop", x: fresh.stops[5].x, y: fresh.stops[5].y });
+    const off = boardOf(filed({ phase: "Polish", ...blocked }), true, NOW);
+    expect(off.crown).toEqual({ on: "flag", ...off.flag });
+    const none = boardOf(house(), true, NOW);
+    expect(none.crown).toEqual({ on: "flag", ...none.flag });
+    expect(boardOf(filed({ phase: "Build", at: OLD }), true, NOW).crown).toMatchObject({ on: "stop" });
+  });
+
+  test("with_no_card_a_blocked_ticket_on_a_fresh_file_puts_the_crown_on_the_gate_and_otherwise_there_is_none", async () => {
+    const { boardOf } = await load();
+    const blocked = { tickets: { done: 1, blocked: 1 } };
+    const fresh = boardOf(filed(blocked), false, NOW);
+    expect(fresh.crown).toEqual({ on: "gate", x: fresh.gate!.x, y: fresh.gate!.y });
+    const old = boardOf(filed({ ...blocked, at: OLD }), false, NOW);
+    expect(old.gate, "an old file keeps its gate, faded").not.toBeNull();
+    expect(old.crown).toBeNull();
+    expect(boardOf(filed({ tickets: { done: 1, open: 1 } }), false, NOW).crown).toBeNull();
+    expect(boardOf(house(), false, NOW).crown).toBeNull();
+  });
+});
+
+describe("the coins and the chest", () => {
+  // Newest number first, as the State gives them.
+  const prs = [pr(9, { checks: "running", review: { state: "ready" } }), pr(8), pr(7), pr(6), pr(5), pr(4, { checks: "none" }), pr(3, { checks: "red" })];
+
+  test("the_six_newest_prs_are_coins_on_the_last_leg_rimmed_in_their_check_colour_with_the_seal_when_her_review_is_ready", async () => {
+    const { boardOf } = await load();
+    const { CHECKS } = await import("../../web/src/town/colours.ts");
+    const board = boardOf(filed({}, { parcels: prs }), false, NOW);
+    expect(board.coins.map((c) => c.number)).toEqual([9, 8, 7, 6, 5, 4]);
+    expect(board.coins.map((c) => c.rim)).toEqual([CHECKS.running, CHECKS.green, CHECKS.green, CHECKS.green, CHECKS.green, CHECKS.none]);
+    expect(board.coins.map((c) => c.seal)).toEqual([true, false, false, false, false, false]);
+    expect(CHECKS.red).not.toBe(CHECKS.green);
+    const last = nearest(board.route, board.stops.at(-1)!);
+    for (const [i, c] of board.coins.entries()) {
+      if (c.on !== "face") throw new Error(`coin ${c.number} is not on the face`);
+      expect(nearest(board.route, c), "after the last stop").toBeGreaterThan(last);
+      expect(dist(c, board.route[nearest(board.route, c)]), "on the road").toBeLessThan(10);
+      expect(dist(c, board.end!), "short of the X").toBeGreaterThan(90);
+      for (const d of board.coins.slice(i + 1)) if (d.on === "face") expect(dist(c, d), "apart").toBeGreaterThan(100);
+    }
+  });
+
+  test("stones_on_the_last_leg_stay_clear_of_its_coins", async () => {
+    const { boardOf } = await load();
+    for (const n of [8, 24]) {
+      const steps = Array.from({ length: n }, (_, i) => `Step ${i + 1}`);
+      const board = boardOf(filed({ phase: steps.at(-1), steps, tickets: { done: 20, open: 10 } }, { parcels: prs }), false, NOW);
+      for (const c of board.coins) for (const s of board.stones) if (c.on === "face") expect(dist(c, s), `${n} steps`).toBeGreaterThan(55 + s.r * 1.25);
+    }
+  });
+
+  test("with_no_phase_file_the_coins_lean_on_the_ledge_left_of_the_chest", async () => {
+    const { boardOf } = await load();
+    const board = boardOf(house({ parcels: prs.slice(0, 3), merged: 9 }), false, NOW);
+    const xs = board.coins.map((c) => (c.on === "ledge" ? c.x : NaN));
+    for (const x of xs) expect(x).toBeLessThan(board.chest.x - 100);
+    expect(Math.min(...xs.slice(1).map((x, i) => Math.abs(x - xs[i])))).toBeGreaterThan(100);
+  });
+
+  test("the_chest_heaps_one_coin_per_merged_pr_up_to_40_and_none_before_they_are_read", async () => {
+    const { boardOf } = await load();
+    expect(boardOf(filed({}, { merged: 7 }), false, NOW).chest.coins).toBe(7);
+    expect(boardOf(filed({}, { merged: 140 }), false, NOW).chest.coins).toBe(40);
+    expect(boardOf(filed({}), false, NOW).chest.coins).toBe(0);
+    const one = boardOf(filed({ steps: EIGHT }), false, NOW);
+    expect(Math.abs(one.chest.x - one.end!.x), "under the X").toBeLessThan(60);
+  });
+});

@@ -16,7 +16,9 @@ const ROWS: { key: ReactNode; where: string; what: string }[] = [
   { key: caps("Shift", "Space"), where: "Town, classroom, plain list, any pane", what: "Goes to the previous one." },
   { key: caps("Enter"), where: "An open card", what: "Sends the card's choices, which start as the agent's pick, when the card shows the Enter key. Esc stops it in the 1.5 s before it goes." },
   { key: caps("Enter"), where: "Town, no pane open", what: "Goes into the marked house." },
-  { key: caps("Esc"), where: "Everywhere but the terminal", what: "Closes the top layer, one per press: the undo window, a text box (its text stays), this sheet, a pane, the classroom, the mark." },
+  { key: caps("Enter"), where: "Classroom, no pane open", what: "Presses the board: the king walks up to it and its words show. A click on the board does the same." },
+  { key: caps("Esc"), where: "Classroom, board pressed", what: "Steps back from the board. A second click on the board does the same." },
+  { key: caps("Esc"), where: "Everywhere but the terminal", what: "Closes the top layer, one per press: the undo window, a text box (its text stays), this sheet, a pane, the pressed board, the classroom, the mark." },
   {
     key: (
       <>

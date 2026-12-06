@@ -159,7 +159,7 @@ it("an_added_project_with_no_session_shows_its_phase_and_its_pull_requests", asy
   await postPage(s, "/projects", { cwd });
   const town = await townWhere(s.url, (t) => houseAt(t, cwd)?.phase !== undefined && (houseAt(t, cwd)?.parcels?.length ?? 0) === 1);
   expect(houseAt(town, cwd)!.leads).toEqual([]);
-  expect(houseAt(town, cwd)!.phase).toEqual({ phase: "build" });
+  expect(houseAt(town, cwd)!.phase).toEqual({ phase: "build", at: expect.any(Number) });
   expect(houseAt(town, cwd)!.parcels!.map((p) => p.number)).toEqual([7]);
 });
 

@@ -6,7 +6,7 @@ export const MIN = 60_000;
 export const claude = { version: "2.1.325", problems: [] };
 
 export const PHASE = {
-  phase: "implement", steps: ["spec", "tickets", "implement", "review", "merge", "ship"],
+  at: Date.now(), phase: "implement", steps: ["spec", "tickets", "implement", "review", "merge", "ship"],
   goal: "Invoices export from one button", spec: "docs/specs/csv-export.md",
 };
 export const asker = (over: Record<string, unknown> = {}) => ({

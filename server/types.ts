@@ -91,11 +91,27 @@ export type House = {
   cwd: string;
   leads: Lead[];
   /** From .claude/phase.json; absent when there is none or it is unreadable. */
-  phase?: { phase: string; note?: string; steps?: string[]; goal?: string; spec?: string };
+  phase?: {
+    phase: string;
+    note?: string;
+    steps?: string[];
+    goal?: string;
+    spec?: string;
+    /** One plain line on where the project stands. */
+    summary?: string;
+    /** Ticket counts, each a whole number of 0 or more; only the counts the file gave. */
+    tickets?: { open?: number; blocked?: number; done?: number };
+    /** The newest parked idea. */
+    parked?: { newest: string };
+    /** When the shown file was last written (ms). */
+    at: number;
+  };
   /** Open PRs, newest number first; absent until the first gh list succeeds. `[]` for a folder with no GitHub repo. */
   parcels?: Parcel[];
   /** When its PR list last worked, or gh said there is no GitHub repo here (server clock, ms); absent until the first, and always absent on the steward's house, which is never polled. */
   parcelsAt?: number;
+  /** PRs merged in this house's repo, each counted once by link, from its last good read (a failed read keeps it); 0 when it has no GitHub repo; absent until the first read, and always absent on the steward's house. */
+  merged?: number;
   /** True when the user added this folder in the app (it stays with no sessions). */
   added?: boolean;
   /** True once a session has been listed here since the server started. */

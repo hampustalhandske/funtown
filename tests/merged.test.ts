@@ -185,6 +185,76 @@ describe("the numbers in the State", () => {
   });
 });
 
+describe("a house's own merged count", () => {
+  /** The house at `cwd` in the first Town state where `where` holds for its count. */
+  const houseWhere = async (url: string, cwd: string, where: (merged: number | undefined) => boolean) =>
+    houseAt(await townWhere(url, (t) => where(houseAt(t, cwd)?.merged)), cwd)!;
+
+  it("is_absent_before_the_houses_first_read_and_the_count_after_it", async () => {
+    // Catches a 0 shown for a house never read, and a count that never reaches the house.
+    const cwd = realDir();
+    const fake = fakeClaude().merged(cwd, [merged(1, new Date()), merged(2, new Date())]);
+    fake.delayMerged(400);
+    const s = await serve({ cwds: [cwd], fake });
+    const waiting = await townWhere(s.url, (t) => houseAt(t, cwd) !== undefined);
+    expect(houseAt(waiting, cwd)).not.toHaveProperty("merged");
+    expect((await houseWhere(s.url, cwd, (m) => m !== undefined)).merged).toBe(2);
+  });
+
+  it("counts_a_pr_listed_twice_once_by_its_link", async () => {
+    // Catches a count of list entries instead of links.
+    const cwd = realDir();
+    const fake = fakeClaude().merged(cwd, [merged(1, new Date()), merged(1, new Date()), merged(2, new Date())]);
+    const s = await serve({ cwds: [cwd], fake });
+    expect((await houseWhere(s.url, cwd, (m) => m !== undefined)).merged).toBe(2);
+  });
+
+  it("a_failed_read_keeps_the_last_count", async () => {
+    // Catches a failure that blanks or zeroes the house's count.
+    const cwd = realDir();
+    const fake = fakeClaude().merged(cwd, [merged(1, new Date()), merged(2, new Date())]);
+    const s = await serve({ cwds: [cwd], fake });
+    await houseWhere(s.url, cwd, (m) => m === 2);
+    fake.mergedFail(cwd, "HTTP 502");
+    await townWhere(s.url, (t) => t.stats.prs.error !== undefined);
+    expect(houseAt(await townWhere(s.url, () => true), cwd)!.merged).toBe(2);
+  });
+
+  it("a_folder_with_no_github_repo_reads_zero", async () => {
+    // Catches a house with no repo staying absent for ever.
+    const cwd = realDir();
+    const fake = fakeClaude().mergedFail(cwd, "no git remotes found");
+    const s = await serve({ cwds: [cwd], fake });
+    expect((await houseWhere(s.url, cwd, (m) => m !== undefined)).merged).toBe(0);
+  });
+
+  it("two_houses_in_one_repo_show_the_same_count_and_the_stats_total_is_unchanged", async () => {
+    // Catches a count shared out between houses, and the panel's total moving with the per-house count.
+    const [a, b] = [realDir(), realDir()];
+    const list = [merged(1, new Date()), merged(2, new Date())];
+    const fake = fakeClaude().merged(a, list).merged(b, list);
+    const s = await serve({ cwds: [a, b], fake });
+    const t = await townWhere(s.url, (x) => houseAt(x, a)?.merged !== undefined && houseAt(x, b)?.merged !== undefined);
+    expect([houseAt(t, a)!.merged, houseAt(t, b)!.merged]).toEqual([2, 2]);
+    expect((await withNumbers(s.url)).stats.prs).toMatchObject({ today: 2, total: 2 });
+  });
+
+  it("the_stewards_house_has_none", async () => {
+    // Catches a count on the house that is never polled.
+    const project = realDir();
+    const stewardDir = join(realDir(), "steward");
+    const short = "5eed0002";
+    const journal = join(realDir(), "journal.jsonl");
+    writeFileSync(journal, `${JSON.stringify({ kind: "steward", at: Date.now() - 60_000, shortId: short })}\n`);
+    const fake = fakeClaude()
+      .list([listed("s1", project), listedBg(`${short}-0000-4000-8000-000000000000`, stewardDir, { name: "steward" })])
+      .merged(project, [merged(1, new Date())]);
+    const s = await start({ fake, journal, stewardDir, prMs: 100, mergedMs: 100 });
+    const t = await townWhere(s.url, (x) => houseAt(x, stewardDir)?.leads.length === 1 && houseAt(x, project)?.merged === 1);
+    expect(houseAt(t, stewardDir)).not.toHaveProperty("merged");
+  });
+});
+
 describe("the steward's house", () => {
   it("is_never_asked_for_merged_prs_so_it_never_holds_the_numbers_back", async () => {
     // Catches the steward's folder, which has no GitHub repo to read, being polled: the coin would wait on it for ever.

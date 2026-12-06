@@ -1,7 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ev, fakeClaude, houseAt, leadsOf, listed, post, postPage, pr, realDir, sleep, start, townWhere } from "./helpers.ts";
+import type { Town } from "../server/types.ts";
+import { errorLines, ev, fakeClaude, houseAt, leadsOf, listed, post, postPage, pr, realDir, sleep, start, townWhere } from "./helpers.ts";
 
 /** A folder named `name` inside `parent`, made. */
 const folder = (parent: string, ...name: string[]) => {
@@ -107,7 +108,7 @@ describe("what a house reads", () => {
     writeFileSync(join(folder(worktree, ".claude"), "phase.json"), JSON.stringify({ phase: "from the run" }));
     const s = await serve([project], [["s1", worktree]]);
     const town = await townWhere(s.url, (t) => houseAt(t, project)?.phase !== undefined);
-    expect(houseAt(town, project)!.phase).toEqual({ phase: "build" });
+    expect(houseAt(town, project)!.phase).toEqual({ phase: "build", at: expect.any(Number) });
     expect(town.houses).toHaveLength(1);
   });
 
@@ -138,5 +139,109 @@ describe("where a session, run or shell may start", () => {
     expect((await postPage(s, "/runs", { cwd: worktree, prompt: "go" })).status).toBe(201);
     expect((await postPage(s, "/runs", { cwd: web, prompt: "go" })).status).toBe(404);
     expect(s.fake.started().map((c) => c.cwd)).toEqual([project, worktree, worktree]);
+  });
+});
+
+describe("the newest phase file", () => {
+  /** Writes `<dir>/.claude/phase.json` holding `phase` (or `raw` text), last modified at `seconds` since 1970. */
+  const phaseAt = (dir: string, seconds: number, phase: string, raw?: string) => {
+    const file = join(folder(dir, ".claude"), "phase.json");
+    writeFileSync(file, raw ?? JSON.stringify({ phase, tags: { alpha: [phase] } }));
+    utimesSync(file, seconds, seconds);
+  };
+  /** A run's worktree under `project`: a folder holding a `.git` file, as git writes one. */
+  const worktreeOf = (project: string, name: string) => {
+    const dir = folder(project, ".claude", "worktrees", name);
+    writeFileSync(join(dir, ".git"), "gitdir: /elsewhere\n");
+    return dir;
+  };
+  const shown = (t: Town, project: string) => houseAt(t, project)?.phase;
+
+  it("a_session_moving_from_the_main_folder_into_its_worktree_switches_the_house_once_that_file_is_newer", async () => {
+    // Breaks if the house keeps the main checkout's old file while the build writes in a worktree.
+    const project = realDir();
+    const worktree = worktreeOf(project, "run1");
+    phaseAt(project, 1_700_000_000, "main");
+    const fake = fakeClaude();
+    const s = await serve([project], [["s1", project]], { fake });
+    const before = await townWhere(s.url, (t) => shown(t, project)?.phase === "main");
+    expect(shown(before, project)!.at).toBe(1_700_000_000_000);
+
+    phaseAt(worktree, 1_699_999_000, "older run");
+    fake.list([listed("s1", worktree)]);
+    await townWhere(s.url, (t) => leadsOf(t)[0]?.cwd === worktree);
+    await sleep(350); // a few more polls
+    expect(shown(await townWhere(s.url, () => true), project)!.phase).toBe("main");
+
+    phaseAt(worktree, 1_700_000_100, "from the run");
+    const after = await townWhere(s.url, (t) => shown(t, project)?.phase === "from the run");
+    expect(shown(after, project)!.at).toBe(1_700_000_100_000);
+  });
+
+  it("a_session_that_never_moves_leaves_the_houses_file_even_when_a_worktree_holds_a_newer_one", async () => {
+    // Breaks if a worktree nobody listed, or a read-only run, can take the house.
+    const project = realDir();
+    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(worktreeOf(project, "idle"), 1_700_000_500, "someone else's");
+    const s = await serve([project], [["s1", project]]);
+    await townWhere(s.url, (t) => leadsOf(t).length === 1);
+    await sleep(350); // a few more polls
+    expect(shown(await townWhere(s.url, () => true), project)!.phase).toBe("main");
+  });
+
+  it("an_older_worktree_file_does_not_win_and_a_tie_keeps_the_house_folders_file", async () => {
+    // Breaks if the worktree wins by being a worktree rather than by being written last.
+    const project = realDir();
+    const older = worktreeOf(project, "older");
+    const tied = worktreeOf(project, "tied");
+    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(older, 1_699_999_000, "older");
+    phaseAt(tied, 1_700_000_000, "tied");
+    const s = await serve([project], [["s1", older], ["s2", tied]]);
+    await townWhere(s.url, (t) => leadsOf(t).length === 2);
+    await sleep(350);
+    expect(shown(await townWhere(s.url, () => true), project)!.phase).toBe("main");
+  });
+
+  it("a_session_in_a_subfolder_reads_the_first_folder_up_holding_a_git_folder", async () => {
+    // Breaks if the walk up stops at the session's own folder.
+    const project = realDir();
+    const inner = folder(project, "pkg");
+    mkdirSync(join(inner, ".git"));
+    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(inner, 1_700_000_100, "pkg");
+    const s = await serve([project], [["s1", folder(inner, "src", "deep")]]);
+    expect(shown(await townWhere(s.url, (t) => shown(t, project)?.phase === "pkg"), project)!.at).toBe(1_700_000_100_000);
+  });
+
+  it("an_unreadable_newer_file_is_skipped_and_logged_once_until_it_changes", async () => {
+    // Breaks if a bad worktree file blanks the house or is logged at every poll.
+    const project = realDir();
+    const worktree = worktreeOf(project, "run1");
+    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(worktree, 1_700_000_100, "", '{"phase": "half');
+    const log = join(realDir(), "errors.log");
+    const s = await serve([project], [["s1", worktree]], { errorLog: log });
+    await townWhere(s.url, (t) => shown(t, project)?.phase === "main");
+    await sleep(500); // about five polls reading the same bad file
+    const lines = () => errorLines(log).filter((l) => l.step === "phase");
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0].message.startsWith(`${worktree}: `)).toBe(true);
+
+    phaseAt(worktree, 1_700_000_200, "fixed");
+    expect(shown(await townWhere(s.url, (t) => shown(t, project)?.phase === "fixed"), project)!.at).toBe(1_700_000_200_000);
+  });
+
+  it("the_characters_tags_come_from_the_shown_file", async () => {
+    // Breaks if the tags keep coming from the house folder's file while another file is shown.
+    const project = realDir();
+    const worktree = worktreeOf(project, "run1");
+    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(worktree, 1_700_000_100, "from the run");
+    const fake = fakeClaude();
+    fake.list([listed("s1", worktree, { name: "alpha" })]);
+    const s = await start({ projects: projectsFile([project]), fake });
+    const town = await townWhere(s.url, (t) => leadsOf(t)[0]?.tags !== undefined);
+    expect(leadsOf(town)[0].tags).toEqual(["from the run"]);
   });
 });

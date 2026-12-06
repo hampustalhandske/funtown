@@ -1,8 +1,8 @@
 import { execFileAsync } from "./agents.ts";
-import type { Parcel } from "./types.ts";
+import type { House, Parcel } from "./types.ts";
 
-/** What Funtown reads from a project's `.claude/phase.json`. */
-export type PhaseFile = { phase: string; note?: string; steps?: string[]; goal?: string; spec?: string; tags: Map<string, string[]> };
+/** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags. */
+export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string[]> };
 
 /** The state of a PR's checks (see `Parcel`). */
 export type Checks = Parcel["checks"];
@@ -43,14 +43,26 @@ function readChecks(rollup: unknown[]): { checks: Checks; redAt?: number } {
 /** The most `steps` a phase file may list. */
 const MAX_STEPS = 24;
 
+/** The ticket counts in `raw`: each of `open`, `blocked` and `done` that is a whole number of 0 or more; undefined when it keeps none. */
+function readTickets(raw: unknown): PhaseFile["tickets"] {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const counts: NonNullable<PhaseFile["tickets"]> = {};
+  for (const key of ["open", "blocked", "done"] as const) {
+    const n = (raw as Record<string, unknown>)[key];
+    if (typeof n === "number" && Number.isInteger(n) && n >= 0) counts[key] = n;
+  }
+  return Object.keys(counts).length > 0 ? counts : undefined;
+}
+
 /**
- * The phase file's `text`: its phase, its note when that is a string, its `steps` when that is a
- * list of at most 24 strings, its `goal` and `spec` when each is a string, and under `tags` each
- * role or name whose value is a list, with its string labels. Throws when the text isn't JSON
- * or has no string `phase`; other fields are ignored.
+ * The phase file's `text`, last written at `at` (ms): its phase, its note when that is a string, its `steps` when that is a
+ * list of at most 24 strings, its `goal`, `spec` and `summary` when each is a string, its `tickets` counts that are whole
+ * numbers of 0 or more, its `parked.newest` when that is a string, and under `tags` each role or name whose value is a
+ * list, with its string labels. Throws when the text isn't JSON or has no string `phase`; other fields, and a field of
+ * the wrong type, are ignored.
  */
-export function parsePhase(text: string): PhaseFile {
-  const raw = JSON.parse(text) as { phase?: unknown; note?: unknown; steps?: unknown; goal?: unknown; spec?: unknown; tags?: unknown } | null;
+export function parsePhase(text: string, at: number): PhaseFile {
+  const raw = JSON.parse(text) as Record<string, unknown> | null;
   if (typeof raw?.phase !== "string") throw new Error('the file has no string "phase"');
   const tags = new Map<string, string[]>();
   if (typeof raw.tags === "object" && raw.tags !== null) {
@@ -59,12 +71,18 @@ export function parsePhase(text: string): PhaseFile {
     }
   }
   const steps = Array.isArray(raw.steps) && raw.steps.length <= MAX_STEPS && raw.steps.every((s) => typeof s === "string");
+  const tickets = readTickets(raw.tickets);
+  const newest = (raw.parked as { newest?: unknown } | null)?.newest;
   return {
     phase: raw.phase,
     ...(typeof raw.note === "string" ? { note: raw.note } : {}),
     ...(steps ? { steps: raw.steps as string[] } : {}),
     ...(typeof raw.goal === "string" ? { goal: raw.goal } : {}),
     ...(typeof raw.spec === "string" ? { spec: raw.spec } : {}),
+    ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+    ...(tickets ? { tickets } : {}),
+    ...(typeof newest === "string" ? { parked: { newest } } : {}),
+    at,
     tags,
   };
 }

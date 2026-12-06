@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { Vector3 } from "three";
+import { kingsView } from "../../web/src/town/view.ts";
 import type { Character, House, Lead, Parcel } from "../../server/types.ts";
 import type { Drawn, InPlaced } from "../../web/src/town/interior.ts";
 import { poseOf } from "../../web/src/town/layout.ts";
@@ -71,15 +73,46 @@ describe("interior", () => {
     expect(new Set([pose("x1"), pose("x2"), pose("x3")]).size, "the three poses differ").toBe(3);
   });
 
-  test("open_parcels_sit_on_the_table_by_the_door_one_each_for_this_house", async () => {
-    const { interior, TABLE, FRONT, OBSERVER } = await load();
-    const all = interior(house([lead("a1")], { parcels: [parcel(7), parcel(5), parcel(3), parcel(2), parcel(1)] }));
-    const parcels = of(all, "parcel");
+  test("each_open_parcel_has_a_place_for_its_coin_and_its_button_but_no_spot_on_the_floor", async () => {
+    // Catches a parcel drawn on the floor: an open PR is a coin on the board, and its place is only what picks it.
+    const { interior } = await load();
+    const parcels = of(interior(house([lead("a1")], { parcels: [parcel(7), parcel(5), parcel(3), parcel(2), parcel(1)] })), "parcel");
     expect(parcels.map((p) => p.number).sort()).toEqual([1, 2, 3, 5, 7]);
     for (const p of parcels) {
       expect(p.cwd).toBe("/work/alpha");
-      expect(dist(p.at, TABLE)).toBeLessThan(dist(p.at, FRONT));
-      expect(dist(p.at, TABLE)).toBeLessThan(dist(p.at, OBSERVER));
+      expect(p, "no floor place").not.toHaveProperty("at");
+    }
+  });
+
+  test("leads_stand_beside_the_board_in_a_row_back_along_the_front_left_then_the_front_right", async () => {
+    // Catches leads in a row across the front, which stand in front of the board.
+    const { interior, BOARD_SIZE } = await load();
+    const leads = of(interior(house(Array.from({ length: 6 }, (_, i) => lead(`a${i}`)))), "lead");
+    const [left, right] = [leads.slice(0, 3), leads.slice(3)];
+    for (const l of leads) expect(Math.abs(l.at.x), l.id).toBeGreaterThan(BOARD_SIZE.width / 2);
+    for (const l of left) expect(l.at.x).toBeLessThan(0);
+    for (const l of right) expect(l.at.x).toBeGreaterThan(0);
+    expect(left.map((l) => l.at.z)).toEqual([...left.map((l) => l.at.z)].sort((a, b) => a - b));
+    expect(new Set(left.map((l) => l.at.z)).size).toBe(3);
+  });
+
+  test("from_the_kings_place_no_lead_covers_the_board_for_one_to_six_leads", async () => {
+    // Catches a lead's place that puts its figure in front of the board's picture, however many leads there are.
+    const { interior, BOARD, BOARD_HEIGHT, BOARD_SIZE } = await load();
+    const { camera } = kingsView(1440 / 900);
+    const rect = (points: Vector3[]) => {
+      const px = points.map((p) => p.clone().project(camera)).map((v) => ({ x: ((v.x + 1) / 2) * 1440, y: ((1 - v.y) / 2) * 900 }));
+      return { left: Math.min(...px.map((p) => p.x)), right: Math.max(...px.map((p) => p.x)), top: Math.min(...px.map((p) => p.y)), bottom: Math.max(...px.map((p) => p.y)) };
+    };
+    const [halfW, halfH] = [BOARD_SIZE.width / 2, BOARD_SIZE.height / 2];
+    const board = rect([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => new Vector3(BOARD.x + sx * halfW, BOARD_HEIGHT + sy * halfH, BOARD.z)));
+    for (let n = 1; n <= 6; n++) {
+      for (const l of of(interior(house(Array.from({ length: n }, (_, i) => lead(`a${i}`)))), "lead")) {
+        // A lead's figure: about a metre wide and two and a half tall, standing on its place.
+        const box = rect([-0.5, 0.5].flatMap((dx) => [0, 2.5].flatMap((y) => [-0.5, 0.5].map((dz) => new Vector3(l.at.x + dx, y, l.at.z + dz)))));
+        const apart = box.right <= board.left || box.left >= board.right || box.bottom <= board.top || box.top >= board.bottom;
+        expect(apart, `${l.id} of ${n} stands clear of the board`).toBe(true);
+      }
     }
   });
 
@@ -88,8 +121,9 @@ describe("interior", () => {
     const subs = (n: number, p: string) => Array.from({ length: n }, (_, i) => char(`${p}${i}`, { role: i % 2 ? "Plan" : "implementer" }));
     const all = interior(house([lead("a1", {}, subs(9, "x")), lead("a2", {}, subs(9, "y")), lead("a3")], { parcels: [1, 2, 3, 4, 5, 6, 7, 8].map(parcel) }));
     expect(all.length).toBe(1 + 3 + 18 + 8);
-    for (const [i, a] of all.entries()) {
-      for (const b of all.slice(i + 1)) expect(dist(a.at, b.at), `${a.kind} and ${b.kind} stand apart`).toBeGreaterThan(0.3);
+    const standing = all.filter((p): p is Exclude<InPlaced, { kind: "parcel" }> => p.kind !== "parcel");
+    for (const [i, a] of standing.entries()) {
+      for (const b of standing.slice(i + 1)) expect(dist(a.at, b.at), `${a.kind} and ${b.kind} stand apart`).toBeGreaterThan(0.3);
     }
   });
 
@@ -101,60 +135,13 @@ describe("interior", () => {
   });
 });
 
-describe("boardOf", () => {
-  const withPhase = (phase: House["phase"]) => house([], { phase });
-  const steps = ["plan", "build", "review", "merge"];
-  const states = (b: { steps: { state: string }[] }) => b.steps.map((s) => s.state);
-
-  test("steps_before_the_phase_are_done_it_is_now_the_next_is_next_and_the_rest_later", async () => {
-    const { boardOf } = await load();
-    const board = boardOf(withPhase({ phase: "build", note: "tests first", steps }));
-    expect(board.project).toBe("alpha");
-    expect(board.phase).toBe("build");
-    expect(board.note).toBe("tests first");
-    expect(board.steps).toEqual([
-      { label: "plan", state: "done" },
-      { label: "build", state: "now" },
-      { label: "review", state: "next" },
-      { label: "merge", state: "later" },
-    ]);
-  });
-
-  test("the_first_and_the_last_step_as_phase_mark_nothing_done_and_nothing_next_respectively", async () => {
-    const { boardOf } = await load();
-    expect(states(boardOf(withPhase({ phase: "plan", steps })))).toEqual(["now", "next", "later", "later"]);
-    expect(states(boardOf(withPhase({ phase: "merge", steps })))).toEqual(["done", "done", "done", "now"]);
-  });
-
-  test("a_phase_that_is_not_exactly_one_of_the_steps_marks_every_step_later", async () => {
-    const { boardOf } = await load();
-    for (const phase of ["Build", "building", "build "]) {
-      const board = boardOf(withPhase({ phase, steps }));
-      expect(board.phase).toBe(phase);
-      expect(board.steps.map((s) => s.label)).toEqual(steps);
-      expect(states(board), phase).toEqual(["later", "later", "later", "later"]);
-    }
-  });
-
-  test("a_phase_file_without_steps_gives_the_phase_and_note_and_no_steps_and_without_a_note_the_note_is_null", async () => {
-    const { boardOf } = await load();
-    expect(boardOf(withPhase({ phase: "build", note: "tests first" }))).toMatchObject({ phase: "build", note: "tests first", steps: [] });
-    expect(boardOf(withPhase({ phase: "build" }))).toMatchObject({ phase: "build", note: null, steps: [] });
-  });
-
-  test("no_phase_file_gives_a_blank_board", async () => {
-    const { boardOf } = await load();
-    expect(boardOf(house([]))).toMatchObject({ phase: null, note: null, steps: [] });
-  });
-});
-
 describe("drawn", () => {
   const leadAt = (id: string, x: number): InPlaced => ({ kind: "lead", id, colour: "#abc", pose: "work", at: { x, z: -3 } });
   const hatAt = (id: string, x: number): InPlaced => ({ kind: "hat", id, lead: "a1", colour: "#abc", hat: "cap", pose: "work", at: { x, z: 1 } });
-  const parcelAt = (number: number): InPlaced => ({ kind: "parcel", cwd: "/work/alpha", number, at: { x: 4, z: 3 } });
+  const parcelAt = (number: number): InPlaced => ({ kind: "parcel", cwd: "/work/alpha", number });
   const observer: InPlaced = { kind: "observer", at: { x: 0, z: 5.2 } };
   const idsOf = (all: InPlaced[]) => all.map((p) => (p.kind === "lead" || p.kind === "hat" ? p.id : p.kind)).sort();
-  const figure = (all: Drawn[], id: string) => all.find((p) => (p.kind === "lead" || p.kind === "hat") && p.id === id);
+  const figure = (all: Drawn[], id: string) => all.find((p): p is Extract<Drawn, { kind: "lead" | "hat" }> => (p.kind === "lead" || p.kind === "hat") && p.id === id);
 
   test("everyone_placed_is_drawn_at_their_place_and_nobody_is_marked_leaving", async () => {
     const { drawn } = await load();

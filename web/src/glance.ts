@@ -3,6 +3,9 @@ import type { House, Parcel, Town } from "../../server/types.ts";
 /** What a PR says when it is ready to look at: nothing failed or runs, no lead of its house works, and its house is not under fog. */
 export const WAITS = "waits for you";
 
+/** A PR's checks in words, as both pages and the pressed board say them. */
+export const CHECK_WORDS = { red: "checks failed", running: "checks running", green: "checks passed", none: "no checks" } as const;
+
 /** What a fire under fog says: Funtown can't be sure it still burns. */
 export const FIRE_UNDER_FOG = "failed when last read";
 
