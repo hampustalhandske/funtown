@@ -6,7 +6,7 @@ import { Figure } from "./kit/parts.tsx";
 import { ClayInk } from "./kit/clay.tsx";
 import { boardParts } from "./kit/classroom.tsx";
 import {
-  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, nextMoveAt, seatsAfter, type Drawn, type InPlaced, type Seats,
+  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, nextMoveAt, seatsAfter, wallOf, type Drawn, type InPlaced, type Seats,
 } from "./interior.ts";
 import { SEAT, SIDE_WALL_HEIGHT, WALL_HEIGHT, deskSpots, roomParts } from "./room.ts";
 import { Parts } from "./parts.tsx";
@@ -60,7 +60,7 @@ const FACE_TINT = "#f3f0ea";
 const KING_SPEED = (Math.hypot(OBSERVER.x - AISLE_END.x, OBSERVER.z - AISLE_END.z) + Math.hypot(AISLE_END.x - PRESSED.x, AISLE_END.z - PRESSED.z)) / (PRESS_MS / 1000);
 /** Every lead in the room is a cat in the captain's cap. */
 const LEAD = costumeOf(undefined, true);
-/** How far an asking worker turns from its work toward the room. */
+/** How far an asking worker turns from its work toward the king. */
 const ASK_TURN = 0.5;
 
 /** A coin's invisible target for the pointer: how far across it reaches from its middle, and how high its name plate floats above it. */
@@ -149,11 +149,11 @@ function King({ look, pressed }: { look: Avatar; pressed: boolean }) {
  * out afresh when another is (everyone at once in their places). It renders again when the next waiting move comes due.
  */
 export function useSeats(house: House | undefined): Seats {
-  const kept = useRef<{ cwd?: string; seats: Seats }>({ seats: {} });
+  const kept = useRef<{ cwd?: string; seats: Seats }>({ seats: new Map() });
   const [tick, redraw] = useState(0);
   // `tick` is the clock reaching a waiting move.
   const seats = useMemo(
-    () => (house ? seatsAfter(kept.current.cwd === house.cwd ? kept.current.seats : {}, house, Date.now()) : {}),
+    () => (house ? seatsAfter(kept.current.cwd === house.cwd ? kept.current.seats : new Map(), house, Date.now()) : new Map()),
     [house, tick],
   );
   kept.current = { cwd: house?.cwd, seats };
@@ -195,11 +195,12 @@ function useByValue<T>(value: T): T {
 }
 
 /**
- * A house's room, on its fixed floor (`ROOM`): leads at the front, workers at their stations along the walls (`useSeats`), the
+ * A house's room, on its fixed floor (`ROOM`): leads at the front left, workers at their stations along the walls (`useSeats`), the
  * whiteboard behind with its clay pieces (the cap, the crown, a coin for each open PR, the chest) and the observer at the back.
  * The room, its furniture and the board are the town's instanced parts (`Parts`, one mesh a kind) and its leads and workers
  * the town's animal folk (`FolkLayer`), so it draws as many calls however many are in it: leads standing, workers seated on
- * their stools facing their work, doing their animal's work with their arms, or standing behind a full station.
+ * their stools behind their work, facing it and the room, doing their animal's work with their arms, or standing past a full
+ * station's end.
  * Whoever is there when the room first shows sits or stands at their place; a lead or subagent that comes later walks in from
  * the door, and one that goes walks to the door holding its letter, out of reach of the pointer, and is dropped when it gets
  * there. A worker that changes station walks there. All walk the town's way (`Walker`) along `roomRoute`, and set `motion.walking`.
@@ -234,8 +235,9 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
         const leaving = p.leftAt !== undefined;
         const walking = gaitOf(walks, keyOf(p), now) !== undefined;
         const seat = !lead && !p.standing && !leaving ? SEAT : undefined;
-        // A lead faces the room; a worker its station, on the wall beside it, turned a little toward the room while it asks.
-        const work = p.at.x < 0 ? -Math.PI / 2 : Math.PI / 2;
+        // A lead faces the room; a worker faces the room too, from the wall side of its station, its work in front of it, and
+        // turns a little toward the king while it asks.
+        const work = lead ? 0 : (-wallOf(p.station) * Math.PI) / 2;
         const facing = lead ? 0 : p.pose === "queue" ? work - Math.sign(work) * ASK_TURN : work;
         return (
           <Walker at={leaving ? DOOR : p.at} facing={facing} walk={walks.get(keyOf(p))} flat>

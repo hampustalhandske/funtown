@@ -136,6 +136,15 @@ export async function watchFrames(page: Page) {
 export const frameCount = (page: Page) => page.evaluate(() => (window as unknown as Watched).__gpu.frames.length);
 /** The frames drawn from the `from`th on. */
 export const framesFrom = (page: Page, from: number) => page.evaluate((i) => (window as unknown as Watched).__gpu.frames.slice(i), from);
+/**
+ * The fewest draw calls, or instances drawn, in any frame over the next `ms`: one frame alone can vary by a few, as a folk bobs
+ * in and out of the view.
+ */
+export async function fewest(page: Page, measure: "draws" | "instances" = "draws", ms = 2000) {
+  const from = await frameCount(page);
+  await page.waitForTimeout(ms);
+  return Math.min(...(await framesFrom(page, from)).map((f) => f[measure]));
+}
 /** Waits, up to 30 s, until the page has drawn a frame. */
 export const untilDrawn = (page: Page) => page.waitForFunction(() => (window as unknown as Watched).__gpu.frames.length > 0, null, { timeout: 30_000 });
 /** Turns on timing the GPU for each frame from now on. */

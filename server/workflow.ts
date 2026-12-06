@@ -1,10 +1,11 @@
 import { execFileAsync } from "./agents.ts";
-import type { House, Parcel, Station } from "./types.ts";
+import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 
 /** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
 export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string[]>; stations: Map<string, Station> };
 
-const STATIONS: readonly string[] = ["bench", "test-bench", "bookshelf", "inspection", "planning"];
+/** Whether `value` names one of the five stations. */
+const isStation = (value: unknown): value is Station => (STATIONS as readonly unknown[]).includes(value);
 
 /** The state of a PR's checks (see `Parcel`). */
 export type Checks = Parcel["checks"];
@@ -76,7 +77,7 @@ export function parsePhase(text: string, at: number): PhaseFile {
   const stations = new Map<string, Station>();
   if (typeof raw.stations === "object" && raw.stations !== null && !Array.isArray(raw.stations)) {
     for (const [key, station] of Object.entries(raw.stations)) {
-      if (typeof station === "string" && STATIONS.includes(station)) stations.set(key, station as Station);
+      if (isStation(station)) stations.set(key, station);
     }
   }
   const steps = Array.isArray(raw.steps) && raw.steps.length <= MAX_STEPS && raw.steps.every((s) => typeof s === "string");

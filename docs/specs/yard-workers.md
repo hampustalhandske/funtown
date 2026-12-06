@@ -22,8 +22,8 @@ The house's room becomes the Yard: its helpers sit on stools at five stations al
 move between them as their work changes, and the town stops showing anyone at work.
 
 - **Five stations, along the walls,** so the aisle from the king's place to the board stays
-  clear: the bench and the test bench on the left wall, the bookshelf and inspection on the right
-  wall, then the planning table behind inspection. Each has its furniture and three stools.
+  clear: the planning table, the bench and the test bench on the right wall, inspection and the
+  bookshelf on the left wall behind the leads. Each has its furniture and three stools.
 - **Who sits where** comes from a worker's agent type: test-writer at the test bench, explorers and
   fetchers at the bookshelf, Plan at the planning table, reviewers at inspection, everyone else
   at the bench. A project's phase file may name other stations for its own agent names.
@@ -198,32 +198,39 @@ move between them as their work changes, and the town stops showing anyone at wo
   anything else the bench; else the role table.
 - **The places, in the room's own frame** (the board at the front, -z; the door at the back
   right): stations sit along the side walls in the floor band the king's camera sees. Measured
-  with spec 6's camera at 1440 by 900, the floor is in view only up to about z = 1.5 on the left
-  wall's line; so:
-  - left wall, front to back: the bench, then the test bench;
-  - right wall, front to back: the bookshelf, then inspection, then the planning table. The
-    leads stand at the front left (spec 6), so the right wall has room for three.
+  with spec 6's camera at 1440 by 900, the floor is in view only up to about z = 1.5 on the
+  walls' lines; so:
+  - right wall, front to back: the planning table, the bench, then the test bench;
+  - left wall, front to back: inspection, then the bookshelf, behind the leads.
   - Beat: the bookshelf at the back left (spec-list.md, taken on recommendation then). Taken on
     recommendation now, why: the back of the room is behind the camera's view, so a worker there
     could never be seen.
-  - Each station has three stools in a row along its wall, the worker facing the wall and its
-    work. A full station's next comers stand behind its stools, toward the aisle, in rows of
-    three; every place keeps at least 2 units from the aisle's middle line (the king's press walk
-    runs from x = 0 to x = 1.25). A crowd past two standing rows stands again from the first
-    standing place, a half step back.
-  - The bookshelf's crowd is the exception: it stands in the front-right corner beside the
-    board, ahead of its stools, in rows of three. Taken on recommendation during the build, why:
-    measured from the king's place, standing places toward the aisle at the front right cover
-    the board's lower-right corner.
-- **The leads** keep spec 6's places at the front left, but a column is two deep, not three, so
-  the bench has room behind them. The third and fourth lead stand in a second column at the front
-  left, just right of the first, still clear of the board from the king's place (spec 6's test);
-  a fifth and later stand again from the first place, a half step back. Taken on recommendation,
-  why: houses with more than two leads are rare, and the front right now holds the bookshelf.
+  - Each station's furniture stands between its workers and the aisle; its three stools stand
+    in a row behind it, on the wall side, 0.5 apart, and its workers sit on them facing the room
+    and their work, so the king sees their faces and the furniture covers at most half of them.
+    The bookshelf is a low, open bookcase, so its readers show above it. Every place keeps at
+    least 2 units from the aisle's middle line (the king's press walk runs from x = 0 to
+    x = 1.25), and no two places are nearer than 0.5.
+  - A full station's next comers stand in a row across the room just past one end of its
+    furniture, the first nearest the aisle: past the back end, but in the front-right corner for
+    the planning table, whose back end is the bench's, and in front of the bookshelf for
+    inspection, its second comer by the wall, where it hides no lead. A crowd past its row stands
+    in it again, each round a little off.
+  - Changed during the build's review, taken on recommendation, why: with the workers facing the
+    wall, the king saw only their backs, and the furniture stood behind them, hidden.
+- **The leads** keep spec 6's place at the front left, left of the board and in front of
+  inspection: the first two side by side at the front, the third between and behind them, where
+  from the king's place none hides another and no worker hides any; a fourth and later stand again
+  from the first place, a little off. Taken on recommendation, why: houses with more than two
+  leads are rare, and side by side each lead has its desk behind it.
+- **The king's place** stays spec 6's in a window as wide as 1440 by 900, where every station is
+  in view. In a narrower window the camera steps back along its line of sight until the board,
+  the first three leads and every station's stools and first standing row are in view. Changed
+  during the build's review, taken on recommendation, why: at 1024 by 768 a wall's back stools
+  were out of view.
 - **Measured** (spec 6's camera, 1440 by 900): the floor along both walls is in view from about
-  z = -3.5 to z = 1.5, so the left wall has about 3 units behind the leads for two stations and
-  the right wall about 5 for three; stools about 0.65 apart fit. The ticket checks every place by
-  projecting it through the camera, not by these numbers.
+  z = -4 to z = 1.5. The tests check every place by projecting it through the camera, not by
+  these numbers.
 - **Seating with memory:** `seatsAfter(before, house, now)` gives each worker (key: the
   character's key) its station, its place index there (stools first, then standing places) and
   when it came there. Rules:
@@ -241,10 +248,10 @@ move between them as their work changes, and the town stops showing anyone at wo
     its start.
 - **`interior(house, seats)`** places leads as spec 6 does and each worker at its seat, with its
   station and whether it sits or stands. A done subagent is not placed.
-- **Routes inside:** `roomRoute(from, to)`: from the door or a place, out to a walkway between the
-  stations' standing rows and the aisle, along it, and in to the place; never through a station's
-  footprint, a stool or the board's ledge. Workers cross the aisle only at the back, in front of
-  the king's place.
+- **Routes inside:** `roomRoute(from, to)`: from the door or a place, straight out to a corridor
+  along its side wall, behind the stools, along it, and straight in to the place; never through a
+  station's footprint, a stool or the board's ledge. Workers cross the aisle only at the back, in
+  front of the king's place.
 
 ### The room as drawn (page, `Classroom.tsx`)
 
@@ -296,11 +303,15 @@ move between them as their work changes, and the town stops showing anyone at wo
   - Beat: leaving inside characters out of the layout. Why: a placement at the door gives the
     walk out and the walk home their door for free, through `walksAfter` as it is.
 - **Who stands outside:** an asker in the line; a stuck one on the doorstep (two places by the
-  step, then further rows in front of it); a resting lead by the door (three places, then a
-  second row); the house's first working lead throwing water while its fire is handled, at one
-  fixed place in front of the house facing its roof; the Queen's yard as today. Every outside
-  place is on dry ground, on its own lot and clear of the line's places; a pure test checks it
-  for every lot.
+  step, then the rows in front of it); a resting lead by the door (three places, then the rows);
+  the house's first working lead throwing water while its fire is handled, at the rows' first
+  place, facing its roof; the Queen's yard as today. The rows hold seven, so five stuck, six
+  resting and a thrower each have a place of their own, at least 0.5 apart, the most the strip
+  in front of the door holds at every lot; a larger crowd stands in the rows again, each round a
+  little off, never on another's spot. Every outside place is on dry ground, on its own lot and
+  clear of the line's places; a pure test checks it for every lot. Changed during the build's
+  review, taken on recommendation, why: with two places in the rows, a third stuck and a fourth
+  resting lead stood on each other.
 - **`workSpots`, `ownGround` and their constants go.**
 - **Leaving:** a character that leaves the town while `inside` is dropped at once (it leaves the
   room, not the lane). One that leaves while it stands outside (resting or stuck) walks down the
@@ -399,9 +410,13 @@ phase file's `stations` says `inspection`.
   town keeps the chimney smoke for a busy house and the line at the castle for asks; the Yard adds
   the workers inside and replaces nothing else outside.
 - Taken on recommendation in this spec, each with its why:
-  - the bookshelf on the right wall, not the back left: the back is out of the camera's view;
+  - the bookshelf on the left wall, not the back left: the back is out of the camera's view;
   - three stools a station: the prototype's "a few", and three fit each wall's in-view band;
-  - leads two deep, then a second column at the front left: the right front holds the bookshelf;
+  - the leads two side by side at the front left and one between and behind them: from the
+    king's place none hides another;
+  - the workers behind their furniture, facing the room: facing the wall, they showed their backs;
+  - the king's camera stepping back in a narrow window until every station is in view;
+  - seven places in the doorway's rows, 0.5 apart: two held too few;
   - every stuck character in the town shows the sign, the loud one's rocking: one mark, one loud
     thing;
   - the leaver holds the letter the `rest` act already carries: no new part;

@@ -1,5 +1,6 @@
 /** Where a subagent works in the house's room: the five stations a phase file's `stations` map may name. */
-export type Station = "bench" | "test-bench" | "bookshelf" | "inspection" | "planning";
+export const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"] as const;
+export type Station = (typeof STATIONS)[number];
 export type Stage = "working" | "needs_you" | "done";
 export type Character = {
   id: string;

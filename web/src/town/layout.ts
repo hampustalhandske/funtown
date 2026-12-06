@@ -71,17 +71,40 @@ const inFront = (lot: Pick<Lot, "at" | "facing">, across: number, forward: numbe
  * The places outside a house, in its frame (across, forward; see `houseToWorld`), all within the strip of ground in front of the
  * door that is dry and on its own lot at every lot of the ring. Its stuck sit on the step: one left of the door, one out in
  * front of it. Its resting leads stand right of the door, three side by side. The thrower of a handled fire, and the stuck and
- * resting the step and the porch have no room for, take the places of the `rows` in turn, a second row out in front. Its parcels
- * lie left of the door. Everything that works is inside, at the door.
+ * resting the step and the porch have no room for, take the places of the `rows` in turn: the second row out in front first,
+ * then the ends of the first. Every place is at least 0.5 from every other, which makes room for five stuck, six resting and a
+ * thrower at once, the most the strip holds at that spacing (it is about 3.8 wide by the door and 2 wide out in front, where
+ * the next lot, the shore or the line comes near at some lot of the ring). A larger crowd stands in the rows again, each round
+ * a little off along the row's own `again` (`again`). Its parcels lie left of the door. Everything that works is inside, at the
+ * door.
  */
 const DOORWAY = {
   stuck: [[DOOR.across - 0.45, DOOR.forward + 0.25], [DOOR.across, DOOR.forward + 0.88]],
-  rest: { across: DOOR.across + 0.45, forward: DOOR.forward + 0.3, step: 0.75, room: 3 },
-  rows: [[DOOR.across + 0.83, DOOR.forward + 0.88], [DOOR.across + 1.58, DOOR.forward + 0.88]],
+  rest: { across: DOOR.across + 0.45, forward: DOOR.forward + 0.3, step: 0.5, room: 3 },
+  rows: [
+    { at: [DOOR.across + 1.0, DOOR.forward + 0.88], again: [-0.4, 0] },
+    { at: [DOOR.across + 0.5, DOOR.forward + 0.88], again: [-0.4, 0] },
+    { at: [DOOR.across + 1.5, DOOR.forward + 0.88], again: [-0.4, 0] },
+    { at: [DOOR.across + 2.0, DOOR.forward + 0.88], again: [-0.4, 0] },
+    { at: [DOOR.across + 1.95, DOOR.forward + 0.3], again: [-0.4, 0] },
+    { at: [DOOR.across - 0.92, DOOR.forward + 0.44], again: [0.4, 0] },
+    { at: [DOOR.across + 2.36, DOOR.forward + 0.07], again: [-0.28, 0.28] },
+  ],
   parcel: { across: DOOR.across - 1.0, forward: DOOR.forward - 0.1, step: 0.55 },
 } as const;
 
-/** The k-th resting lead by a house's door: three right of the door, the first close by. */
+/**
+ * The rows' place for the k-th who stands in them: each in turn, then again from the first, each round moved along the place's
+ * own `again` by a share that grows with the round (a half, two thirds, three quarters...) but never reaches all of it, so no
+ * two rounds meet and none leaves the strip.
+ */
+const again = (k: number): [number, number] => {
+  const [{ at: [across, forward], again: [a, f] }, round] = [DOORWAY.rows[k % DOORWAY.rows.length], Math.floor(k / DOORWAY.rows.length)];
+  const share = round / (round + 1);
+  return [across + a * share, forward + f * share];
+};
+
+/** The k-th resting lead by a house's door: three right of the door, side by side, the first close by. */
 const porch = (lot: Pick<Lot, "at" | "facing">, k: number) => inFront(lot, DOORWAY.rest.across + DOORWAY.rest.step * k, DOORWAY.rest.forward);
 /** The k-th parcel at a house's door: three in a row left of it, the rest in rows in front of them. */
 const doorstep = (lot: Lot, k: number) => {
@@ -123,15 +146,15 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
    */
   const settle = (house: House, i: number | "yard", leads: House["leads"], colour: string, asLeads: boolean) => {
     const lot = i === "yard" ? { at: YARD_AT, facing: CASTLE_TURN } : lots[i];
-    // A handled fire takes one thrower, the house's first working lead, who takes the first place of the second row.
+    // A handled fire takes one thrower, the house's first working lead, who takes the rows' first place.
     const handled = i !== "yard" && fireOf(house, now, loud) === "handled" && asLeads && leads.some((l) => l.stage === "working");
     let thrower = handled;
-    // How many are placed in the yard, on the porch, on the step, and in the second row; a crowd bigger than a place's room stands again from its first.
+    // How many are placed in the yard, on the porch, on the step, and in the rows, which take whoever the porch and the step have no room for.
     const count = { yard: 0, rest: 0, stuck: 0, row: handled ? 1 : 0 };
-    const row = () => DOORWAY.rows[count.row++ % DOORWAY.rows.length];
+    const row = () => again(count.row++);
     const spotOf = (pose: FolkPose): Spot => {
       if (i === "yard") return yardSpot(count.yard++);
-      if (pose === "bucket") return inFront(lot, ...DOORWAY.rows[0]);
+      if (pose === "bucket") return inFront(lot, ...DOORWAY.rows[0].at);
       if (pose === "stuck") return inFront(lot, ...(count.stuck < DOORWAY.stuck.length ? DOORWAY.stuck[count.stuck++] : row()));
       if (pose === "rest") return count.rest < DOORWAY.rest.room ? porch(lot, count.rest++) : inFront(lot, ...row());
       return doorOf(lot);

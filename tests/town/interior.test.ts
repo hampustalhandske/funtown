@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { Vector3 } from "three";
 import { kingsView } from "../../web/src/town/view.ts";
-import type { Character, House, Lead, Parcel } from "../../server/types.ts";
+import { STATIONS, type Character, type House, type Lead, type Parcel } from "../../server/types.ts";
 import type { Drawn, InPlaced } from "../../web/src/town/interior.ts";
-import { keyOf, poseOf } from "../../web/src/town/layout.ts";
+import { keyOf, poseOf, type Spot } from "../../web/src/town/layout.ts";
+import { furnitureOf, SEAT } from "../../web/src/town/room.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";
 
 const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
@@ -20,19 +21,45 @@ const of = <K extends InPlaced["kind"]>(all: InPlaced[], kind: K) => all.filter(
 /** The places of a room just opened on `h`: everyone seated at once. */
 const seated = async (h: House) => {
   const { interior, seatsAfter } = await load();
-  return interior(h, seatsAfter({}, h, 0));
+  return interior(h, seatsAfter(new Map(), h, 0));
 };
-const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"] as const;
 /** A house whose lead a1 has `n` workers at each station, sent there by the phase file's `station`. */
 const crowd = (n: number) => house([lead("a1", {}, STATIONS.flatMap((station) => Array.from({ length: n }, (_, i) => char(`${station}${i}`, { station }))))]);
 /** `h` with three more leads, four in all. */
 const withLeads = (h: House): House => ({ ...h, leads: [...h.leads, ...[2, 3, 4].map((i) => lead(`a${i}`))] });
 
-/** Where `points` land in a 1440 by 900 window from the king's place: their box, in pixels from its left and top. */
-const onScreen = (points: Vector3[]) => {
-  const { camera } = kingsView(1440 / 900);
-  const px = points.map((p) => p.clone().project(camera)).map((v) => ({ x: ((v.x + 1) / 2) * 1440, y: ((1 - v.y) / 2) * 900 }));
+type Box = { left: number; right: number; top: number; bottom: number };
+/** Where `points` land in a `width` by `height` window (1440 by 900 unless given) from the king's place: their box, in pixels from its left and top. */
+const onScreen = (points: Vector3[], width = 1440, height = 900): Box => {
+  const { camera } = kingsView(width / height);
+  const px = points.map((p) => p.clone().project(camera)).map((v) => ({ x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height }));
   return { left: Math.min(...px.map((p) => p.x)), right: Math.max(...px.map((p) => p.x)), top: Math.min(...px.map((p) => p.y)), bottom: Math.max(...px.map((p) => p.y)) };
+};
+/** A figure's size: about 0.6 across, its top a seated worker's head (its stool's seat and a tall animal), a standing worker's, or a lead's (a cat). */
+const RADIUS = 0.3;
+const TOP = { seated: SEAT + 1.5, standing: 1.5, lead: 1.45 };
+/** The box of a figure standing on `at`, `tall` high, round as its body is, in a `width` by `height` window. */
+const figureBox = (at: Spot, tall: number, width = 1440, height = 900) =>
+  onScreen([0, tall].flatMap((y) => Array.from({ length: 8 }, (_, k) => new Vector3(at.x + RADIUS * Math.cos((k * Math.PI) / 4), y, at.z + RADIUS * Math.sin((k * Math.PI) / 4)))), width, height);
+/** How far `at`, `y` up, is from the king's camera at 1440 by 900: the nearer figure is drawn in front. */
+const depthOf = (at: Spot, y: number) => kingsView(1440 / 900).camera.position.distanceTo(new Vector3(at.x, y, at.z));
+/** The share of box `a` that `boxes` cover together, sampled on a 40 by 40 grid. */
+const coveredBy = (a: Box, boxes: Box[]) => {
+  let hit = 0;
+  for (let i = 0; i < 40; i++) {
+    for (let j = 0; j < 40; j++) {
+      const [x, y] = [a.left + ((i + 0.5) / 40) * (a.right - a.left), a.top + ((j + 0.5) / 40) * (a.bottom - a.top)];
+      if (boxes.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)) hit++;
+    }
+  }
+  return hit / 1600;
+};
+const inside = (b: Box, width: number, height: number) => b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height;
+/** A house whose lead a1 has every station full to its last standing place, and `more` leads besides. */
+const full = async (more = 0) => {
+  const { STOOLS, standingRoom } = await load();
+  const workers = STATIONS.flatMap((station) => Array.from({ length: STOOLS + standingRoom(station) }, (_, i) => char(`${station}${i}`, { station })));
+  return house([lead("a1", {}, workers), ...Array.from({ length: more }, (_, i) => lead(`a${i + 2}`))]);
 };
 /** Whether a figure `half` wide each way and `tall` high, standing on `at`, is clear of the board's face from the king's place. */
 const clearOfBoard = async (at: { x: number; z: number }, half: number, tall: number) => {
@@ -77,43 +104,60 @@ describe("interior", () => {
     });
   });
 
-  test("the_bench_and_test_bench_line_the_left_wall_and_the_bookshelf_inspection_and_planning_table_the_right_front_to_back", async () => {
+  test("the_planning_table_the_bench_and_the_test_bench_line_the_right_wall_and_inspection_and_the_bookshelf_the_left_front_to_back", async () => {
     // Catches a station on the wrong wall or out of order.
     const hats = of(await seated(crowd(1)), "hat");
     const at = (station: string) => hats.find((h) => h.station === station)!.at;
-    for (const station of ["bench", "test-bench"]) expect(at(station).x, station).toBeLessThan(0);
-    for (const station of ["bookshelf", "inspection", "planning"]) expect(at(station).x, station).toBeGreaterThan(0);
+    for (const station of ["planning", "bench", "test-bench"]) expect(at(station).x, station).toBeGreaterThan(0);
+    for (const station of ["inspection", "bookshelf"]) expect(at(station).x, station).toBeLessThan(0);
+    expect(at("planning").z).toBeLessThan(at("bench").z);
     expect(at("bench").z).toBeLessThan(at("test-bench").z);
-    expect(at("bookshelf").z).toBeLessThan(at("inspection").z);
-    expect(at("inspection").z).toBeLessThan(at("planning").z);
+    expect(at("inspection").z).toBeLessThan(at("bookshelf").z);
   });
 
-  test("three_sit_along_a_stations_wall_and_the_rest_stand_behind_them_toward_the_aisle_two_units_clear_of_its_middle", async () => {
-    // Catches a crowd that spills into the aisle the king walks up to the board, or a fourth worker squeezed onto a stool.
-    const { STOOLS } = await load();
-    const hats = of(await seated(crowd(15)), "hat");
+  test("three_sit_in_a_row_on_the_wall_side_of_their_stations_furniture_and_every_place_keeps_two_units_clear_of_the_aisle", async () => {
+    // Catches a worker between its furniture and the aisle (from the king's place it hides its work), a fourth worker squeezed
+    // onto a stool, and a crowd that spills into the aisle the king walks up to the board.
+    const { STOOLS, wallOf } = await load();
+    const hats = of(await seated(crowd(9)), "hat");
     for (const station of STATIONS) {
       const here = hats.filter((h) => h.station === station);
-      const [sitting, standing] = [here.filter((h) => !h.standing), here.filter((h) => h.standing)];
+      const sitting = here.filter((h) => !h.standing);
       expect(sitting.map((h) => h.id), station).toEqual(Array.from({ length: STOOLS }, (_, i) => `${station}${i}`));
-      expect(new Set(sitting.map((h) => h.at.x)).size, `${station}'s stools are along its wall`).toBe(1);
-      if (station !== "bookshelf") {
-        for (const h of standing) expect(Math.abs(h.at.x), `${h.id} stands nearer the aisle`).toBeLessThan(Math.abs(sitting[0].at.x));
+      expect(new Set(sitting.map((h) => h.at.x)).size, `${station}'s stools are in a row along its wall`).toBe(1);
+      const { x0, x1, z0, z1 } = furnitureOf(station);
+      const wall = wallOf(station);
+      for (const h of sitting) {
+        expect(wall * h.at.x, `${h.id} sits on the wall side of its furniture`).toBeGreaterThan(Math.max(wall * x0, wall * x1));
+        expect(h.at.z, `${h.id} sits behind its furniture`).toBeGreaterThan(z0);
+        expect(h.at.z, `${h.id} sits behind its furniture`).toBeLessThan(z1);
       }
       for (const h of here) expect(Math.abs(h.at.x), `${h.id} keeps clear of the aisle`).toBeGreaterThanOrEqual(2);
     }
   });
 
-  test("the_bookshelfs_crowd_stands_in_the_front_right_corner_beside_the_board_ahead_of_its_stools", async () => {
-    // Catches the bookshelf's crowd standing toward the aisle, where from the king's place it hides the board's lower right corner.
-    const { BOARD, BOARD_SIZE, STOOLS } = await load();
-    const here = of(await seated(crowd(9)), "hat").filter((h) => h.station === "bookshelf");
-    const front = Math.min(...here.filter((h) => !h.standing).map((h) => h.at.z));
-    expect(here.filter((h) => h.standing)).toHaveLength(9 - STOOLS);
-    for (const h of here.filter((h) => h.standing)) {
-      expect(h.at.x, `${h.id} right of the board`).toBeGreaterThan(BOARD.x + BOARD_SIZE.width / 2);
-      expect(h.at.z, `${h.id} ahead of the stools`).toBeLessThan(front);
-      expect(h.at.z, `${h.id} in front of the front wall`).toBeGreaterThan(BOARD.z);
+  test("from_the_kings_place_at_1440_by_900_no_stations_furniture_is_more_than_half_hidden_by_its_seated_workers", async () => {
+    // Catches workers sat between the camera and their work: from the king's place the bench, the shelf or the stand is hidden.
+    const hats = of(await seated(crowd(3)), "hat");
+    for (const station of STATIONS) {
+      const { x0, x1, z0, z1, height } = furnitureOf(station);
+      const furniture = onScreen([x0, x1].flatMap((x) => [0, height].flatMap((y) => [z0, z1].map((z) => new Vector3(x, y, z)))));
+      const workers = hats.filter((h) => h.station === station).map((h) => figureBox(h.at, TOP.seated));
+      expect(workers, station).toHaveLength(3);
+      expect(coveredBy(furniture, workers), `${station}'s furniture hidden`).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test("from_the_kings_place_each_bookshelf_reader_standing_shows_more_than_half_beside_the_seated_ones", async () => {
+    // Catches readers standing behind the seated ones, where only their hats show and a hover finds a seated one.
+    const { standingRoom } = await load();
+    const hats = of(await seated(await full()), "hat");
+    const sitting = hats.filter((h) => !h.standing);
+    const readers = hats.filter((h) => h.station === "bookshelf" && h.standing);
+    expect(readers).toHaveLength(standingRoom("bookshelf"));
+    for (const r of readers) {
+      const nearer = sitting.filter((h) => depthOf(h.at, 1) < depthOf(r.at, 1)).map((h) => figureBox(h.at, TOP.seated));
+      expect(coveredBy(figureBox(r.at, TOP.standing), nearer), `${r.id} at ${r.at.x}, ${r.at.z}`).toBeLessThan(0.5);
     }
   });
 
@@ -147,18 +191,22 @@ describe("interior", () => {
     }
   });
 
-  test("leads_stand_two_deep_at_the_front_left_then_in_a_second_column_just_right_of_the_first_then_again_a_half_step_back", async () => {
-    // Catches a lead column three deep, which stands on the bench's stools, or leads at the front right, where the bookshelf is.
+  test("the_first_two_leads_stand_side_by_side_at_the_front_left_the_third_between_and_behind_them_and_later_ones_again_a_little_off", async () => {
+    // Catches leads off the front left (spec 6's place), a third lead in line behind another (it would hide it), and a fourth
+    // exactly on the first's spot.
     const { BOARD_SIZE } = await load();
     const leads = of(await seated(house(Array.from({ length: 6 }, (_, i) => lead(`a${i}`)))), "lead");
     for (const l of leads) expect(l.at.x, l.id).toBeLessThan(-BOARD_SIZE.width / 2);
     const [a0, a1, a2, a3, a4, a5] = leads.map((l) => l.at);
-    expect([a1.x, a1.z > a0.z]).toEqual([a0.x, true]);
-    expect(a2.x - a0.x).toBeGreaterThan(0.5);
-    expect(a2.x - a0.x).toBeLessThan(1);
-    expect([a3.x, a3.z > a2.z]).toEqual([a2.x, true]);
-    expect([a4.x, a4.z > a0.z, a4.z < a1.z]).toEqual([a0.x, true, true]);
-    expect(a5.x).toBe(a1.x);
+    expect(a1.z).toBe(a0.z);
+    expect(a0.x - a1.x).toBeGreaterThan(0.6);
+    expect(a2.z).toBeGreaterThan(a0.z);
+    expect(a2.x).toBeLessThan(a0.x);
+    expect(a2.x).toBeGreaterThan(a1.x);
+    for (const [later, first] of [[a3, a0], [a4, a1], [a5, a2]]) {
+      expect(dist(later, first), "near its first place").toBeLessThan(0.5);
+      expect(dist(later, first), "never on it").toBeGreaterThan(0.1);
+    }
   });
 
   test("from_the_kings_place_no_lead_covers_the_board_for_one_to_six_leads", async () => {
@@ -191,19 +239,54 @@ describe("interior", () => {
     expect(covering).toEqual([]);
   });
 
-  test("no_two_things_share_a_place_even_in_a_crowded_room", async () => {
-    const all = await seated({ ...withLeads(crowd(9)), parcels: [1, 2, 3, 4, 5, 6, 7, 8].map(parcel) });
-    expect(all.length).toBe(1 + 4 + 45 + 8);
+  test("no_two_places_are_closer_than_half_a_unit_with_three_leads_and_every_station_full_to_its_last_standing_place", async () => {
+    // Catches a lead on a stander's spot, a stander squeezed against a stool, and two standing places that touch.
+    const all = (await seated(await full(2))).filter((p) => p.kind === "lead" || p.kind === "hat");
+    for (const [i, a] of all.entries()) {
+      for (const b of all.slice(i + 1)) expect(dist(a.at, b.at), `${keyOf(a)} and ${keyOf(b)}`).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    }
+  });
+
+  test("past_its_standing_places_a_crowd_stands_again_a_little_off_them_never_on_another_and_so_do_leads_past_three", async () => {
+    const crowded = withLeads(crowd(9));
+    const all = await seated({ ...crowded, leads: [...crowded.leads, lead("a5"), lead("a6")], parcels: [1, 2, 3, 4, 5, 6, 7, 8].map(parcel) });
+    expect(all.length).toBe(1 + 6 + 45 + 8);
     const standing = all.filter((p): p is Exclude<InPlaced, { kind: "parcel" }> => p.kind !== "parcel");
     for (const [i, a] of standing.entries()) {
-      for (const b of standing.slice(i + 1)) expect(dist(a.at, b.at), `${keyOf(a)} and ${keyOf(b)} stand apart`).toBeGreaterThan(0.3);
+      for (const b of standing.slice(i + 1)) expect(dist(a.at, b.at), `${keyOf(a)} and ${keyOf(b)} stand apart`).toBeGreaterThan(0.1);
+    }
+  });
+
+  test("from_the_kings_place_no_other_figure_is_drawn_over_a_leads_body_with_one_to_three_leads_and_every_station_full", async () => {
+    // Catches a worker or a stander between the camera and a lead, where a click on the lead picks it instead.
+    for (let n = 1; n <= 3; n++) {
+      const figures = (await seated(await full(n - 1))).filter((p) => p.kind === "lead" || p.kind === "hat");
+      for (const l of figures.filter((p) => p.kind === "lead")) {
+        const point = onScreen([new Vector3(l.at.x, TOP.lead / 2, l.at.z)]);
+        const over = figures.filter((p) => p !== l && depthOf(p.at, 1) < depthOf(l.at, 1)).filter((p) => {
+          const b = figureBox(p.at, p.kind === "lead" ? TOP.lead : p.standing ? TOP.standing : TOP.seated);
+          return point.left >= b.left && point.left <= b.right && point.top >= b.top && point.top <= b.bottom;
+        });
+        expect(over.map(keyOf), `${l.id} of ${n}`).toEqual([]);
+      }
+    }
+  });
+
+  test("from_the_kings_place_in_a_1024_by_768_window_every_lead_seat_and_first_standing_place_is_in_view", async () => {
+    // Catches a narrow window that keeps the board in view but cuts off the stations at its sides (CI's screen is 1024 by 768).
+    for (const [width, height] of [[1024, 768], [1280, 720], [1440, 900]]) {
+      for (const p of await seated(await full(2))) {
+        if (p.kind !== "hat" && p.kind !== "lead") continue;
+        const box = figureBox(p.at, p.kind === "lead" ? TOP.lead : p.standing ? TOP.standing : TOP.seated, width, height);
+        expect(inside(box, width, height), `${keyOf(p)} at ${p.at.x}, ${p.at.z} in ${width} by ${height}`).toBe(true);
+      }
     }
   });
 
   test("the_same_house_and_seats_give_the_same_places_on_every_call", async () => {
     const { interior, seatsAfter } = await load();
     const h = house([lead("a1", {}, [char("x1", { role: "Plan" }), char("x2")]), lead("a2")], { parcels: [parcel(2), parcel(1)] });
-    const seats = seatsAfter({}, h, 0);
+    const seats = seatsAfter(new Map(), h, 0);
     expect(interior(h, seats)).toEqual(interior(structuredClone(h), structuredClone(seats)));
     expect(interior(h, seats)).toEqual(interior(h, seats));
   });
@@ -244,29 +327,39 @@ describe("seatsAfter", () => {
 
   test("the_first_seating_seats_everyone_at_its_station_in_house_order_from_now", async () => {
     const { seatsAfter } = await load();
-    const seats = seatsAfter({}, house([lead("a1", {}, [char("b0"), char("p0", { role: "Plan" })]), lead("a2", {}, [char("b1"), char("gone", { stage: "done" })])]), T);
-    expect(seats).toEqual({
+    const seats = seatsAfter(new Map(), house([lead("a1", {}, [char("b0"), char("p0", { role: "Plan" })]), lead("a2", {}, [char("b1"), char("gone", { stage: "done" })])]), T);
+    expect(Object.fromEntries(seats)).toEqual({
       b0: { station: "bench", index: 0, since: T }, p0: { station: "planning", index: 0, since: T }, b1: { station: "bench", index: 1, since: T },
     });
+  });
+
+  test("a_worker_whose_id_is_an_objects_own_key_name_gets_its_seat_like_any_other", async () => {
+    // Catches seats kept in a plain object, where an id such as `__proto__` sets its prototype instead of a seat, and the next
+    // comer takes its stool.
+    const { seatsAfter, interior } = await load();
+    const h = room(char("__proto__", { role: "Plan" }), char("constructor", { role: "Plan" }), char("x", { role: "Plan" }));
+    const seats = seatsAfter(new Map(), h, T);
+    expect(of(interior(h, seats), "hat").map((p) => [p.id, p.station, p.standing])).toEqual([["__proto__", "planning", false], ["constructor", "planning", false], ["x", "planning", false]]);
+    expect(new Set([...seats.values()].map((s) => s.index)).size).toBe(3);
   });
 
   test("a_leaver_is_dropped_at_once_nobody_shifts_up_and_the_next_comer_fills_the_gap", async () => {
     // Catches a crowd that shuffles along when a neighbour leaves, or a newcomer that stands while a stool is free.
     const { seatsAfter } = await load();
     const [b0, b1, b2] = at("general-purpose", 3);
-    const first = seatsAfter({}, room(b0, b1, b2), T);
+    const first = seatsAfter(new Map(), room(b0, b1, b2), T);
     const after = seatsAfter(first, room(b0, b2), T + 1);
-    expect(after).toEqual({ [b0.id]: first[b0.id], [b2.id]: first[b2.id] });
+    expect(Object.fromEntries(after)).toEqual({ [b0.id]: first.get(b0.id), [b2.id]: first.get(b2.id) });
     const comer = char("new", { role: "claude" });
-    expect(seatsAfter(after, room(b0, b2, comer), T + 2).new).toEqual({ station: "bench", index: 1, since: T + 2 });
+    expect(seatsAfter(after, room(b0, b2, comer), T + 2).get("new")).toEqual({ station: "bench", index: 1, since: T + 2 });
   });
 
   test("the_next_comer_at_a_full_station_stands_behind_its_stools", async () => {
     const { seatsAfter, STOOLS } = await load();
     const crowd = at("Explore", STOOLS + 2);
-    const seats = seatsAfter({}, room(...crowd), T);
-    expect(crowd.map((c) => seats[c.id].index)).toEqual(Array.from({ length: STOOLS + 2 }, (_, i) => i));
-    expect(seatsAfter(seats, room(...crowd, char("late", { role: "explorer" })), T + 5).late.index).toBe(STOOLS + 2);
+    const seats = seatsAfter(new Map(), room(...crowd), T);
+    expect(crowd.map((c) => seats.get(c.id)!.index)).toEqual(Array.from({ length: STOOLS + 2 }, (_, i) => i));
+    expect(seatsAfter(seats, room(...crowd, char("late", { role: "explorer" })), T + 5).get("late")!.index).toBe(STOOLS + 2);
   });
 
   test("a_worker_whose_station_changes_stays_for_its_20_s_then_moves_to_the_lowest_free_index_there", async () => {
@@ -275,36 +368,36 @@ describe("seatsAfter", () => {
     expect(MIN_STAY_MS).toBe(20_000);
     const tester = char("t0", { role: "test-writer" });
     const coder = char("i0", { role: "implementer", edit: "code" });
-    const first = seatsAfter({}, room(tester, coder), T);
+    const first = seatsAfter(new Map(), room(tester, coder), T);
     const testing = { ...coder, edit: "test" as const };
     const early = seatsAfter(first, room(tester, testing), T + MIN_STAY_MS - 1);
-    expect(early.i0).toEqual({ station: "bench", index: 0, since: T });
+    expect(early.get("i0")).toEqual({ station: "bench", index: 0, since: T });
     const moved = seatsAfter(early, room(tester, testing), T + MIN_STAY_MS);
-    expect(moved.i0).toEqual({ station: "test-bench", index: 1, since: T + MIN_STAY_MS });
-    expect(moved.t0).toEqual(first.t0);
+    expect(moved.get("i0")).toEqual({ station: "test-bench", index: 1, since: T + MIN_STAY_MS });
+    expect(moved.get("t0")).toEqual(first.get("t0"));
   });
 
   test("only_the_newest_wanted_station_counts_while_a_worker_waits", async () => {
     // Catches a worker that walks to a station it has already left behind.
     const { seatsAfter, MIN_STAY_MS } = await load();
     const coder = char("i0", { role: "implementer", edit: "code" });
-    let seats = seatsAfter({}, room(coder), T);
+    let seats = seatsAfter(new Map(), room(coder), T);
     seats = seatsAfter(seats, room({ ...coder, edit: "test" }), T + 5000);
     seats = seatsAfter(seats, room(coder), T + 10_000);
-    expect(seatsAfter(seats, room(coder), T + MIN_STAY_MS + 1).i0).toEqual({ station: "bench", index: 0, since: T });
+    expect(seatsAfter(seats, room(coder), T + MIN_STAY_MS + 1).get("i0")).toEqual({ station: "bench", index: 0, since: T });
   });
 
   test("an_asking_or_stuck_worker_never_moves_and_moves_at_once_when_it_works_again_after_its_20_s", async () => {
     // Catches an asker or a stuck worker that is somewhere else when the user comes to help.
     const { seatsAfter, MIN_STAY_MS } = await load();
     const coder = char("i0", { role: "implementer", edit: "code" });
-    const first = seatsAfter({}, room(coder), T);
+    const first = seatsAfter(new Map(), room(coder), T);
     for (const over of [{ stage: "needs_you" as const, needs: "permission", since: T }, { stage: "needs_you" as const, needs: "stuck", reason: "rate limit", since: T }]) {
       const waiting = seatsAfter(first, room({ ...coder, edit: "test", ...over }), T + 60_000);
-      expect(waiting.i0, over.needs).toEqual(first.i0);
-      expect(seatsAfter(waiting, room({ ...coder, edit: "test" }), T + 61_000).i0).toEqual({ station: "test-bench", index: 0, since: T + 61_000 });
+      expect(waiting.get("i0"), over.needs).toEqual(first.get("i0"));
+      expect(seatsAfter(waiting, room({ ...coder, edit: "test" }), T + 61_000).get("i0")).toEqual({ station: "test-bench", index: 0, since: T + 61_000 });
     }
-    expect(seatsAfter(first, room({ ...coder, edit: "test" }), T + MIN_STAY_MS - 1).i0).toEqual(first.i0);
+    expect(seatsAfter(first, room({ ...coder, edit: "test" }), T + MIN_STAY_MS - 1).get("i0")).toEqual(first.get("i0"));
   });
 });
 
@@ -315,7 +408,7 @@ describe("nextMoveAt", () => {
     const { seatsAfter, nextMoveAt, MIN_STAY_MS } = await load();
     const coder = char("i0", { role: "implementer", edit: "code" });
     const other = char("i1", { role: "implementer", edit: "code" });
-    const later = seatsAfter(seatsAfter({}, house([lead("a1", {}, [coder])]), T), house([lead("a1", {}, [coder, other])]), T + 3000);
+    const later = seatsAfter(seatsAfter(new Map(), house([lead("a1", {}, [coder])]), T), house([lead("a1", {}, [coder, other])]), T + 3000);
     const calm = house([lead("a1", {}, [coder, other])]);
     expect(nextMoveAt(later, calm, T + 4000)).toBe(Infinity);
     const both = house([lead("a1", {}, [{ ...coder, edit: "test" }, { ...other, edit: "test" }])]);

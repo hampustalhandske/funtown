@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { frameCount, framesFrom, watchFrames } from "./frames.ts";
+import { fewest, watchFrames } from "./frames.ts";
 import { item, lead, red, stubStream, town, visibleWords, waiting, watchProblems, withPrs } from "./stream.ts";
 
 const NOW = Date.now();
@@ -56,9 +56,7 @@ test("stuck_leads_on_their_doorstep_draw_the_stop_sign_in_the_same_two_calls_how
   await expect(item(page, /^lead-2, /)).toBeVisible();
   const settled = async () => {
     await page.waitForTimeout(2000);
-    const from = await frameCount(page);
-    await page.waitForTimeout(2000);
-    return Math.min(...(await framesFrom(page, from)).map((f) => f.draws));
+    return fewest(page);
   };
   const resting = await settled();
   stream.send(crowd(1));

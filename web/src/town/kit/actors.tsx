@@ -3,7 +3,6 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { Group } from "three";
 import type { Spot } from "../layout.ts";
-import { WALK_SPEED } from "../folk.ts";
 import { motion } from "../Pace.tsx";
 
 // Plates go in their own element beside the React root: drei's default target changes once the canvas connects.
@@ -12,15 +11,12 @@ export const plates = { current: document.getElementById("plates")! };
 /** The shortest signed turn from angle `from` to `to`. */
 export const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-type MoverProps = { to: Spot; from?: Spot; speed?: number; facing: number; children: ReactNode };
+type MoverProps = { to: Spot; speed: number; facing: number; children: ReactNode };
 
-/**
- * Walks its children to `to` at `speed` units a second, facing the way it goes, then turns to `facing`; it appears at `from`,
- * else at its first `to`.
- */
-export function Mover({ to, from, speed = WALK_SPEED, facing, children }: MoverProps) {
+/** Walks its children to `to` at `speed` units a second, facing the way it goes, then turns to `facing`; it appears at its first `to`. */
+export function Mover({ to, speed, facing, children }: MoverProps) {
   const ref = useRef<Group>(null);
-  const [start] = useState({ ...(from ?? to), facing });
+  const [start] = useState({ ...to, facing });
   useFrame(({ clock }, delta) => {
     const g = ref.current!;
     const dt = Math.min(delta, 0.1);
@@ -39,12 +35,15 @@ export function Mover({ to, from, speed = WALK_SPEED, facing, children }: MoverP
   return <group ref={ref} position={[start.x, 0, start.z]} rotation-y={start.facing}>{children}</group>;
 }
 
-/** A gentle up-and-down at its own pace, so a crowd doesn't move in step. */
-export function Bob({ speed = 2, height = 0.03, children }: { speed?: number; height?: number; children: ReactNode }) {
+/** How high `Bob` lifts its children at the top of its swing. */
+const BOB_HEIGHT = 0.06;
+
+/** A gentle up-and-down, `speed` radians a second from a start of its own, so a crowd doesn't move in step. */
+export function Bob({ speed, children }: { speed: number; children: ReactNode }) {
   const ref = useRef<Group>(null);
   const [phase] = useState(() => Math.random() * Math.PI * 2);
   useFrame(({ clock }) => {
-    ref.current!.position.y = (Math.sin(clock.elapsedTime * speed + phase) + 1) * height;
+    ref.current!.position.y = ((Math.sin(clock.elapsedTime * speed + phase) + 1) / 2) * BOB_HEIGHT;
   });
   return <group ref={ref}>{children}</group>;
 }

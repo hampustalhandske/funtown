@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { frameCount, framesFrom, untilDrawn, watchFrames } from "./frames.ts";
+import { expect, test } from "@playwright/test";
+import { fewest, untilDrawn, watchFrames } from "./frames.ts";
 import { house, item, lead, panel, stubStream, town, waiting } from "./stream.ts";
 
 // Nobody works in front of a house: a working lead or helper is inside, not drawn. The town is a canvas, so these read the
@@ -34,13 +34,6 @@ test("a_resting_character_stands_by_its_door_and_says_nothing_of_being_inside", 
   await expect(item(page, /^lead-alpha,/)).not.toHaveAccessibleName(/inside/);
 });
 
-/** The fewest draw calls in any frame over the next 2 s: a folk bobbing in and out of the view changes one frame by a few. */
-async function fewestDraws(page: Page) {
-  const from = await frameCount(page);
-  await page.waitForTimeout(2000);
-  return Math.min(...(await framesFrom(page, from)).map((f) => f.draws));
-}
-
 test("the_town_draws_fewer_calls_when_its_characters_work_than_when_they_rest_by_their_doors", async ({ page }) => {
   // Catches working characters still drawn outside: a part kind with no instance draws nothing, so folk inside save calls.
   test.setTimeout(60_000);
@@ -49,12 +42,12 @@ test("the_town_draws_fewer_calls_when_its_characters_work_than_when_they_rest_by
   await page.goto("/");
   await untilDrawn(page);
   await expect(item(page, /^lead-alpha,/)).toBeVisible();
-  const resting = await fewestDraws(page);
+  const resting = await fewest(page);
   stream.send(state(false));
   await expect(item(page, /^lead-alpha,/)).toHaveAccessibleName(/, inside$/, { timeout: 10_000 });
   // The walks in end a few seconds after the change: wait them out, then count.
   await page.waitForTimeout(8_000);
-  const working = await fewestDraws(page);
+  const working = await fewest(page);
   // Drawn at their doors the same six would draw about as many; inside, each saves the calls of the parts only it has.
   expect(resting - working, `working ${working} draw calls, resting ${resting}`).toBeGreaterThanOrEqual(NAMES.length * 2);
 });

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { STATIONS } from "../../server/types.ts";
 import { E2E_URL } from "../fake-claude.ts";
-import { frameCount, framesFrom, watchFrames } from "./frames.ts";
+import { fewest, frameCount, watchFrames } from "./frames.ts";
 import { Vector3 } from "three";
 import { coinAt, faceToWorld } from "../../web/src/town/board-pieces.ts";
 import { boardOf } from "../../web/src/town/trail.ts";
@@ -282,13 +283,6 @@ test("the_classroom_fetches_nothing_from_another_origin", async ({ page }) => {
   expect(outside).toEqual([]);
 });
 
-/** The fewest draw calls, or instances drawn, in any frame over the next 2 s: one frame alone can vary by a few. */
-async function fewest(page: Page, measure: "draws" | "instances" = "draws") {
-  const from = await frameCount(page);
-  await page.waitForTimeout(2000);
-  return Math.min(...(await framesFrom(page, from)).map((f) => f[measure]));
-}
-
 test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", async ({ page }) => {
   // Catches a raised slip in the room: each adds parts (instances) that the same pair resting, standing and sitting still
   // with nothing in their paws, does not have. The crown on the board is the one sign.
@@ -439,8 +433,11 @@ test("a_house_with_a_card_shows_the_crown_on_its_current_stop_and_draws_it", asy
 
 test.describe("the room's cost", () => {
   test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  /** The draw calls of main's room at f43a643 (desks, clay figures with drei outlines) for `yard()`, at 1440 by 900, pixel ratio 1. */
-  const MAIN_ROOM_DRAWS = 369;
+  /**
+   * The room's budget of draw calls for `yard()` at 1440 by 900, pixel ratio 1: its parts are instanced, one mesh per kind, so a
+   * room of any crowd draws about 70, and the clay room with its desks and outlined figures drew 369 for the same house.
+   */
+  const MAX_ROOM_DRAW_CALLS = 100;
   const ROLES = ["implementer", "test-writer", "Explore", "Plan", "ui-reviewer", "general-purpose"];
   /** The demo house as the ceiling was measured: lead-1 with `workers`, six of mixed types unless given, and two open PRs. */
   const yard = (workers = ROLES.map((role, i) => sub(`w${i}`, `Worker-${i}`, role))) => {
@@ -448,18 +445,17 @@ test.describe("the room's cost", () => {
     Object.assign(s.houses[0], { parcels: [pr(4217), pr(4218)] });
     return s;
   };
-  const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"];
   /** `n` test-writers spread over the five stations: one type, so they share their part kinds (a kind with no instances draws nothing). */
   const testers = (n: number) => Array.from({ length: n }, (_, i) => sub(`t${i}`, `Tester-${i}`, "test-writer", { station: STATIONS[i % STATIONS.length] }));
 
-  test("the_rooms_draw_calls_are_the_same_with_one_and_with_twelve_workers_and_below_mains_room", async ({ page }) => {
+  test("the_rooms_draw_calls_are_the_same_with_one_and_with_twelve_workers_and_within_its_budget", async ({ page }) => {
     // Catches a figure, a stool or a station that is a mesh of its own (its draw calls grow with the crowd), and a room that
-    // draws no fewer calls than main's clay room.
+    // draws more calls than its budget.
     await watchFrames(page);
     const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, yard());
     await expect(item(page, /Worker-5/)).toHaveCount(1);
     await page.waitForTimeout(1000);
-    expect(await fewest(page), "main's room drew this many for the same house").toBeLessThan(MAIN_ROOM_DRAWS);
+    expect(await fewest(page), "the room's budget").toBeLessThanOrEqual(MAX_ROOM_DRAW_CALLS);
     stream.send(yard(testers(1)));
     await expect(item(page, /Worker-5/)).toHaveCount(0, { timeout: 5000 });
     // Long enough for the five that left to walk to the door and be gone.
@@ -470,6 +466,26 @@ test.describe("the room's cost", () => {
     // Long enough for the newcomers to walk in from the door.
     await page.waitForTimeout(5000);
     expect(await fewest(page), "twelve workers").toBe(one);
+  });
+
+  test("the_rooms_draw_calls_are_the_same_with_one_worker_of_each_type_and_with_three_of_each", async ({ page }) => {
+    // Catches a part kind that is drawn per figure for some types (a hat, a prop, a station's tool), so a crowd of mixed
+    // types, some of them standing, draws more calls than one of each.
+    const TYPES: [string, Record<string, unknown>][] = [
+      ["implementer", { edit: "code" }], ["implementer", { edit: "test" }], ["test-writer", {}], ["Explore", {}], ["Plan", {}],
+      ["ui-reviewer", {}], ["workflow:merger", {}],
+    ];
+    const each = (n: number) => TYPES.flatMap(([role, over], t) => Array.from({ length: n }, (_, i) => sub(`m${t}-${i}`, `Mixed-${t}-${i}`, role, over)));
+    await watchFrames(page);
+    const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, yard(each(1)));
+    await expect(item(page, /Mixed-6-0/)).toHaveCount(1);
+    await page.waitForTimeout(1000);
+    const one = await fewest(page);
+    stream.send(yard(each(3)));
+    await expect(item(page, /Mixed-6-2/)).toHaveCount(1, { timeout: 5000 });
+    // Long enough for the newcomers to walk in from the door.
+    await page.waitForTimeout(6000);
+    expect(await fewest(page), "three of each type").toBe(one);
   });
 });
 

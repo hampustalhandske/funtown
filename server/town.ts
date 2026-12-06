@@ -58,7 +58,7 @@ function editedFile(event: HookEvent): unknown {
 }
 
 /** `edit`'s kind for the file `path`: "test" for one with a segment `test`, `tests` or `__tests__` or a name containing `.test.`, `.spec.` or `_test`, else "code". */
-function editKind(path: string): "test" | "code" {
+function editKind(path: string): NonNullable<Character["edit"]> {
   const segments = path.split("/");
   const name = segments[segments.length - 1];
   const inTests = segments.some((s) => s === "test" || s === "tests" || s === "__tests__");

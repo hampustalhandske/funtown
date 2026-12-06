@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Town } from "../../server/types.ts";
-import { folkOf, house as houseOf, lead, of, town as townOf, type Folk } from "./fixtures.ts";
+import { folkOf, house as houseOf, lead, of, samples, town as townOf, type Folk } from "./fixtures.ts";
 import { urgencyList } from "../../web/src/urgency.ts";
 import { layout, type Placed } from "../../web/src/town/layout.ts";
 import { HEAD_AT } from "../../web/src/town/court.ts";
@@ -16,14 +16,6 @@ import { along, drawnFlag, gaitOf, routeLength, routeOf, stepOf, walkEnd, walksA
 const LAND = 0.05;
 /** The door of the house on lot `i`. */
 const doorOfLot = (i: number) => doorOf({ at: lotOf(i), facing: facingOf(i) });
-/** Every point of `route` in strides of 0.1, as the walk draws it. */
-function samples(route: ReturnType<typeof routeOf>) {
-  const out = [];
-  for (let d = 0; d <= routeLength(route); d += 0.1) out.push(along(route, d));
-  out.push(along(route, routeLength(route)));
-  return out;
-}
-
 describe("the route", () => {
   test("a_climb_starts_at_the_door_ends_at_the_place_and_goes_up_the_stair_by_its_right_half_only", () => {
     // Catches a climber who cuts across the left half, where the line stands, or one who starts off the lane.

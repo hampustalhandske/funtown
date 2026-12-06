@@ -1,33 +1,32 @@
 import { describe, expect, test } from "vitest";
-import { DOOR, FRONT, OBSERVER, STOOLS, placeOf, type Drawn } from "../../web/src/town/interior.ts";
-import { footprints } from "../../web/src/town/room.ts";
+import { STATIONS } from "../../server/types.ts";
+import { BOARD, BOARD_SIZE, DOOR, FRONT, LEDGE, LEDGE_Z, OBSERVER, STOOLS, leadSpot, placeOf, standingRoom, type Drawn } from "../../web/src/town/interior.ts";
+import { furnitureOf } from "../../web/src/town/room.ts";
 import { AISLE_HALF, CROSS_Z, roomRoute, roomWalksAfter } from "../../web/src/town/room-walks.ts";
 import { WALK_SPEED } from "../../web/src/town/folk.ts";
-import { along, gaitOf, routeLength, stepOf, walkEnd } from "../../web/src/town/walk.ts";
+import { gaitOf, routeLength, stepOf, walkEnd } from "../../web/src/town/walk.ts";
 import type { Spot } from "../../web/src/town/layout.ts";
+import { samples } from "./fixtures.ts";
 
-const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"] as const;
-/** Every place a worker can have in a crowd of fifteen at a station: its stools and, past them, twelve standing (two rounds of rows). */
-const PLACES: { name: string; at: Spot }[] = STATIONS.flatMap((s) => Array.from({ length: STOOLS + 12 }, (_, i) => ({ name: `${s} ${i}`, at: placeOf(s, i).at })));
-/** The leads' places: front row, second column, and each again half a row back. */
-const LEADS: { name: string; at: Spot }[] = Array.from({ length: 8 }, (_, i) => {
-  const [row, column, round] = [i % 2, Math.floor(i / 2) % 2, Math.floor(i / 4)];
-  return { name: `lead ${i}`, at: { x: FRONT.x + column * 0.6, z: FRONT.z + row + (column + round) / 2 } };
-});
+/** Every place a worker can have in a crowd of two rounds at a station: its stools and its standing places twice. */
+const PLACES: { name: string; at: Spot }[] = STATIONS.flatMap((s) => Array.from({ length: STOOLS + 2 * standingRoom(s) }, (_, i) => ({ name: `${s} ${i}`, at: placeOf(s, i).at })));
+/** The places of eight leads. */
+const LEADS: { name: string; at: Spot }[] = Array.from({ length: 8 }, (_, i) => ({ name: `lead ${i}`, at: leadSpot(i) }));
 /** How near a walker's middle may come to a piece of furniture. */
 const CLEAR = 0.1;
 
-/** Every point of `route` in strides of a tenth. */
-function samples(route: Spot[]) {
-  const out: Spot[] = [];
-  for (let d = 0; d <= routeLength(route); d += 0.1) out.push(along(route, d));
-  out.push(along(route, routeLength(route)));
-  return out;
-}
 type Rect = { x0: number; x1: number; z0: number; z1: number };
+/** How far a stool's seat reaches from its middle, each way. */
+const STOOL_HALF = 0.18;
+const around = (x: number, z: number, half: number, halfZ = half): Rect => ({ x0: x - half, x1: x + half, z0: z - halfZ, z1: z + halfZ });
+/** The ground nobody walks through: each station's furniture and its stools, and the board's ledge. */
+const FOOTPRINTS: Rect[] = [
+  ...STATIONS.flatMap((s) => [furnitureOf(s), ...Array.from({ length: STOOLS }, (_, i) => around(placeOf(s, i).at.x, placeOf(s, i).at.z, STOOL_HALF))]),
+  around(BOARD.x, LEDGE_Z, (BOARD_SIZE.width + 0.1) / 2, LEDGE.depth / 2),
+];
 const inRect = (s: Spot, r: Rect, margin: number) => s.x > r.x0 - margin && s.x < r.x1 + margin && s.z > r.z0 - margin && s.z < r.z1 + margin;
 /** The footprints `route` may not enter: all of them but the stool it starts or ends on, which its walker sits on or gets up from. */
-const blocking = (route: Spot[]) => footprints().filter((r) => ![route[0], route[route.length - 1]].some((p) => inRect(p, r, 0)));
+const blocking = (route: Spot[]) => FOOTPRINTS.filter((r) => ![route[0], route[route.length - 1]].some((p) => inRect(p, r, 0)));
 /** Fails for the first sample of the route from `a` to `b` that is within `CLEAR` of a footprint. */
 function expectClear(label: string, a: Spot, b: Spot) {
   const route = roomRoute(a, b);
@@ -45,8 +44,7 @@ describe("roomRoute", () => {
   });
 
   test("from_the_door_to_every_place_and_back_the_route_keeps_clear_of_every_station_stool_and_the_ledge", () => {
-    // Catches a straight cut through a bench, a stool, or the board's ledge, which the bookshelf's front row stands beside.
-    expect(footprints().length, "five stations, their stools and the ledge").toBe(5 + 5 * STOOLS + 1);
+    // Catches a straight cut through a bench, a stool, or the board's ledge.
     for (const { name, at } of [...PLACES, ...LEADS]) {
       expectClear(`${name} from the door`, DOOR, at);
       expectClear(`${name} to the door`, at, DOOR);
@@ -74,7 +72,7 @@ describe("roomRoute", () => {
   });
 
   test("a_route_between_two_places_on_the_same_side_stays_on_that_side", () => {
-    for (const s of samples(roomRoute(placeOf("bench", 0).at, placeOf("test-bench", 2).at))) expect(s.x).toBeLessThan(-AISLE_HALF);
+    for (const s of samples(roomRoute(placeOf("bench", 0).at, placeOf("test-bench", 2).at))) expect(s.x).toBeGreaterThan(AISLE_HALF);
   });
 });
 
@@ -126,7 +124,8 @@ describe("roomWalksAfter", () => {
     const walk = walks.get(KEY)!;
     expect(walk.route[0]).toEqual(bench);
     expect(walk.route[walk.route.length - 1]).toEqual(DOOR);
-    expect(stepOf(walk, walkEnd(walk))).toMatchObject({ x: DOOR.x, z: DOOR.z });
+    const end = stepOf(walk, walkEnd(walk));
+    expect(Math.hypot(end.x - DOOR.x, end.z - DOOR.z), "at the door").toBeLessThan(1e-9);
     expect(roomWalksAfter(walks, [gone, observer], [gone, observer], 6000).get(KEY)).toBe(walk);
   });
 

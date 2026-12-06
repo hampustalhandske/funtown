@@ -37,9 +37,9 @@ const clay = (colour: string) => {
 
 type ClayProps = ThreeElements["mesh"] & { colour: string; children: ReactNode };
 
-/** The classroom's and the kit page's outline: 2.5 px wide at any distance. */
+/** The kit page's outline: 2.5 px wide at any distance. */
 const PixelInk = () => <Outlines thickness={2.5} color={INK} />;
-/** The outline each `Clay` inside draws as a child of its mesh; the town's people give the town's own. */
+/** The outline each `Clay` inside draws as a child of its mesh; the town's people and the room's king give the town's own. */
 export const ClayInk = createContext<ComponentType>(PixelInk);
 
 /** One clay mesh with an ink outline (`ClayInk`); `children` is its geometry. */

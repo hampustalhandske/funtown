@@ -12,7 +12,7 @@ import { PartList, Parts } from "./parts.tsx";
 import { Clay, TONES } from "./kit/clay.tsx";
 import { Hat } from "./kit/hats.tsx";
 import { PALETTE, ROLE_HATS, type HatKind } from "./kit/palette.ts";
-import { Door, Floor, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, Whiteboard } from "./kit/classroom.tsx";
+import { Table, Whiteboard } from "./kit/classroom.tsx";
 import { Figure, Parcel } from "./kit/parts.tsx";
 import { actOf, type Act } from "./acts.ts";
 import { costumeOf } from "./folk.ts";
@@ -116,10 +116,9 @@ function Preview() {
       <group position={[3.5, 0, -6]}><Row z={0} gap={5} items={VARIANTS.map((variant, i) => [`house, ${variant}`, <House variant={variant} colour={PALETTE[i]} />, 3.6])} /></group>
       <group position={[-13, 0, -12]}><Row z={0} gap={1} items={[["castle", <CastleOnHill />, 4.4]]} /></group>
       <Row z={-1} gap={3.5} items={[
-        ["student desk", <><StudentDesk /><SeatedFigure colour={PALETTE[3]} hat="hardhat" /></>, 1.9], ["teacher's desk", <TeacherDesk width={2} />, 0.6],
-        ["table", <Table width={2} depth={0.8} />, 0.6], ["door", <Door />, 1.2], ["floor", <Floor width={2} depth={2} />, 0], ["parcel", <Parcel />, 0.5],
+        ["table", <Table width={2} depth={0.8} />, 0.6], ["parcel", <Parcel />, 0.5],
       ]} />
-      <Row z={-11.5} gap={7} items={[["whiteboard", <group position={[0, 1.4, 0]}><Whiteboard /></group>, 2.7], ["wall", <Wall length={2} height={1.6} />, 1.6]]} />
+      <Row z={-11.5} gap={7} items={[["whiteboard", <group position={[0, 1.4, 0]}><Whiteboard /></group>, 2.7]]} />
       <Row z={1} gap={2.6} items={HATS.map(([hat, role], i) => [role, <Figure colour={PALETTE[i]} hat={hat} />, 1.8])} />
       <Row z={4} gap={2.6} items={HATS.map(([hat]) => [hat, <group scale={1.5}><Hat kind={hat} colour={TONES.ribbon} /></group>, 0.8])} />
       <FolkLayer>

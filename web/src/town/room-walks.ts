@@ -1,5 +1,6 @@
+import { STATIONS } from "../../../server/types.ts";
 import { WALK_SPEED } from "./folk.ts";
-import { DOOR, type Drawn } from "./interior.ts";
+import { DOOR, ROOM, placeOf, type Drawn } from "./interior.ts";
 import { keyOf, type Spot } from "./layout.ts";
 import { gaitOf, stepOf, type Walk, type Walks } from "./walk.ts";
 
@@ -8,25 +9,24 @@ import { gaitOf, stepOf, type Walk, type Walks } from "./walk.ts";
  * back to the door. The stops are the room's (`roomRoute`); the walk itself is the town's (`Walk`, `stepOf`). Pure.
  */
 
-/** How far from the room's middle line a walker's lane runs: past the standing rows' inner edge (3.0 from it), clear of the aisle. */
-const LANE_X = 2.3;
+/**
+ * How far from the room's middle line a walker's corridor runs: along each side wall, halfway between the wall and the stools
+ * that stand furthest out, so it passes behind every station's workers.
+ */
+const CORRIDOR_X = (ROOM.maxX + Math.max(...STATIONS.map((s) => Math.abs(placeOf(s, 0).at.x)))) / 2;
 /** The aisle's half width: where the king's press walk goes, up the middle from his place to the board. Nobody crosses it but at `CROSS_Z`. */
 export const AISLE_HALF = 2;
-/** The lanes run from just short of the board's ledge to the door's depth; a place beyond that is reached on a slant. */
-const LANE_FRONT = -3.4;
-const LANE_BACK = DOOR.z;
-/** Where the lanes are joined across the aisle: at the back, in front of the king's place. */
+/** Where the corridors are joined across the aisle: at the back, in front of the king's place. */
 export const CROSS_Z = 2.6;
 
-const clamp = (z: number) => Math.min(LANE_BACK, Math.max(LANE_FRONT, z));
-/** Where `p` meets its lane: on the side it is on (a point in the aisle takes the side of `other`), at its own depth along the room. */
-const mouth = (p: Spot, other: Spot): Spot => ({ x: (Math.abs(p.x) < AISLE_HALF ? (other.x < 0 ? -1 : 1) : Math.sign(p.x)) * LANE_X, z: clamp(p.z) });
+/** Where `p` meets its corridor: on the side it is on (a point in the aisle takes the side of `other`), at its own depth along the room. */
+const mouth = (p: Spot, other: Spot): Spot => ({ x: (Math.abs(p.x) < AISLE_HALF ? (other.x < 0 ? -1 : 1) : Math.sign(p.x)) * CORRIDOR_X, z: p.z });
 
 /**
  * The stops of a walk from `from` to `to`, any two points of the room (the door, a place, a lead's spot, a point on another
- * walk): out to its lane, a walkway between the standing rows and the aisle, along it, across the aisle at the back when `to` is
- * on the other side, and in along the lane's cross-lane to `to`. It never goes through a station's furniture, a stool or the
- * board's ledge (`footprints`).
+ * walk): straight out to the corridor along its side wall, along it, across the room at the back (`CROSS_Z`) when `to` is on
+ * the other side, and straight in to `to`. A place's way in runs at its own depth, which for every place `interior.ts` gives
+ * lies off the ends of every station's furniture and between its stools.
  */
 export function roomRoute(from: Spot, to: Spot): Spot[] {
   if (from.x === to.x && from.z === to.z) return [from];

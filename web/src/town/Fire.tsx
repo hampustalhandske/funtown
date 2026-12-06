@@ -189,10 +189,13 @@ const AXIS_Z = new Vector3(0, 0, 1);
 const UNIT = new Vector3(1, 1, 1);
 const base = new Matrix4();
 const local = new Matrix4();
+/** Scratch for each frame's positions and sizes, so drawing the signs makes no garbage. */
+const spot = new Vector3();
+const scale = new Vector3();
 
 /** Puts instance `i` of `mesh` at (`x`, `y`, `z`) of a sign standing on `base`, `size` big. */
 function put(mesh: InstancedMesh, i: number, [x, y, z]: readonly [number, number, number], size: readonly [number, number, number]) {
-  local.compose(new Vector3(x, y, z), lean.identity(), new Vector3(...size));
+  local.compose(spot.set(x, y, z), lean.identity(), scale.set(...size));
   mesh.setMatrixAt(i, local.premultiply(base));
 }
 
@@ -219,7 +222,7 @@ export function StopSigns({ signs }: { signs: Sign[] }) {
     signs.forEach((s, i) => {
       // Each leans about its own foot, out of step with the next by where it stands.
       const angle = s.rocks ? Math.sin(clock.elapsedTime * ROCK.speed + s.x) * ROCK.lean : 0;
-      base.compose(new Vector3(s.x, s.y, s.z), lean.setFromAxisAngle(AXIS_Z, angle), UNIT);
+      base.compose(spot.set(s.x, s.y, s.z), lean.setFromAxisAngle(AXIS_Z, angle), UNIT);
       put(bars.current!, i * 2, [0, POST.y, 0], POST.size);
       put(bars.current!, i * 2 + 1, [0, BAR.y, BAR.z], BAR.size);
       put(discs.current!, i, [0, DISC.y, 0], DISC.size);

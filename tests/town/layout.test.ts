@@ -186,7 +186,39 @@ describe("layout", () => {
     }
   });
 
-  test("the_stuck_fill_the_doorstep_then_rows_in_front_of_it_and_the_resting_three_by_the_door_then_a_second_row", async () => {
+  test("at_every_lot_of_the_ring_five_stuck_six_resting_and_a_thrower_each_have_a_place_of_their_own_at_least_0_45_apart", async () => {
+    // Catches a doorway whose rows hold two places, so the stuck and the resting past the step and the porch stand on each other.
+    const handled = { parcels: [parcel(1, "red")], parcelsAt: 999_000 };
+    const houses = Array.from({ length: 12 }, (_, i) => houseOf(`p${i}`, [
+      lead(`work${i}`),
+      ...Array.from({ length: 6 }, (_, k) => lead(`rest${i}-${k}`, needs(10 + k, { needs: "turn ended" }))),
+      lead(`s${i}`, needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: 4 }, (_, k) => char(`s${i}-${k}`, needs(31 + k, { needs: "stuck", reason: "x" })))),
+    ], handled));
+    const all = layout(town(houses, { listedAt: 1_000_000 }), [], 1_000_000, false);
+    const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
+    expect(outside).toHaveLength(12 * 12);
+    for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(0.45);
+  });
+
+  test("past_the_doorways_places_a_crowd_stands_again_a_little_off_never_on_the_same_spot", async () => {
+    // Catches a wrap that puts the thirteenth figure exactly on the first one's place. Up to a second round of the rows
+    // everyone keeps a visible gap; past it, no two share a spot.
+    const outsideOf = (rest: number, stuck: number) => {
+      const all = place(town([house("p", [
+        ...Array.from({ length: rest }, (_, k) => lead(`rest${k}`, needs(10 + k, { needs: "turn ended" }))),
+        lead("s", needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: stuck - 1 }, (_, k) => char(`s${k}`, needs(31 + k, { needs: "stuck", reason: "x" })))),
+      ])]));
+      return [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
+    };
+    const pairs = (folk: ReturnType<typeof outsideOf>) => folk.flatMap((f, i) => folk.slice(i + 1).map((g) => ({ f, g })));
+    const round = outsideOf(9, 10);
+    expect(round).toHaveLength(19);
+    for (const { f, g } of pairs(round)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThan(0.19);
+    const crowd = outsideOf(20, 20);
+    for (const { f, g } of pairs(crowd)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThan(1e-6);
+  });
+
+  test("the_stuck_fill_the_doorstep_then_the_rows_and_the_resting_three_by_the_door_then_a_second_row", async () => {
     const building = of(place(town([house("p", [lead("l")])])), "building")[0];
     const door = doorOf(building);
     const out = (p: { x: number; z: number }) => (p.x - building.at.x) * Math.sin(building.facing) + (p.z - building.at.z) * Math.cos(building.facing);
@@ -201,10 +233,10 @@ describe("layout", () => {
     for (const p of rest.slice(3)) expect(out(p)).toBeGreaterThan(out(rest[0]) + 0.5);
     const stuck = at("s");
     expect(stuck).toHaveLength(5);
-    // The doorstep's two places are by the step; the others stand in the second row, as far out as the step's second place and no nearer the door.
+    // The doorstep's two places are by the step; the others stand in the rows, further from the door than either.
     const near = stuck.filter((p) => dist(p, door) < 0.9);
     expect(near).toHaveLength(2);
-    for (const p of stuck.filter((p) => !near.includes(p))) expect(out(p)).toBeGreaterThanOrEqual(Math.max(...near.map(out)) - 1e-9);
+    for (const p of stuck.filter((p) => !near.includes(p))) expect(dist(p, door)).toBeGreaterThan(Math.max(...near.map((q) => dist(q, door))));
   });
 
   test("no_two_folk_hit_boxes_overlap_on_the_ground_among_those_outside_nor_in_the_line", async () => {
