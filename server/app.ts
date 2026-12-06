@@ -497,7 +497,7 @@ export async function startServer(opts: {
         return;
       }
       // Before the reducer, so a ghost agent's event and a stale one are recorded too.
-      if (inProject(String(event?.cwd))) recorder?.record(event);
+      if (typeof event?.cwd === "string" && inProject(event.cwd)) recorder?.record(event);
       try {
         if (town.apply(event)) {
           holds.event(event);

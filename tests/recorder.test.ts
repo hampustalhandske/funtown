@@ -102,6 +102,13 @@ describe("the recorder", () => {
     expect(r.lines().map((l) => l.event)).toEqual(["SubagentStart", "Stop"]);
   });
 
+  it("a_malformed_cwd_is_answered_204_and_the_server_keeps_serving", async () => {
+    const r = await recording();
+    expect(await post(r.url, { ...ev("SessionStart"), cwd: { toString: 1 } })).toBe(204);
+    expect(await post(r.url, ev("Stop"))).toBe(204);
+    expect(r.lines().map((l) => l.event)).toEqual(["Stop"]);
+  });
+
   it("status_line_posts_are_not_recorded", async () => {
     const r = await recording();
     await post(r.url, { hook_event_name: "StatusLine", session_id: "s1", cwd: CWD, rate_limits: {}, requests: 1, funtown: { at: Date.now() } });
