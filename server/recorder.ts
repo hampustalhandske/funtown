@@ -1,4 +1,4 @@
-import { appendFileSync, constants } from "node:fs";
+import { closeSync, constants, openSync, writeSync } from "node:fs";
 import type { LogError } from "./errors.ts";
 
 /** What a name may be: letters, digits and `_ . : -`, at most 64 characters, empty allowed. */
@@ -31,17 +31,21 @@ export function createRecorder(path: string, logError: LogError): { record: (eve
     const event = payload as Record<string, unknown> | null;
     try {
       if (typeof event?.session_id !== "string") return;
-      const line: Record<string, unknown> = { at: Date.now(), session: numberOf(sessions, event.session_id) };
-      if (typeof event.agent_id === "string") line.agent = numberOf(agents, event.agent_id);
-      line.event = nameOf(event.hook_event_name) ?? "?";
-      for (const [key, from] of [["tool", "tool_name"], ["agent_type", "agent_type"], ["permission_mode", "permission_mode"]]) {
-        const name = nameOf(event[from]);
-        if (name !== undefined) line[key] = name;
+      // Opened without O_CREAT, before anything is numbered: a missing file throws ENOENT, so the
+      // server never makes the file and keeps nothing while the recorder is off.
+      const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND);
+      try {
+        const line: Record<string, unknown> = { at: Date.now(), session: numberOf(sessions, event.session_id) };
+        if (typeof event.agent_id === "string") line.agent = numberOf(agents, event.agent_id);
+        line.event = nameOf(event.hook_event_name) ?? "?";
+        for (const [key, from] of [["tool", "tool_name"], ["agent_type", "agent_type"], ["permission_mode", "permission_mode"]]) {
+          const name = nameOf(event[from]);
+          if (name !== undefined) line[key] = name;
+        }
+        writeSync(fd, `${JSON.stringify(line)}\n`);
+      } finally {
+        closeSync(fd);
       }
-      // A numeric flag without O_CREAT: a missing file throws ENOENT, so the server never makes the file.
-      // Node takes a number here though its types say string, and no string flag appends without creating.
-      const flag = (constants.O_WRONLY | constants.O_APPEND) as unknown as string;
-      appendFileSync(path, `${JSON.stringify(line)}\n`, { flag });
       failing = false;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
