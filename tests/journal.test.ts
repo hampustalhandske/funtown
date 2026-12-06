@@ -270,7 +270,6 @@ describe("GET /morning", () => {
   });
 });
 
-
 describe("ghost agents are ignored", () => {
   /** One of Claude Code's own helpers: an agent id with an empty agent type. */
   const ghost = { agent_id: "g1", agent_type: "" };

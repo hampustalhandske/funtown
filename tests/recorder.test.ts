@@ -97,7 +97,7 @@ describe("the recorder", () => {
     expect(r.lines().map((l) => l.event)).toEqual(["SubagentStart", "Stop"]);
   });
 
-  it("a_malformed_cwd_is_answered_204_and_the_server_keeps_serving", async () => {
+  it("a_cwd_that_is_no_string_is_answered_204_and_not_recorded", async () => {
     const r = await recording();
     expect(await post(r.url, { ...ev("SessionStart"), cwd: { toString: 1 } })).toBe(204);
     expect(await post(r.url, ev("Stop"))).toBe(204);
