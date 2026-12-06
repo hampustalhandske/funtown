@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Card, Character, House, Parcel, Town } from "../../server/types.ts";
+import { inApp } from "./app-query.ts";
 import { FIRE_UNDER_FOG, glanceOf, WAITS } from "./glance.ts";
 import { useKey } from "./keys.ts";
 
@@ -197,7 +198,8 @@ export function useAlerts(waiting: Entry[], loaded: boolean, muted: boolean, ope
       setToasts((all) => [...all.filter((t) => t.key !== w.key), w]);
       setTimeout(() => setToasts((all) => all.filter((t) => t !== w)), TOAST_MS);
       try {
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        // Inside the app the app posts the system alert, so the page posts none.
+        if (!inApp() && typeof Notification !== "undefined" && Notification.permission === "granted") {
           const say = wordsOf(w);
           const n = new Notification(say.title, { body: say.body });
           n.onclick = () => {
@@ -262,7 +264,7 @@ export function Toasts({ toasts, onOpen }: { toasts: Entry[]; onOpen: (w: Entry)
 /** Header button asking for system-notification permission; hidden once decided or unsupported. */
 export function NotifyButton() {
   const [permission, setPermission] = useState(() => (typeof Notification === "undefined" ? "unsupported" : Notification.permission));
-  if (permission !== "default") return null;
+  if (permission !== "default" || inApp()) return null;
   return (
     <button
       type="button"
