@@ -211,6 +211,10 @@ move between them as their work changes, and the town stops showing anyone at wo
     three; every place keeps at least 2 units from the aisle's middle line (the king's press walk
     runs from x = 0 to x = 1.25). A crowd past two standing rows stands again from the first
     standing place, a half step back.
+  - The bookshelf's crowd is the exception: it stands in the front-right corner beside the
+    board, ahead of its stools, in rows of three. Taken on recommendation during the build, why:
+    measured from the king's place, standing places toward the aisle at the front right cover
+    the board's lower-right corner.
 - **The leads** keep spec 6's places at the front left, but a column is two deep, not three, so
   the bench has room behind them. The third and fourth lead stand in a second column at the front
   left, just right of the first, still clear of the board from the king's place (spec 6's test);
