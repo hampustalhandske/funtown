@@ -4,10 +4,10 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { E2E_FAKE_DIR, E2E_URL, FakeClaude, listed } from "../fake-claude.ts";
 import { freePort } from "../ports.ts";
-import { addProjectFolder, removeProjectFolder, town } from "./stream.ts";
+import { addProjectFolder, hook, removeProjectFolder, town } from "./stream.ts";
 
 const APP_DIR = join(import.meta.dirname, "..", "..", "app");
 
@@ -49,7 +49,7 @@ test("the hidden window shows the town, with Node off in the page", async () => 
 
   // the page the server sends always carries its token
   await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
-  expect(page.url()).toBe(`${E2E_URL}/`);
+  expect(page.url()).toBe(`${E2E_URL}/?app`);
   expect(await page.title()).toBe("Funtown");
 
   expect(await page.evaluate(() => [typeof require, typeof process])).toEqual(["undefined", "undefined"]);
@@ -138,7 +138,7 @@ test("closing the window hides it: the window stays, the app runs and the page s
   expect(await electronApp.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
   expect(page.isClosed()).toBe(false);
   await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
-  expect(page.url()).toBe(`${E2E_URL}/`);
+  expect(page.url()).toBe(`${E2E_URL}/?app`);
 });
 
 test("in hidden mode neither the Dock's activate nor a second launch shows the window", async () => {
@@ -190,7 +190,7 @@ test("with no server the window shows the waiting page, and the town once a serv
 
   const lateTown = await pageServer(port, "Late town");
   try {
-    await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(`${address}/`);
+    await expect.poll(() => page.url(), { timeout: 5_000 }).toBe(`${address}/?app`);
     expect(await page.title()).toBe("Late town");
   } finally {
     await lateTown.close();
@@ -296,7 +296,7 @@ for (const target of [undefined, "_blank"]) {
       await page.locator("#outside-link").evaluate((link: HTMLAnchorElement) => link.click());
 
       await expect.poll(() => links.urls()).toEqual([outsideUrl]);
-      expect(page.url()).toBe(`${E2E_URL}/`);
+      expect(page.url()).toBe(`${E2E_URL}/?app`);
       expect(await links.windowCount()).toBe(1);
       expect(outside.requests).toEqual([]);
     } finally {
@@ -447,4 +447,145 @@ test("the icon greys to fog within about 5 s of the app's server going away", as
   const stopped = Date.now();
   await expect.poll(() => iconOf(electronApp), { timeout: 6_000 }).toBe("fog");
   expect(Date.now() - stopped).toBeLessThan(5_500);
+});
+
+/** One line of the menu as hidden mode's stand-in holds it. */
+type Line = { kind: string; label: string; enabled: boolean; checked: boolean; accelerator?: string; key?: string };
+
+/** The stand-in's part the menu tests read. */
+type Native = { menu: Line[]; inFront: boolean; clickLine(label: string): boolean };
+
+/** The menu's lines, as the stand-in works them out now. */
+const menuOf = (electronApp: ElectronApplication) => electronApp.evaluate(() => (globalThis as unknown as { funtownNative: Native }).funtownNative.menu);
+
+/** The menu's labels, a separator as "". */
+const labelsOf = (electronApp: ElectronApplication) => menuOf(electronApp).then((lines) => lines.map((l) => l.label));
+
+/** A click on the menu line labelled `label`, through the stand-in; gives whether such an enabled line was there. */
+const clickLine = (electronApp: ElectronApplication, label: string) =>
+  electronApp.evaluate((_, text) => (globalThis as unknown as { funtownNative: Native }).funtownNative.clickLine(text), label);
+
+/** Whether the stand-in counts the window as in front. */
+const inFront = (electronApp: ElectronApplication) => electronApp.evaluate(() => (globalThis as unknown as { funtownNative: Native }).funtownNative.inFront);
+
+test.describe("the right-click menu with the e2e server and its fake claude", () => {
+  const fake = FakeClaude.at(E2E_FAKE_DIR);
+  let cwd = "";
+  let project = "";
+  const sidAsk = "a1b2c3d4-0000-4000-8000-000000000001";
+  const sidStuck = "a1b2c3d4-0000-4000-8000-000000000002";
+  let asked = new AbortController();
+
+  test.beforeEach(async () => {
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-menu-")));
+    project = basename(cwd);
+    asked = new AbortController();
+    fake.reset();
+    await addProjectFolder(cwd);
+    fake.list([listed(sidAsk, cwd, { name: "alpha" }), listed(sidStuck, cwd, { name: "beta" })]);
+  });
+  test.afterEach(async () => {
+    asked.abort();
+    await removeProjectFolder(cwd);
+  });
+
+  /** Holds a permission ask of `sidAsk`'s on the server until `asked` aborts. */
+  function ask() {
+    fetch(`${E2E_URL}/hold`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        hook_event_name: "PermissionRequest", session_id: sidAsk, cwd, tool_name: "Bash", tool_input: { command: "ls" },
+        funtown: { tty: null, term_program: null, at: Date.now() },
+      }),
+      signal: asked.signal,
+    }).catch(() => {});
+  }
+
+  test("the menu's lines follow the town: calm, then an ask, then also a stuck character; a loud line opens its pane without a reload", async () => {
+    const electronApp = await launch();
+    const page = await electronApp.firstWindow();
+    await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
+    await expect.poll(() => labelsOf(electronApp)).toEqual([
+      "Open Funtown", "", "Nothing needs you", "", "Open the work view", "", "Quit Funtown (the server keeps running)",
+    ]);
+
+    ask();
+    await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toEqual([
+      "Open Funtown", "", `alpha asks in ${project}`, "", "Open the work view", "", "Quit Funtown (the server keeps running)",
+    ]);
+    await hook(sidStuck, cwd, "StopFailure", { error: "server_error" });
+    await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toEqual([
+      "Open Funtown", "", `alpha asks in ${project}`, `beta is stuck in ${project}`, "", "Open the work view", "", "Quit Funtown (the server keeps running)",
+    ]);
+    expect((await menuOf(electronApp))[0]).toMatchObject({ kind: "open", enabled: true, accelerator: "Control+Alt+F" });
+
+    // The page must still be the same document afterwards: a marker set on `window` survives, and the address has no `#need=`.
+    await page.evaluate(() => Object.assign(window, { marker: "same page" }));
+    expect(await clickLine(electronApp, `alpha asks in ${project}`)).toBe(true);
+    await expect(page.getByRole("dialog", { name: "alpha details" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "alpha details" })).toContainText("ls");
+    await expect.poll(() => page.url()).toBe(`${E2E_URL}/?app`);
+    expect(await page.evaluate(() => (window as unknown as { marker?: string }).marker)).toBe("same page");
+    expect(await inFront(electronApp)).toBe(true);
+
+    expect(await clickLine(electronApp, `beta is stuck in ${project}`)).toBe(true);
+    await expect(page.getByRole("dialog", { name: "beta details" })).toBeVisible();
+    await expect.poll(() => page.url()).toBe(`${E2E_URL}/?app`);
+    expect(await page.evaluate(() => (window as unknown as { marker?: string }).marker)).toBe("same page");
+  });
+
+  test("Open the work view puts the window on /work.html?app, and a loud line there opens its pane on that page", async () => {
+    const electronApp = await launch();
+    const page = await electronApp.firstWindow();
+    ask();
+    await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toContain(`alpha asks in ${project}`);
+
+    expect(await clickLine(electronApp, "Open the work view")).toBe(true);
+    await expect.poll(() => page.url()).toBe(`${E2E_URL}/work.html?app`);
+    await expect(page.locator("section.house").first()).toBeVisible();
+
+    await page.evaluate(() => Object.assign(window, { marker: "work page" }));
+    expect(await clickLine(electronApp, `alpha asks in ${project}`)).toBe(true);
+    await expect(page.getByRole("dialog", { name: "alpha details" })).toBeVisible();
+    await expect.poll(() => page.url()).toBe(`${E2E_URL}/work.html?app`);
+    expect(await page.evaluate(() => (window as unknown as { marker?: string }).marker)).toBe("work page");
+  });
+
+  test("a disabled line and a missing label click nothing", async () => {
+    const electronApp = await launch();
+    await electronApp.firstWindow();
+    await expect.poll(() => labelsOf(electronApp).then((labels) => labels.length)).toBeGreaterThan(0);
+    expect(await clickLine(electronApp, "Nothing needs you")).toBe(false);
+    expect(await clickLine(electronApp, "No such line")).toBe(false);
+  });
+
+  test("hidden mode offers no Start at login and never calls the login item API", async () => {
+    const electronApp = await launch();
+    await electronApp.firstWindow();
+    // Count the calls on the real login item API, which the stand-in must never reach.
+    await electronApp.evaluate(({ app: electronApp }) => {
+      const calls: string[] = [];
+      Object.assign(globalThis, { loginCalls: calls });
+      electronApp.getLoginItemSettings = (() => (calls.push("get"), { openAtLogin: false })) as never;
+      electronApp.setLoginItemSettings = (() => void calls.push("set")) as never;
+    });
+    expect((await labelsOf(electronApp)).includes("Start at login")).toBe(false);
+    await clickLine(electronApp, "Open Funtown");
+    await clickLine(electronApp, "Open the work view");
+    await menuOf(electronApp);
+    expect(await electronApp.evaluate(() => (globalThis as unknown as { loginCalls: string[] }).loginCalls)).toEqual([]);
+  });
+});
+
+test("on the waiting page a menu line only shows the window and the page stays the waiting page", async () => {
+  const electronApp = await launch({ FUNTOWN_URL: `http://127.0.0.1:${await freePort()}` });
+  const page = await electronApp.firstWindow();
+  await expect(page.locator("pre code")).toHaveText("npm run install-server", { timeout: 10_000 });
+  const waitingUrl = page.url();
+
+  expect(await clickLine(electronApp, "Open the work view")).toBe(true);
+  expect(await inFront(electronApp)).toBe(true);
+  expect(page.url()).toBe(waitingUrl);
+  await expect(page.locator("pre code")).toHaveText("npm run install-server");
 });

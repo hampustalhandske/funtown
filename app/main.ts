@@ -1,7 +1,8 @@
-import { app, BrowserWindow, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { iconStateOf, type IconState } from "./loud.ts";
+import { menuOf, type MenuLine } from "./menu.ts";
 import { watchTown, type Seen } from "./stream.ts";
 import { navigationOf, serverUrlOf } from "./window-rules.ts";
 
@@ -23,11 +24,26 @@ if (hidden) app.setActivationPolicy("accessory");
 /**
  * Hidden mode's stand-in for the native parts, which never reach the Mac in a test: it holds what each would show, on
  * the main process's `globalThis` as `funtownNative`. `icon`: the menu bar icon's state. `inFront`: true once the window
- * has been asked to show and come to the front (it never really shows). `click()`: a left click on the icon. No menu
- * bar icon exists in hidden mode. Absent outside hidden mode.
+ * has been asked to show and come to the front (it never really shows). `click()`: a left click on the icon. `menu`:
+ * the right-click menu's lines as they would be built now. `clickLine(label)`: a click on the enabled line with that
+ * label, as the user's; gives whether there was one. No menu bar icon exists in hidden mode. Absent outside hidden mode.
  */
-const native: { icon: IconState; inFront: boolean; click(): void } | undefined = hidden
-  ? { icon: "calm", inFront: false, click: () => showWindow() }
+const native:
+  | { icon: IconState; inFront: boolean; click(): void; readonly menu: MenuLine[]; clickLine(label: string): boolean }
+  | undefined = hidden
+  ? {
+      icon: "calm",
+      inFront: false,
+      click: () => showWindow(),
+      get menu() {
+        return menuLines();
+      },
+      clickLine(label) {
+        const line = menuLines().find((l) => l.label === label && l.enabled && l.kind !== "separator");
+        if (line) runLine(line);
+        return line !== undefined;
+      },
+    }
   : undefined;
 if (native) Object.assign(globalThis, { funtownNative: native });
 
@@ -58,10 +74,91 @@ function showIcon(seen: Seen) {
   }
 }
 
+/** What the app knows of the town, once its stream is read (the icon and the menu are built from it). */
+let seen: Seen | undefined;
+
 /** Reads the server's stream for as long as the app runs, and shows the icon on every frame and every tick. */
 function watchIcon() {
-  const seen = watchTown(serverUrl, () => showIcon(seen));
-  setInterval(() => showIcon(seen), TICK_MS);
+  const known = (seen = watchTown(serverUrl, () => showIcon(known)));
+  setInterval(() => showIcon(known), TICK_MS);
+}
+
+/** True when the summon key couldn't be registered: the menu then says so. */
+const summonTaken = false;
+
+/** Start at login is offered only by the packed app: the unpacked one would register Electron itself, and a hidden run never touches the login item. */
+const loginOffered = app.isPackaged && !hidden;
+
+/** The right-click menu's lines for the town as the app knows it now, built fresh each time. */
+function menuLines(): MenuLine[] {
+  const login = loginOffered ? app.getLoginItemSettings().openAtLogin : null;
+  return menuOf({ town: seen?.town ?? null, lostAt: seen?.lostAt ?? null, now: Date.now(), login, summonTaken });
+}
+
+/** The address of the page the window holds, when it is one of the server's own (not the waiting page). */
+function serverPage(): URL | undefined {
+  const here = URL.parse(mainWindow?.webContents.getURL() ?? "");
+  return here && here.origin === new URL(serverUrl).origin ? here : undefined;
+}
+
+/**
+ * Opens the urgency entry `key` on the page the window holds: puts `#need=<key>` on that page's address, keeping its path
+ * and query (`?app`). Only the fragment changes, so the page isn't reloaded and reads the key itself. The waiting page
+ * has no town to open it in: nothing happens.
+ */
+function openEntry(key: string) {
+  const here = serverPage();
+  if (!here || !mainWindow) return;
+  here.hash = `need=${encodeURIComponent(key)}`;
+  mainWindow.loadURL(here.href).catch(() => {});
+}
+
+/** Puts the window on the work view (`/work.html?app`), unless it is on it already or shows the waiting page. */
+function openWorkView() {
+  const here = serverPage();
+  if (!here || !mainWindow || here.pathname === "/work.html") return;
+  mainWindow.loadURL(`${serverUrl}/work.html?app`).catch(() => {});
+}
+
+/** What a click on a menu `line` does. */
+function runLine(line: MenuLine) {
+  switch (line.kind) {
+    case "open":
+      showWindow();
+      break;
+    case "entry":
+      showWindow();
+      if (line.key !== undefined) openEntry(line.key);
+      break;
+    case "work":
+      showWindow();
+      openWorkView();
+      break;
+    case "login":
+      app.setLoginItemSettings({ openAtLogin: !line.checked });
+      break;
+    case "quit":
+      app.quit();
+      break;
+  }
+}
+
+/** A right click on the icon: the menu, built from the town as it is now. */
+function popUpMenu() {
+  const template = menuLines().map((line): MenuItemConstructorOptions =>
+    line.kind === "separator"
+      ? { type: "separator" }
+      : {
+          label: line.label,
+          enabled: line.enabled,
+          type: line.kind === "login" ? "checkbox" : "normal",
+          checked: line.checked,
+          accelerator: line.accelerator,
+          registerAccelerator: false,
+          click: () => runLine(line),
+        },
+  );
+  tray?.popUpContextMenu(Menu.buildFromTemplate(template));
 }
 
 /** The one window, once it is open. It lives as long as the app does: closing it only hides it. */
@@ -119,7 +216,7 @@ function openWindow() {
   });
 
   // A failed load is not reported here on purpose: it fires `did-fail-load` below, which shows the waiting page.
-  const loadTown = () => win.loadURL(serverUrl).catch(() => {});
+  const loadTown = () => win.loadURL(`${serverUrl}/?app`).catch(() => {});
 
   // The window is named Funtown on every page: a page's own <title> (the work view has one) never renames it.
   win.on("page-title-updated", (event) => event.preventDefault());
@@ -173,10 +270,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", showWindow);
   void app.whenReady().then(() => {
     openWindow();
-    // A left click on the icon shows the window. No menu is set on the item: a set menu would take the left click.
+    // A left click on the icon shows the window, a right click pops up the menu. No menu is set on the item: a set menu would take the left click.
     if (!hidden) {
       tray = new Tray(imageOf(trayIcon));
       tray.on("click", showWindow);
+      tray.on("right-click", popUpMenu);
     }
     watchIcon();
   });

@@ -12,6 +12,12 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   button, Cmd+W) hides it, so the page keeps its state; Cmd+Q quits, and the server keeps
   running. The Dock icon and a second launch bring the window back (a second launch quits at
   once). `FUNTOWN_APP_HIDDEN=1` (tests) never shows the window or a Dock icon.
+- `menu.ts`: the pure model of the menu bar icon's right-click menu (`menuOf`: Open Funtown, the loud
+  entries head first, at most 10 and then "and N more", or the lost-server line or "Nothing needs
+  you", the summon key's taken line, Open the work view, Start at login only when given, Quit). The
+  main file builds the menu from it on each right click. A loud line puts `#need=<key>` on the page the
+  window holds (only the fragment changes, so no reload); the window loads `<server>/?app`. In hidden
+  mode the stand-in `funtownNative` holds `menu` (the lines) and `clickLine(label)`.
 - `window-rules.ts`: the pure rules, no Electron: `serverUrlOf` says which address the window
   loads and refuses anything but `http://127.0.0.1:<port>`; `navigationOf` says what the window
   does with any other address (a click, `window.open` or a redirect): `stay` for the server's own
