@@ -144,6 +144,10 @@ A background session started from Funtown with a prompt; it works in its own wor
 A second checkout of the same repo on its own branch; a run's sits inside its project folder, so
 the run stays in the project's house.
 
+**Ghost agent**:
+An agent with an empty agent type: one of Claude Code's own helpers, which Funtown ignores.
+_Avoid_: internal agent (Claude Code's word, which may cover more)
+
 **Phase file**:
 The one small file a project keeps (`.claude/phase.json`) to tell Funtown what Claude Code and
 GitHub can't.

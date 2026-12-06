@@ -46,6 +46,7 @@ try {
     stewardCardPrompt: existsSync(stewardCardPrompt) ? stewardCardPrompt : undefined,
     projects: process.env.FUNTOWN_PROJECTS ?? join(homedir(), ".funtown", "projects.json"),
     avatar: process.env.FUNTOWN_AVATAR ?? join(homedir(), ".funtown", "avatar.json"),
+    recorder: process.env.FUNTOWN_RECORDER ?? join(homedir(), ".funtown", "recorder.jsonl"),
     shell: process.env.SHELL || "/bin/zsh",
     statusLine: process.env.FUNTOWN_STATUSLINE,
   });

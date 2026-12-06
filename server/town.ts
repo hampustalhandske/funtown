@@ -161,12 +161,17 @@ export class TownState {
 
   /**
    * Applies one hook event and gives true, or false when it is ignored (no session or name,
-   * or older than the last one applied to its character). An event for an unknown session
-   * starts its hook data.
+   * a ghost agent's, or older than the last one applied to its character). An event for an
+   * unknown session starts its hook data.
+   *
+   * A ghost agent is one of Claude Code's own helpers: an `agent_id` with an empty `agent_type`.
+   * Its events change nothing, so no character, letter or journal line comes from it. An absent
+   * `agent_type` is not a ghost's.
    */
   apply(event: HookEvent): boolean {
     const sid = event.session_id;
     if (!sid || !event.hook_event_name) return false;
+    if (event.agent_id !== undefined && event.agent_type === "") return false;
     const at = event.funtown?.at;
     const key = `${sid}\0${event.agent_id ?? ""}`;
     if (typeof at === "number") {

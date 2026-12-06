@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { crashArgs, errorLines, hold, houseAt, listed, mainEnv, pastes, postPage, pr, realDir, sleep, startMain, townWhere, until } from "./helpers.ts";
+import { crashArgs, errorLines, hold, houseAt, jsonLines, listed, mainEnv, pastes, post, postPage, pr, realDir, sleep, startMain, townWhere, until } from "./helpers.ts";
 import { expectLeadSettings } from "./lead-settings.ts";
 
 const MAIN = resolve(import.meta.dirname, "../server/main.ts");
@@ -200,3 +200,28 @@ it("without_a_home_steward_md_main_sends_server_steward_md_filled_in_to_a_stewar
   expect(pasted()[0].trim()).toBe(expected.trim());
   expect(m.fake.started().map((c) => c.cwd)).toEqual([m.steward]);
 }, 25_000);
+
+/** Starts main with HOME a temp folder holding the added project, switches the recorder on at `file(home)` (named by FUNTOWN_RECORDER when `named`), posts one event and returns that file. */
+async function mainRecording(file: (home: string) => string, named: boolean) {
+  const m = mainEnv();
+  const project = realDir();
+  mkdirSync(join(m.home, ".funtown"), { recursive: true });
+  writeFileSync(join(m.home, ".funtown", "projects.json"), JSON.stringify([project]));
+  const recorder = file(m.home);
+  writeFileSync(recorder, "");
+  const main = startMain(MAIN, named ? { ...m.env, FUNTOWN_RECORDER: recorder } : m.env);
+  await main.running();
+  const event = { hook_event_name: "SessionStart", session_id: "s1", cwd: project, funtown: { at: Date.now() } };
+  expect(await post(main.url(), event)).toBe(204);
+  return recorder;
+}
+
+it("the_recorder_file_is_under_funtown_in_the_home_it_runs_with_by_default", async () => {
+  const file = await mainRecording((home) => join(home, ".funtown", "recorder.jsonl"), false);
+  expect(jsonLines(file)).toEqual([expect.objectContaining({ event: "SessionStart", session: 1 })]);
+}, 15_000);
+
+it("FUNTOWN_RECORDER_names_the_recorder_file_instead", async () => {
+  const file = await mainRecording(() => join(realDir(), "mine.jsonl"), true);
+  expect(jsonLines(file)).toEqual([expect.objectContaining({ event: "SessionStart", session: 1 })]);
+}, 15_000);
