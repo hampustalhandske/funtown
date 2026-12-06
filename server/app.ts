@@ -17,6 +17,7 @@ import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
 import { createMerged } from "./merged.ts";
 import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
+import { createRecorder } from "./recorder.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../web/dist/", import.meta.url));
@@ -136,7 +137,10 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * (page Origin and token; 400 for an id not matching /^[a-z0-9-]{1,32}$/, 500 without a path or
  * when the file can't be written), which the State carries as `avatar`. `statusLine` is the
  * user's status line command, split at spaces into a program and its arguments (empty or only
- * spaces = none), which each lead and the steward started here runs.
+ * spaces = none), which each lead and the steward started here runs. `recorder` (a path) is the
+ * opt-in recorder's file: while it exists, each `/events` post from a session in an added
+ * project (not a `StatusLine`) appends one line of names to it (see `createRecorder`); the
+ * server never creates it.
  */
 export async function startServer(opts: {
   port: number;
@@ -161,6 +165,7 @@ export async function startServer(opts: {
   stewardAnswerMs?: number;
   projects?: string;
   avatar?: string;
+  recorder?: string;
   shell?: string;
   statusLine?: string;
 }): Promise<{ url: string; claude: Town["claude"]; close(): Promise<void> }> {
@@ -172,6 +177,7 @@ export async function startServer(opts: {
   const version = await checkVersion(claude);
   const unlistedMs = opts.unlistedMs ?? 10_000;
   const logError = serverLogger(opts.errorLog);
+  const recorder = opts.recorder ? createRecorder(opts.recorder, logError) : undefined;
   const journal = opts.journal ? openJournal(opts.journal, logError) : undefined;
   const town = new TownState(version, unlistedMs, journal);
   const holds = createHolds(town, {
@@ -490,6 +496,8 @@ export async function startServer(opts: {
         holds.hold(event, res);
         return;
       }
+      // Before the reducer, so a ghost agent's event and a stale one are recorded too.
+      if (inProject(String(event?.cwd))) recorder?.record(event);
       try {
         if (town.apply(event)) {
           holds.event(event);
