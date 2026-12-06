@@ -135,53 +135,6 @@ describe("interior", () => {
   });
 });
 
-describe("boardOf", () => {
-  const withPhase = (phase: Omit<NonNullable<House["phase"]>, "at">) => house([], { phase: { ...phase, at: 0 } });
-  const steps = ["plan", "build", "review", "merge"];
-  const states = (b: { steps: { state: string }[] }) => b.steps.map((s) => s.state);
-
-  test("steps_before_the_phase_are_done_it_is_now_the_next_is_next_and_the_rest_later", async () => {
-    const { boardOf } = await load();
-    const board = boardOf(withPhase({ phase: "build", note: "tests first", steps }));
-    expect(board.project).toBe("alpha");
-    expect(board.phase).toBe("build");
-    expect(board.note).toBe("tests first");
-    expect(board.steps).toEqual([
-      { label: "plan", state: "done" },
-      { label: "build", state: "now" },
-      { label: "review", state: "next" },
-      { label: "merge", state: "later" },
-    ]);
-  });
-
-  test("the_first_and_the_last_step_as_phase_mark_nothing_done_and_nothing_next_respectively", async () => {
-    const { boardOf } = await load();
-    expect(states(boardOf(withPhase({ phase: "plan", steps })))).toEqual(["now", "next", "later", "later"]);
-    expect(states(boardOf(withPhase({ phase: "merge", steps })))).toEqual(["done", "done", "done", "now"]);
-  });
-
-  test("a_phase_that_is_not_exactly_one_of_the_steps_marks_every_step_later", async () => {
-    const { boardOf } = await load();
-    for (const phase of ["Build", "building", "build "]) {
-      const board = boardOf(withPhase({ phase, steps }));
-      expect(board.phase).toBe(phase);
-      expect(board.steps.map((s) => s.label)).toEqual(steps);
-      expect(states(board), phase).toEqual(["later", "later", "later", "later"]);
-    }
-  });
-
-  test("a_phase_file_without_steps_gives_the_phase_and_note_and_no_steps_and_without_a_note_the_note_is_null", async () => {
-    const { boardOf } = await load();
-    expect(boardOf(withPhase({ phase: "build", note: "tests first" }))).toMatchObject({ phase: "build", note: "tests first", steps: [] });
-    expect(boardOf(withPhase({ phase: "build" }))).toMatchObject({ phase: "build", note: null, steps: [] });
-  });
-
-  test("no_phase_file_gives_a_blank_board", async () => {
-    const { boardOf } = await load();
-    expect(boardOf(house([]))).toMatchObject({ phase: null, note: null, steps: [] });
-  });
-});
-
 describe("drawn", () => {
   const leadAt = (id: string, x: number): InPlaced => ({ kind: "lead", id, colour: "#abc", pose: "work", at: { x, z: -3 } });
   const hatAt = (id: string, x: number): InPlaced => ({ kind: "hat", id, lead: "a1", colour: "#abc", hat: "cap", pose: "work", at: { x, z: 1 } });

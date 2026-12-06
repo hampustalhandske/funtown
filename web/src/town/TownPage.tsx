@@ -7,9 +7,11 @@ import { KeySheet } from "../KeySheet.tsx";
 import { useKey, useLayer } from "../keys.ts";
 import { MorningButton } from "../Morning.tsx";
 import { SwitchButton, type OpenSession } from "../Switch.tsx";
-import { NotifyButton, Toasts, type Lettered } from "../needs.tsx";
+import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { needOf, type Entry } from "../urgency.ts";
-import { boardOf, interior, type Board, type InPlaced } from "./interior.ts";
+import { interior, type InPlaced } from "./interior.ts";
+import type { Words } from "./board-words.ts";
+import { boardOf } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
 import { useDeparted } from "./Folk.tsx";
 import { keyOf, layout, type Placed } from "./layout.ts";
@@ -107,13 +109,8 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
 }
 
-/** The whiteboard's lines as the hidden list shows them: project, phase, note, then each step with its state. */
-const boardLines = (board: Board) => [
-  board.project,
-  ...(board.phase === null ? [] : [`phase: ${board.phase}`]),
-  ...(board.note === null ? [] : [board.note]),
-  ...board.steps.map((step) => `${step.label}, ${step.state}`),
-];
+/** The whiteboard's lines as the hidden list shows them: the press's words, the old file's band after the left column. */
+const boardLines = ({ left, band, middle, right }: Words) => [...left, ...(band === null ? [] : [band]), ...middle, ...right];
 
 /** A round icon drawn in ink: `children` are the SVG strokes on a 24-unit grid. */
 const Icon = ({ children }: { children: ReactNode }) => (
@@ -288,9 +285,12 @@ export function TownPage() {
     [go, openParcel, setSelection],
   );
 
+  // The board is judged again once a minute, for the file's age, and whenever the house or its cards change.
+  const minute = useNow(60_000);
+  const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
   const inside = useMemo(
-    () => (classroom ? { house: classroom, placed: interior(classroom), board: boardOf(classroom), name, onPick: pick } : undefined),
-    [classroom, name, pick],
+    () => (classroom ? { house: classroom, placed: interior(classroom), board: boardOf(classroom, carded, minute), name, onPick: pick } : undefined),
+    [classroom, carded, minute, name, pick],
   );
 
   return (
@@ -306,7 +306,7 @@ export function TownPage() {
                   {p.kind === "observer" ? <span>{labelOf(p, index, now)}</span> : <button type="button" onClick={() => pick(p)}>{labelOf(p, index, now)}</button>}
                 </li>
               )),
-              ...boardLines(inside.board).map((line, i) => <li key={`board:${i}`}><span>{line}</span></li>),
+              ...boardLines(inside.board.words).map((line, i) => <li key={`board:${i}`}><span>{line}</span></li>),
             ]
           : placed.map((p) => (
               <li key={keyOf(p)}>

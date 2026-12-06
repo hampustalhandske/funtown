@@ -48,7 +48,8 @@ const BOARD_PARTS = (() => {
 
 /**
  * The whiteboard: a wooden frame round a white face, facing +z, centred on the origin, with a ledge along its foot deep
- * enough for a small chest and a cap. Drawn as instanced parts, not clay meshes.
+ * enough for a small chest and a cap. Drawn as instanced parts, not clay meshes. In a house's room the painted trail
+ * (`Classroom`'s `BoardFace`) covers the white face, which stays as its backing.
  */
 export const Whiteboard = () => <Parts parts={BOARD_PARTS} />;
 

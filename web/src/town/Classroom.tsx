@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Html } from "@react-three/drei";
+import { CanvasTexture, SRGBColorSpace } from "three";
 import type { Avatar } from "./kit/avatars.ts";
 import type { HatKind } from "./kit/palette.ts";
 import { Figure, Parcel } from "./kit/parts.tsx";
 import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
-import { BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FRONT, LEAVE_MS, PARCEL_GAP, PARCELS_PER_ROW, TABLE, drawn, type Board, type Drawn, type InPlaced } from "./interior.ts";
+import { BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FRONT, LEAVE_MS, PARCEL_GAP, PARCELS_PER_ROW, TABLE, drawn, type Drawn, type InPlaced } from "./interior.ts";
+import { paintBoard } from "./board-paint.ts";
+import { FACE, type Board } from "./trail.ts";
 import { keyOf, type Pose } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
 import { WALK_SPEED } from "./folk.ts";
-import { Bob, Body, Dizzy, Mover, Pennant, Pick, plates } from "./kit/actors.tsx";
+import { Bob, Body, Dizzy, Mover, Pennant, Pick } from "./kit/actors.tsx";
 
-/** What the classroom shows: the house's places, the whiteboard's text, the words for hover plates and what a click does. */
+/** What the classroom shows: the house's places, the whiteboard's trail, the words for hover plates and what a click does. */
 export type ClassroomProps = {
   house: House;
   placed: InPlaced[];
@@ -41,14 +43,10 @@ export function roomBounds(placed: InPlaced[]): Bounds {
 }
 
 const TABLE_WIDTH = 1.8;
-/** The board's card is laid out in CSS pixels at 400 / `BOARD_SCALE` to a world unit. */
-const BOARD_SCALE = 2;
-const PIXELS = 400 / BOARD_SCALE;
-/** The card starts at this font size in px and shrinks until its text fits. */
-const BASE_FONT = 60;
-const MIN_FONT = 8;
-/** More steps than this go in two columns. */
-const ONE_COLUMN = 10;
+/** How far in front of the board's middle its painted face lies: just clear of the white backing, whose front is 0.06 out. */
+const FACE_Z = 0.07;
+/** The face is unlit: a touch darker than its paint keeps it from glaring beside the lit room. */
+const FACE_TINT = "#f3f0ea";
 /** How much taller than a student a lead stands. */
 const LEAD_SCALE = 1.25;
 /** A leaver walks fast enough to cover the longest walk to the door in this share of `LEAVE_MS`, the rest being slack for turning and slow frames. */
@@ -69,41 +67,30 @@ function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind
   );
 }
 
-/** The card itself: the project, the phase and its note, then a line per step, its font shrunk until nothing is cut off. */
-function Card({ board }: { board: Board }) {
-  const { width, height } = BOARD_SIZE;
-  const card = useRef<HTMLDivElement>(null);
-  const [fontSize, setFontSize] = useState(BASE_FONT);
+/** The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white backing, repainted only when `board` changes by value. */
+function BoardFace({ board }: { board: Board }) {
+  const [canvas, texture] = useMemo(() => {
+    const face = document.createElement("canvas");
+    [face.width, face.height] = [FACE.width, FACE.height];
+    const map = new CanvasTexture(face);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 8;
+    return [face, map] as const;
+  }, []);
+  useEffect(() => () => texture.dispose(), [texture]);
+  const painted = useRef("");
+  const key = JSON.stringify(board);
   useLayoutEffect(() => {
-    const el = card.current!;
-    if ((el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) && fontSize > MIN_FONT) setFontSize(fontSize * 0.92);
-  }, [fontSize]);
+    if (key === painted.current) return;
+    painted.current = key;
+    paintBoard(canvas.getContext("2d")!, board);
+    texture.needsUpdate = true;
+  }, [key, board, canvas, texture]);
   return (
-    <div ref={card} className="board" style={{ width: width * PIXELS, height: height * PIXELS, fontSize }}>
-      <h2>{board.project}</h2>
-      <p>{board.phase}</p>
-      {board.note !== null && <p>{board.note}</p>}
-      {board.steps.length > 0 && (
-        <ol style={board.steps.length > ONE_COLUMN ? { columns: 2, columnGap: "1.5em" } : undefined}>
-          {board.steps.map((step, i) => (
-            <li key={i} data-state={step.state} style={{ breakInside: "avoid" }}>
-              <span style={{ display: "inline-block", width: "3em" }}>{step.state === "done" ? "\u2713" : step.state === "now" ? "\u25B6" : step.state}</span>
-              {step.label}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
-
-/** The whiteboard's words on a card over the board; nothing when there is no phase. */
-function BoardText({ board }: { board: Board }) {
-  if (board.phase === null) return null;
-  return (
-    <Html transform distanceFactor={BOARD_SCALE} portal={plates} pointerEvents="none" zIndexRange={[100, 1]} position={[BOARD.x, BOARD_HEIGHT, BOARD.z + 0.1]}>
-      <Card key={JSON.stringify(board)} board={board} />
-    </Html>
+    <mesh position={[BOARD.x, BOARD_HEIGHT, BOARD.z + FACE_Z]}>
+      <planeGeometry args={[BOARD_SIZE.width, BOARD_SIZE.height]} />
+      <meshBasicMaterial map={texture} color={FACE_TINT} toneMapped={false} />
+    </mesh>
   );
 }
 
@@ -179,7 +166,7 @@ export function Classroom({ house, placed, board, name, onPick, look, hover, onH
       ))}
       <group position={[room.maxX - 0.03, 0, TABLE.z]}><Door /></group>
       <group position={[BOARD.x, BOARD_HEIGHT, BOARD.z]}><Whiteboard /></group>
-      <BoardText board={board} />
+      <BoardFace board={board} />
       {placed.map((p) => p.kind === "lead" && p.at.z === FRONT.z && (
         <group key={`desk:${p.id}`} position={[p.at.x, 0, p.at.z - 0.9]}><TeacherDesk width={1.6} /></group>
       ))}

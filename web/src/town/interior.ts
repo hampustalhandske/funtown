@@ -10,8 +10,6 @@ export type InPlaced =
   | { kind: "observer"; at: Spot };
 /** A place as drawn: a figure that has left carries the time it started to (`leftAt`). */
 export type Drawn = InPlaced & { leftAt?: number };
-export type BoardStep = { label: string; state: "done" | "now" | "next" | "later" };
-export type Board = { project: string; phase: string | null; note: string | null; steps: BoardStep[] };
 
 /** Where the first lead stands: the front left, beside the board and in front of its desk. */
 export const FRONT: Spot = { x: -4.3, z: -3 };
@@ -78,22 +76,6 @@ export function interior(house: House): InPlaced[] {
   (house.parcels ?? []).forEach((parcel, k) => placed.push({ kind: "parcel", cwd: house.cwd, number: parcel.number, at: tableSpot(k) }));
   placed.push({ kind: "observer", at: OBSERVER });
   return placed;
-}
-
-/**
- * What the whiteboard says: the project, the phase file's phase and note, and its steps marked
- * done before the phase, now at it, next after it and later beyond; a phase outside the steps
- * leaves every step later; no steps gives none; no phase file gives a null phase.
- */
-export function boardOf(house: House): Board {
-  const file = house.phase;
-  const labels = file?.steps ?? [];
-  const at = file ? labels.indexOf(file.phase) : -1;
-  const steps = labels.map((label, i): BoardStep => ({
-    label,
-    state: at < 0 ? "later" : i < at ? "done" : i === at ? "now" : i === at + 1 ? "next" : "later",
-  }));
-  return { project: house.project, phase: file?.phase ?? null, note: file?.note ?? null, steps };
 }
 
 /**

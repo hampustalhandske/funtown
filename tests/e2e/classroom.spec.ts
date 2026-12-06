@@ -13,7 +13,7 @@ const DEMO = "/work/demo-app";
 /** A cwd whose encoding differs from its text in three ways: a space, a percent sign and a hash. */
 const ODD = "/work/a b%41#c";
 const STEPS = ["plan", "build", "review", "ship"];
-type Phase = { phase: string; note?: string; steps?: string[] } | null;
+type Phase = { phase: string; note?: string; steps?: string[]; at?: number } | null;
 
 /** The town; `phase` is the demo house's phase file, null for none. */
 const state = (phase: Phase = { phase: "build", note: "tests first", steps: STEPS }) => ({
@@ -24,14 +24,14 @@ const state = (phase: Phase = { phase: "build", note: "tests first", steps: STEP
       project: "demo-app",
       cwd: DEMO,
       added: true,
-      ...(phase ? { phase } : {}),
+      ...(phase ? { phase: { at: Date.now(), ...phase } } : {}),
       leads: [
         lead("s1", "lead-1", {}, [sub("x1", "Explore-1", "implementer"), sub("x2", "Finished-1", "Plan", { stage: "done" })]),
         lead("s3", "lead-3", { stage: "needs_you", needs: "stuck", reason: "rate limit", since: 9 }),
       ],
       parcels: [
-        { number: 4217, title: "Open PR", url: "https://example.test/pull/4217", draft: false, review: { state: "idle" } },
-        { number: 4218, title: "Reviewed PR", url: "https://example.test/pull/4218", draft: false, review: { state: "ready", steward: "st1", letter: "L1" } },
+        { number: 4217, title: "Open PR", url: "https://example.test/pull/4217", draft: false, checks: "green", review: { state: "idle" } },
+        { number: 4218, title: "Reviewed PR", url: "https://example.test/pull/4218", draft: false, checks: "running", review: { state: "ready", steward: "st1", letter: "L1" } },
       ],
     },
     { project: "other-app", cwd: "/work/other-app", added: true, leads: [lead("s2", "lead-2")] },
@@ -56,24 +56,10 @@ const inTown = async (page: Page) => {
   await expect(building(page, "demo-app")).toBeAttached();
   await expect.poll(() => hash(page)).toBe("");
 };
-const TICK = /[\u2713\u2714\u2611]/;
-/**
- * How the board marks the step `label`: the board's line for it is an item of its ordered list: its mark then its label. A tick is done, the words next and later are themselves, any other mark is now.
- */
-const markOf = async (page: Page, label: string) => {
-  const line = new RegExp(`^(.*?)\\s*${label}$`, "i");
-  const marks = (await page.locator("ol > li").allInnerTexts()).map((t) => line.exec(t.trim())?.[1].trim()).filter((m): m is string => m !== undefined);
-  const kinds = marks.map((m) => (TICK.test(m) ? "done" : /^next$/i.test(m) ? "next" : /^later$/i.test(m) ? "later" : m === "" ? "plain" : "now"));
-  return kinds.length === 1 ? kinds[0] : `${kinds.length} lines: ${kinds.join(",")}`;
-};
-const drawn = (page: Page, text: string) =>
-  page.getByText(text).evaluateAll((els) =>
-    els.some((e) => {
-      let el: Element | null = e;
-      for (; el; el = el.parentElement) if (getComputedStyle(el).opacity === "0" || getComputedStyle(el).visibility === "hidden") return false;
-      return e.getBoundingClientRect().width > 40 && e.getBoundingClientRect().height > 8;
-    }),
-  );
+/** The board's lines in the room's accessible list: its items that are neither buttons nor you. */
+const boardLines = async (page: Page) =>
+  (await page.getByRole("list", { name: "Town" }).locator("li:not(:has(button))").allInnerTexts()).filter((line) => line !== "you, observer");
+const showsBoard = (page: Page) => expect.poll(() => boardLines(page)).toContain("demo-app");
 
 test("a_click_on_a_building_opens_its_classroom_and_sets_the_hash_to_the_encoded_cwd", async ({ page }) => {
   await open(page);
@@ -196,73 +182,29 @@ test("clicking_a_lead_a_subagent_or_a_parcel_in_the_classroom_opens_the_same_pan
   await inClassroom(page);
 });
 
-test("the_whiteboard_shows_the_project_phase_note_and_marks_each_step_and_follows_a_phase_change", async ({ page }) => {
+test("the_rooms_list_holds_the_boards_words_for_a_fresh_file_and_follows_a_phase_change", async ({ page }) => {
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`);
-  await expect.poll(() => drawn(page, "tests first")).toBe(true);
-  expect(await drawn(page, "demo-app")).toBe(true);
-  expect(await drawn(page, "build")).toBe(true);
-  await expect(page.getByText("build").first()).toHaveCSS("font-family", /Recursive Variable/);
-
-  // The phase is `build`: plan is done (ticked), build is now (marked, not ticked), review is next, ship is later.
-  const marks = async () => Object.fromEntries(await Promise.all(STEPS.map(async (s) => [s, await markOf(page, s)])));
-  await expect.poll(marks).toEqual({ plan: "done", build: "now", review: "next", ship: "later" });
+  await expect.poll(() => boardLines(page)).toEqual([
+    "demo-app", "build, step 2 of 4", "tests first", "Written just now",
+    "No ticket counts in the phase file.",
+    "PRs", "#4218 Reviewed PR, checks running", "#4217 Open PR, checks passed", "merged: not read yet",
+  ]);
 
   stream.send(state({ phase: "review", steps: STEPS }));
-  await expect.poll(marks, { timeout: 5000 }).toEqual({ plan: "done", build: "done", review: "now", ship: "next" });
-  await expect.poll(() => drawn(page, "tests first"), { timeout: 5000 }).toBe(false);
-
-  stream.send(state({ phase: "polish", note: "off the list", steps: STEPS }));
-  await expect.poll(marks, { timeout: 5000 }).toEqual({ plan: "later", build: "later", review: "later", ship: "later" });
-  await expect.poll(() => drawn(page, "off the list"), { timeout: 5000 }).toBe(true);
+  await expect.poll(() => boardLines(page), { timeout: 5000 }).toContain("review, step 3 of 4");
+  expect(await boardLines(page)).not.toContain("tests first");
 });
 
-/** The board's line for step `label`: an item of the board's ordered list (the hidden list is unordered). */
-const boardLine = (page: Page, label: string) => page.locator("ol > li").filter({ hasText: new RegExp(`^\\S*\\s*${label}$`) });
-
-test("a_board_with_24_steps_draws_every_one_inside_the_board_card_with_nothing_clipped", async ({ page }) => {
-  // Long labels wrap and the note runs over several lines, so 24 lines cannot fit at the full font size.
-  const many = Array.from({ length: 24 }, (_, i) => `step ${String(i + 1).padStart(2, "0")} write the failing test then the code that makes it pass and check the result`);
-  const note = "a long note about why this plan has so many steps, which keeps going so that it takes several lines of the card on its own";
-  await open(page, `/#in=${encodeURIComponent(DEMO)}`, state({ phase: many[11], note, steps: many }));
-  await expect.poll(() => drawn(page, "a long note")).toBe(true);
-  for (const label of many) await expect(boardLine(page, label), label).toHaveCount(1);
-  // The card is the nearest ancestor of a step's line that also holds the project heading.
-  const edges = await Promise.all(
-    many.map((label) =>
-      boardLine(page, label).evaluate((li) => {
-        let card: Element | null = li;
-        while (card && ![...card.querySelectorAll("h2")].some((h) => h.textContent === "demo-app")) card = card.parentElement;
-        const [c, b] = [card!.getBoundingClientRect(), li.getBoundingClientRect()];
-        return { label: li.textContent, top: b.top - c.top, bottom: c.bottom - b.bottom, left: b.left - c.left, right: c.right - b.right, height: b.height, inView: b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth };
-      }),
-    ),
-  );
-  for (const e of edges) {
-    expect(Math.min(e.top, e.bottom, e.left, e.right), `${e.label} lies inside the card`).toBeGreaterThanOrEqual(-1);
-    expect(e.height, `${e.label} is tall enough to read`).toBeGreaterThan(4);
-    expect(e.inView, `${e.label} is on screen`).toBe(true);
-  }
-});
-
-test("a_board_whose_steps_repeat_a_label_draws_every_line_through_a_phase_change", async ({ page }) => {
-  const steps = ["plan", "review", "review", "ship"];
-  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, state({ phase: "plan", steps }));
-  await expect(boardLine(page, "review")).toHaveCount(2);
-  stream.send(state({ phase: "ship", steps }));
-  await expect.poll(() => markOf(page, "plan"), { timeout: 5000 }).toBe("done");
-  await expect(boardLine(page, "review")).toHaveCount(2);
-  await expect(boardLine(page, "ship")).toHaveCount(1);
-});
-
-test("a_whiteboard_without_steps_shows_the_phase_and_note_only_and_without_a_phase_file_shows_neither", async ({ page }) => {
-  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, state({ phase: "build", note: "tests first" }));
-  await expect.poll(() => drawn(page, "tests first")).toBe(true);
-  expect(await drawn(page, "build")).toBe(true);
-  await expect(page.getByRole("listitem").filter({ hasText: /\b(next|later)\b/ })).toHaveCount(0);
+test("the_rooms_list_holds_the_old_files_band_and_the_no_file_line", async ({ page }) => {
+  const DAY = 86_400_000;
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, state({ phase: "build", steps: STEPS, at: Date.now() - 7 * DAY - 60_000 }));
+  await expect.poll(() => boardLines(page)).toContainEqual(expect.stringMatching(/^Not written since .+ \(7 days\)\. It may no longer be true\.$/));
 
   stream.send(state(null));
-  await expect.poll(() => drawn(page, "tests first"), { timeout: 5000 }).toBe(false);
-  expect(await drawn(page, "build")).toBe(false);
+  await expect.poll(() => boardLines(page), { timeout: 5000 }).toEqual([
+    "demo-app", "No phase file. Funtown shows what one says; any agent or workflow can write .claude/phase.json.",
+    "PRs", "#4218 Reviewed PR, checks running", "#4217 Open PR, checks passed", "merged: not read yet",
+  ]);
 });
 
 test("the_town_view_shows_no_words_before_and_after_a_visit_to_a_classroom", async ({ page }) => {
@@ -270,7 +212,8 @@ test("the_town_view_shows_no_words_before_and_after_a_visit_to_a_classroom", asy
   expect(await visibleWords(page)).toEqual([]);
   await building(page, "demo-app").click();
   await inClassroom(page);
-  await expect.poll(() => drawn(page, "tests first")).toBe(true);
+  await showsBoard(page);
+  expect(await visibleWords(page), "the board's words are in the list only").toEqual([]);
   await page.keyboard.press("Escape");
   await inTown(page);
   await expect.poll(() => visibleWords(page)).toEqual([]);
@@ -282,7 +225,7 @@ test("the_classroom_fetches_nothing_from_another_origin", async ({ page }) => {
     if (!r.url().startsWith(E2E_URL) && !r.url().startsWith("data:") && !r.url().startsWith("blob:")) outside.push(r.url());
   });
   await open(page, `/#in=${encodeURIComponent(DEMO)}`);
-  await expect.poll(() => drawn(page, "tests first")).toBe(true);
+  await showsBoard(page);
   await page.waitForLoadState("networkidle");
   expect(outside).toEqual([]);
 });
@@ -310,15 +253,31 @@ test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", asyn
   expect(await fewestDraws(page)).toBeLessThanOrEqual(working + 4);
 });
 
-test("a_calm_room_draws_at_the_slow_pace", async ({ page }) => {
-  // Catches a room that keeps drawing at the walking pace once its camera has arrived.
+test("a_calm_room_paints_its_board_once_and_draws_at_the_slow_pace", async ({ page }) => {
+  // Catches a board that is never painted on its canvas, or one repainted (and uploaded) again and again, which would also
+  // keep the room from its slow pace.
   await watchFrames(page);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __boardUploads: number };
+    w.__boardUploads = 0;
+    const P = WebGL2RenderingContext.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+    for (const name of ["texImage2D", "texSubImage2D"]) {
+      const real = P[name];
+      P[name] = function (this: WebGL2RenderingContext, ...a: unknown[]) {
+        const source = a[a.length - 1];
+        if (source instanceof HTMLCanvasElement && source.width === 2048 && source.height === 936) w.__boardUploads++;
+        return real.apply(this, a);
+      };
+    }
+  });
+  const uploads = () => page.evaluate(() => (window as unknown as { __boardUploads: number }).__boardUploads);
   await open(page, `/#in=${encodeURIComponent(DEMO)}`);
-  await expect.poll(() => frameCount(page)).toBeGreaterThan(5);
+  await expect.poll(uploads).toBeGreaterThan(0);
   await page.waitForTimeout(2500);
-  const before = await frameCount(page);
+  const [before, painted] = [await frameCount(page), await uploads()];
   await page.waitForTimeout(2000);
   const rate = ((await frameCount(page)) - before) / 2;
   expect(rate).toBeGreaterThan(20);
   expect(rate).toBeLessThan(40);
+  expect(await uploads(), "no upload while nothing changes").toBe(painted);
 });
