@@ -75,7 +75,7 @@ test("down_and_up_follow_the_screen_and_the_way_back_returns_to_the_house_you_ca
   await expect(plate(page)).toHaveText("epsilon");
 });
 
-test("enter_goes_into_the_marked_house_and_esc_leaves_it_then_clears_the_mark", async ({ page }) => {
+test("enter_goes_into_the_marked_house_then_presses_its_board_and_esc_steps_back_one_layer_at_a_time", async ({ page }) => {
   await open(page, row());
   await page.keyboard.press("Enter");
   expect(await hash(page), "Enter with no mark goes nowhere").toBe("");
@@ -84,11 +84,17 @@ test("enter_goes_into_the_marked_house_and_esc_leaves_it_then_clears_the_mark", 
   await expect(plate(page)).toHaveText("beta");
   await page.keyboard.press("Enter");
   expect(await hash(page)).toBe(`#in=${encodeURIComponent("/work/beta")}`);
-  // In the classroom the arrows do nothing and Enter goes nowhere new.
+  const board = page.getByRole("button", { name: "beta board" });
+  await expect(board, "the Enter that walked in does not also press the board").toHaveAttribute("aria-pressed", "false");
+  // In the classroom the arrows do nothing and Enter presses the board, going nowhere new.
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
+  await expect(board).toHaveAttribute("aria-pressed", "true");
   expect(await hash(page)).toBe(`#in=${encodeURIComponent("/work/beta")}`);
-  // Esc leaves the classroom first, then clears the mark.
+  // Esc steps back from the board, then leaves the classroom, then clears the mark.
+  await page.keyboard.press("Escape");
+  await expect(board).toHaveAttribute("aria-pressed", "false");
+  expect(await hash(page)).toBe(`#in=${encodeURIComponent("/work/beta")}`);
   await page.keyboard.press("Escape");
   expect(await hash(page)).toBe("");
   await expect(plate(page)).toHaveText("beta");

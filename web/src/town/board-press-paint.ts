@@ -1,12 +1,14 @@
-import { CHECKS } from "./colours.ts";
+import { CHECKS, RED } from "./colours.ts";
 import { INK } from "./kit/clay.tsx";
 import { pressAt, SHRINK, SMALLEST_WORD } from "./board-press.ts";
-import { FACE, type Board } from "./trail.ts";
+import type { Row, Words } from "./board-words.ts";
+import { FACE, type Picture, type Point } from "./trail.ts";
 
 /**
- * Paints the pressed board's words onto the face, under the shrunk picture: each step's name under its stop, three columns
- * (where the project is, the ticket counts, the PRs and the newest parked idea) and, on an old file, a band across the top.
- * The words are the model's (`board.words`), laid out here; nothing is smaller than `SMALLEST_WORD` canvas pixels.
+ * Paints the pressed board's words onto the face, under the shrunk picture: each step's name by its stop, three columns
+ * (where the project is, the ticket counts, the PRs and the newest parked idea) and, on an old file, a band across the top
+ * of the words. The words are the model's rows (`Words`), styled by their kind and laid out here; nothing is smaller than
+ * `SMALLEST_WORD` canvas pixels.
  */
 
 /** The bundled font, loaded by the page (`@fontsource-variable/recursive`) before the words are painted. */
@@ -23,29 +25,48 @@ const MARGIN = 70;
 const COLUMNS = [{ x: MARGIN, width: 620 }, { x: 720, width: 580 }, { x: 1330, width: FACE.width - MARGIN - 1330 }] as const;
 /** The first row's baseline, below the rule. */
 const FIRST_ROW = 646;
-/** The band across the top of an old file's press: its height and its words' baseline. */
-const BAND_HEIGHT = 64;
-const BAND_BASELINE = 44;
+/** The band across the top of an old file's words, in place of the rule: its top, its height and its words' baseline. */
+const BAND_TOP = 568;
+const BAND_HEIGHT = 44;
+const BAND_BASELINE = 599;
 /** The open PRs' rows' distance apart, which fits six, "and N more" and a parked idea above the face's foot. */
 const PR_PITCH = 30;
+/**
+ * Where the clay pieces cover the pressed face about their place, in canvas pixels (from `board-pieces.ts`' sizes, shrunk with
+ * the picture): the cap round its stop, and the crown, which hovers above its place, or lower, down to it, near the board's top.
+ */
+const CAP_BOX = { half: 60, up: 45, down: 45 };
+const CROWN_BOX = { half: 55, top: 105, bottom: -10 };
 
 /** How a word is painted; `max` cuts it to that width with "…". */
 type Style = { size?: number; weight?: number; colour?: string; align?: CanvasTextAlign; max?: number };
+/** A rectangle on the face, in canvas pixels. */
+export type Box = { left: number; right: number; top: number; bottom: number };
+/** A step's name as placed: its (maybe cut) text, its baseline at `x`, `y` with `align`, its look, and the box it covers. */
+export type NamePlace = { text: string; x: number; y: number; align: CanvasTextAlign; size: number; weight: number; colour: string; box: Box };
+/** The width of `text` at `size` and `weight` in the bundled font. */
+type Measure = (text: string, size: number, weight: number) => number;
 
-/** `s` cut so it is at most `width` wide in the current font, with "…" in place of what went. */
-function fit(g: CanvasRenderingContext2D, s: string, width: number): string {
-  if (g.measureText(s).width <= width) return s;
+/** `s` cut so it is at most `width` wide by `measure`, with "…" in place of what went. */
+function cut(s: string, width: number, measure: (s: string) => number): string {
+  if (measure(s) <= width) return s;
   let end = s.length;
-  while (end > 0 && g.measureText(`${s.slice(0, end).trimEnd()}…`).width > width) end--;
+  while (end > 0 && measure(`${s.slice(0, end).trimEnd()}…`) > width) end--;
   return `${s.slice(0, end).trimEnd()}…`;
 }
+
+/** `g`'s measure in the bundled font. */
+const measureOn = (g: CanvasRenderingContext2D): Measure => (s, size, weight) => {
+  g.font = `${weight} ${size}px ${FONT}`;
+  return g.measureText(s).width;
+};
 
 /** Paints `s` with its baseline at `y` and its left edge (or its middle or right with `align`) at `x`. */
 function text(g: CanvasRenderingContext2D, s: string, x: number, y: number, { size = SMALLEST_WORD, weight = 500, colour = INK, align = "left", max }: Style = {}) {
   g.font = `${weight} ${size}px ${FONT}`;
   g.fillStyle = colour;
   g.textAlign = align;
-  g.fillText(max === undefined ? s : fit(g, s, max), x, y);
+  g.fillText(max === undefined ? s : cut(s, max, (t) => g.measureText(t).width), x, y);
 }
 
 /** Paints `s` in lines at most `width` wide and `lines` many, the last cut with "…"; returns the baseline the next row may use. */
@@ -62,7 +83,7 @@ function wrap(g: CanvasRenderingContext2D, s: string, x: number, y: number, widt
   }
   rows.push(row);
   const shown = rows.slice(0, lines);
-  if (rows.length > lines) shown[lines - 1] = fit(g, `${shown[lines - 1]} ${rows[lines]}`, width);
+  if (rows.length > lines) shown[lines - 1] = cut(`${shown[lines - 1]} ${rows[lines]}`, width, (t) => g.measureText(t).width);
   shown.forEach((line, i) => text(g, line, x, y + i * Math.round(size * 1.2), { ...style, max: width }));
   return y + shown.length * Math.round(size * 1.2);
 }
@@ -81,115 +102,193 @@ function marker(g: CanvasRenderingContext2D, x: number, y: number, r: number, fi
   }
 }
 
+const overlaps = (a: Box, b: Box, pad = 0) => a.left - pad < b.right && b.left - pad < a.right && a.top - pad < b.bottom && b.top - pad < a.bottom;
+
 /**
- * Each stop's name beside it, on the shrunk picture: the current one larger and in the project's colour; with many stops, every
- * other one ahead is left unnamed. A name goes under its stop unless that lands on the road, a stone, the gate or another
- * stop, and then over it or to its left or right: whichever place is least covered (the first of equals).
+ * Where each stop's name goes on the pressed face, one per stop in the stops' order, by `measure`: the current one first,
+ * larger and in the project's colour, then the rest along the road. Each goes in the first of eight places round its stop
+ * (under, over, left, right, then the four corners) that runs into no name already placed, the cap or the crown, and stays
+ * on the picture, choosing among those the one that covers least of the road, the stones, the gate and the other stops. A
+ * name with no such place at its whole width is cut shorter with "…" and tried again. Pure.
  */
-function stopNames(g: CanvasRenderingContext2D, board: Board) {
-  const room = board.stops.length > 10 ? 130 : 190;
+export function stopNamePlaces(board: Picture, measure: Measure): NamePlace[] {
+  const crowded = board.stops.length > 10;
+  const room = crowded ? 150 : 200;
   const road = board.route.map(pressAt);
-  const blocks = [...board.stones.map((s) => ({ ...pressAt(s), r: s.r * 1.15 * SHRINK + 6 })), ...(board.gate ? [{ ...pressAt(board.gate), r: 30 }] : [])];
   const stops = board.stops.map((s) => pressAt(s));
-  board.stops.forEach((stop, i) => {
-    if (board.stops.length > 12 && stop.state === "later" && i % 2) return;
-    const [{ x, y }, now] = [stops[i], stop.state === "now"];
-    const style: Style = { size: now ? 30 : SMALLEST_WORD, weight: now ? 760 : 520, colour: now ? board.colour : stop.state === "done" ? DONE_NAME : INK, max: room };
-    g.font = `${style.weight} ${style.size}px ${FONT}`;
-    const half = g.measureText(fit(g, stop.label, room)).width / 2;
-    const ring = (now ? 62 : 40) * SHRINK * (board.stops.length > 10 ? 0.8 : 1);
-    const size = style.size!;
-    const places = [
-      { x, y: y + (now ? 84 : 62), align: "center" as const, left: x - half },
-      { x, y: y - (now ? 64 : 48), align: "center" as const, left: x - half },
-      { x: x - ring - 12, y: y + size * 0.35, align: "right" as const, left: x - ring - 12 - 2 * half },
-      { x: x + ring + 12, y: y + size * 0.35, align: "left" as const, left: x + ring + 12 },
-    ];
-    const covered = (place: (typeof places)[number]) => {
-      const [x0, x1, y0, y1] = [place.left - 8, place.left + 2 * half + 8, place.y - size, place.y + 8];
-      const hits = road.filter((p) => p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1).length;
-      const over = (c: { x: number; y: number; r: number }) => Math.abs(c.x - (x0 + x1) / 2) < c.r + (x1 - x0) / 2 && Math.abs(c.y - (y0 + y1) / 2) < c.r + (y1 - y0) / 2;
-      return hits + 40 * (blocks.filter(over).length + stops.filter((p, j) => j !== i && over({ ...p, r: 30 })).length);
-    };
-    const best = places.reduce((pick, place) => (covered(place) < covered(pick) ? place : pick));
-    text(g, stop.label, best.x, best.y, { ...style, align: best.align });
-  });
+  const rings = board.stops.map((s) => (s.state === "now" ? 62 : s.state === "done" ? 40 : 30) * SHRINK * (crowded ? 0.8 : 1));
+  const blocks = [
+    ...board.stones.map((s) => ({ ...pressAt(s), r: s.r * 1.15 * SHRINK + 4 })),
+    ...(board.gate ? [{ ...pressAt(board.gate), r: 30 }] : []),
+  ];
+  const pieces: Box[] = [];
+  if (board.cap.on === "stop") {
+    const c = pressAt(board.cap);
+    pieces.push({ left: c.x - CAP_BOX.half, right: c.x + CAP_BOX.half, top: c.y - CAP_BOX.up, bottom: c.y + CAP_BOX.down });
+  }
+  if (board.crown) {
+    const c = pressAt(board.crown);
+    pieces.push({ left: c.x - CROWN_BOX.half, right: c.x + CROWN_BOX.half, top: c.y - CROWN_BOX.top, bottom: c.y - CROWN_BOX.bottom });
+  }
+  const picture: Box = { left: MARGIN / 2, right: FACE.width - MARGIN / 2, top: 4, bottom: RULE_Y - 8 };
+
+  // The current stop first, then outward from it along the road, so the crowd round the cap and the crown is placed first.
+  const current = Math.max(0, board.stops.findIndex((s) => s.state === "now"));
+  const order = board.stops.map((_, i) => i).sort((a, b) => Math.abs(a - current) - Math.abs(b - current) || a - b);
+  /** The names laid out with each at most `share` of `room` wide (at least four and a bit of its size), and whether every one found a clean place. */
+  const layout = (share: number) => {
+    const placed: NamePlace[] = [];
+    let clean = true;
+    for (const i of order) {
+      const stop = board.stops[i];
+      const now = stop.state === "now";
+      const [size, weight] = now ? [30, 760] : [SMALLEST_WORD, 520];
+      const colour = now ? board.colour : stop.state === "done" ? DONE_NAME : INK;
+      const { x, y } = stops[i];
+      // How far from the stop's middle a name keeps, across and up or down, and how far out the corner places are.
+      const capHere = board.cap.on === "stop" && now;
+      const [rx, ry, corner] = capHere ? [CAP_BOX.half, CAP_BOX.down, 1] : [rings[i], rings[i], 0.7];
+      const widthOf = (s: string) => measure(s, size, weight);
+      const covered = (box: Box) =>
+        road.filter((p) => p.x > box.left && p.x < box.right && p.y > box.top && p.y < box.bottom).length +
+        40 * [...blocks, ...stops.flatMap((p, j) => (j === i ? [] : [{ ...p, r: rings[j] }]))].filter((c) => overlaps(box, { left: c.x - c.r, right: c.x + c.r, top: c.y - c.r, bottom: c.y + c.r })).length;
+      let best: { place: NamePlace; cost: number } | null = null;
+      let fallback: { place: NamePlace; cost: number } | null = null;
+      const shown = cut(stop.label, Math.max(room * share, 4.2 * size), widthOf);
+      const w = widthOf(shown);
+      // Each place as the box's left edge and its top: under, over, left, right, the corners, then the same four sides a
+      // line further out.
+      const [up, down] = [size * 0.8, size * 0.2];
+      const [cx, cy] = [rx * corner, ry * corner];
+      const spots: Point[] = [0, size + 4].flatMap((far, ring) => [
+        { x: x - w / 2, y: y + ry + 6 + far },
+        { x: x - w / 2, y: y - ry - 6 - size - far },
+        { x: x - rx - 10 - w - far, y: y - up / 2 },
+        { x: x + rx + 10 + far, y: y - up / 2 },
+        ...(ring === 0
+          ? [{ x: x + cx, y: y + cy }, { x: x - cx - w, y: y + cy }, { x: x + cx, y: y - cy - size }, { x: x - cx - w, y: y - cy - size }]
+          : []),
+      ]);
+      for (const [k, spot] of spots.entries()) {
+        const box = { left: spot.x, right: spot.x + w, top: spot.y, bottom: spot.y + size };
+        const place: NamePlace = { text: shown, x: spot.x, y: spot.y + up, align: "left", size, weight, colour, box };
+        const clashes = placed.filter((p) => overlaps(box, p.box, 4)).length + pieces.filter((p) => overlaps(box, p)).length;
+        const off = box.left < picture.left || box.right > picture.right || box.top < picture.top || box.bottom - down > picture.bottom;
+        const cost = covered(box) + k * 0.5;
+        if (clashes === 0 && !off) {
+          if (!best || cost < best.cost) best = { place, cost };
+        } else if (!fallback || clashes * 1000 + cost < fallback.cost) fallback = { place, cost: clashes * 1000 + cost };
+      }
+      clean &&= best !== null;
+      placed[i] = (best ?? fallback)!.place;
+    }
+    return { placed, clean };
+  };
+  const shares = [1, 0.75, 0];
+  for (const share of shares.slice(0, -1)) {
+    const { placed, clean } = layout(share);
+    if (clean) return placed;
+  }
+  return layout(shares[shares.length - 1]).placed;
 }
 
 /** The left column: the project, where it is, what the file says and how old it is; or what to do about having no file. */
-function left(g: CanvasRenderingContext2D, board: Board) {
-  const [{ x, width }, [project, ...rest]] = [COLUMNS[0], board.words.left];
-  text(g, project, x, FIRST_ROW + 4, { size: 48, weight: 760, max: width });
-  if (board.state === "none") {
-    wrap(g, rest.join(" "), x, FIRST_ROW + 56, width, 4, { size: 28 });
-    return;
+function left(g: CanvasRenderingContext2D, board: Picture, rows: Row[]) {
+  const { x, width } = COLUMNS[0];
+  let y = FIRST_ROW + 4;
+  for (const row of rows) {
+    switch (row.kind) {
+      case "project":
+        text(g, row.text, x, y, { size: 48, weight: 760, max: width });
+        y += 46;
+        break;
+      case "no-file":
+        y = wrap(g, row.text, x, y + 6, width, 4, { size: 28 });
+        break;
+      case "step":
+        text(g, row.text, x, y, { size: 30, weight: 650, colour: board.colour, max: width });
+        y += 38;
+        break;
+      case "spec":
+        text(g, row.text, x, y, { size: 26, colour: SOFT, max: width });
+        y += 36;
+        break;
+      case "summary":
+        y = wrap(g, row.text, x, y + 4, width, 2, { size: 28 }) + 4;
+        break;
+      default:
+        text(g, row.text, x, y + 12, { colour: SOFT });
+    }
   }
-  const written = rest.pop()!;
-  let y = FIRST_ROW + 50;
-  const [step, ...others] = rest;
-  text(g, step, x, y, { size: 30, weight: 650, colour: board.colour, max: width });
-  y += 38;
-  for (const line of others) {
-    if (line.startsWith("Spec: ")) {
-      text(g, line, x, y, { size: 26, colour: SOFT, max: width });
-      y += 36;
-    } else y = wrap(g, line, x, y + 4, width, 2, { size: 28 }) + 4;
-  }
-  text(g, written, x, y + 12, { colour: SOFT });
 }
 
-/** The middle column: the ticket counts, each with its stone's look, blocked in red when above 0. */
-function middle(g: CanvasRenderingContext2D, board: Board) {
-  const [{ x, width }, [heading, ...counts]] = [COLUMNS[1], board.words.middle];
-  if (!heading) return;
-  if (counts.length === 0) {
-    wrap(g, heading, x, FIRST_ROW + 4, width, 3, { size: 28, colour: SOFT });
-    return;
+/** The middle column: the ticket counts the file gives, each with its stone's look, blocked in red when above 0. */
+function middle(g: CanvasRenderingContext2D, board: Picture, rows: Row[]) {
+  const { x, width } = COLUMNS[1];
+  let y = FIRST_ROW + 4;
+  for (const row of rows) {
+    if (row.kind === "no-counts") wrap(g, row.text, x, y, width, 3, { size: 28, colour: SOFT });
+    else if (row.kind === "heading") {
+      text(g, row.text, x, y, { size: 30, weight: 700 });
+      y += 54;
+    } else if (row.kind === "count") {
+      const red = row.state === "blocked" && row.n > 0;
+      marker(g, x + 14, y - 10, 11, row.state === "done" ? board.colour : red ? RED : null, red ? RED : INK);
+      text(g, row.text, x + 40, y, { size: 30, weight: red ? 700 : 500, colour: red ? RED : INK });
+      y += 46;
+    }
   }
-  text(g, heading, x, FIRST_ROW + 4, { size: 30, weight: 700 });
-  counts.forEach((line, i) => {
-    const y = FIRST_ROW + 58 + i * 46;
-    const [, n, kind] = /^(\d+) (done|open|blocked)$/.exec(line) ?? [];
-    const red = kind === "blocked" && Number(n) > 0;
-    marker(g, x + 14, y - 10, 11, kind === "done" ? board.colour : red ? CHECKS.red : null, red ? CHECKS.red : INK);
-    text(g, line, x + 40, y, { size: 30, weight: red ? 700 : 500, colour: red ? CHECKS.red : INK });
-  });
 }
 
 /** The right column: the open PRs with their checks, how many have merged and the newest parked idea. */
-function right(g: CanvasRenderingContext2D, board: Board) {
-  const [{ x, width }, [heading, ...lines]] = [COLUMNS[2], board.words.right];
-  text(g, heading, x, FIRST_ROW + 4, { size: 30, weight: 700 });
-  let [y, prs, parked] = [FIRST_ROW + 42, 0, false];
-  for (const line of lines) {
-    if (parked) {
-      wrap(g, line, x, y, width, 1, { colour: SOFT });
-      parked = false;
-    } else if (line.startsWith("#")) {
-      marker(g, x + 12, y - 8, 10, board.coins[prs]?.rim ?? CHECKS.none);
-      text(g, line, x + 34, y, { max: width - 34 });
-      [y, prs] = [y + PR_PITCH, prs + 1];
-    } else if (/^and \d+ more$/.test(line)) {
-      text(g, line, x, y, { colour: SOFT });
-      y += PR_PITCH;
-    } else if (line === "Newest parked idea") {
-      text(g, line, x, y + 4, { weight: 700, colour: SOFT });
-      [y, parked] = [y + PR_PITCH + 4, true];
-    } else text(g, line, x + width, FIRST_ROW + 4, { size: 26, weight: 700, colour: SOFT, align: "right" });
+function right(g: CanvasRenderingContext2D, rows: Row[]) {
+  const { x, width } = COLUMNS[2];
+  let y = FIRST_ROW + 42;
+  for (const row of rows) {
+    switch (row.kind) {
+      case "heading":
+        text(g, row.text, x, FIRST_ROW + 4, { size: 30, weight: 700 });
+        break;
+      case "merged":
+        text(g, row.text, x + width, FIRST_ROW + 4, { size: 26, weight: 700, colour: SOFT, align: "right" });
+        break;
+      case "pr": {
+        // The title alone is cut, so the number, the checks and "draft" always show.
+        marker(g, x + 12, y - 8, 10, CHECKS[row.checks]);
+        g.font = `500 ${SMALLEST_WORD}px ${FONT}`;
+        const [head, tail] = [`#${row.number} `, row.tail];
+        const room = width - 34 - g.measureText(head).width - g.measureText(tail).width;
+        text(g, `${head}${cut(row.title, room, (t) => g.measureText(t).width)}${tail}`, x + 34, y);
+        y += PR_PITCH;
+        break;
+      }
+      case "more":
+        text(g, row.text, x, y, { colour: SOFT });
+        y += PR_PITCH;
+        break;
+      case "parked-heading":
+        text(g, row.text, x, y + 4, { weight: 700, colour: SOFT });
+        y += PR_PITCH + 4;
+        break;
+      default:
+        wrap(g, row.text, x, y, width, 1, { colour: SOFT });
+        y += PR_PITCH;
+    }
   }
 }
 
-/** Paints the pressed board's words for `board`, over a face whose picture is already shrunk and, when old, greyed. */
-export function paintPress(g: CanvasRenderingContext2D, board: Board) {
-  stopNames(g, board);
-  g.fillStyle = FAINT;
-  g.fillRect(MARGIN, RULE_Y, FACE.width - 2 * MARGIN, 4);
-  left(g, board);
-  middle(g, board);
-  right(g, board);
-  if (board.words.band !== null) {
+/** Paints `words`, the pressed board's words for `board`, over a face whose picture is already shrunk and, when old, greyed. */
+export function paintPress(g: CanvasRenderingContext2D, board: Picture, words: Words) {
+  for (const name of stopNamePlaces(board, measureOn(g))) text(g, name.text, name.x, name.y, { size: name.size, weight: name.weight, colour: name.colour, align: name.align });
+  if (words.band === null) {
+    g.fillStyle = FAINT;
+    g.fillRect(MARGIN, RULE_Y, FACE.width - 2 * MARGIN, 4);
+  } else {
     g.fillStyle = BAND;
-    g.fillRect(0, 0, FACE.width, BAND_HEIGHT);
-    text(g, board.words.band, FACE.width / 2, BAND_BASELINE, { size: 30, weight: 650, colour: BAND_INK, align: "center", max: FACE.width - 2 * MARGIN });
+    g.fillRect(MARGIN, BAND_TOP, FACE.width - 2 * MARGIN, BAND_HEIGHT);
+    text(g, words.band, FACE.width / 2, BAND_BASELINE, { size: 26, weight: 650, colour: BAND_INK, align: "center", max: FACE.width - 4 * MARGIN });
   }
+  left(g, board, words.left);
+  middle(g, board, words.middle);
+  right(g, words.right);
 }

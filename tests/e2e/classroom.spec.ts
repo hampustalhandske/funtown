@@ -186,9 +186,10 @@ test("clicking_a_lead_a_subagent_or_a_parcel_in_the_classroom_opens_the_same_pan
   await inClassroom(page);
 });
 
-test("the_rooms_list_holds_the_boards_words_for_a_fresh_file_and_follows_a_phase_change", async ({ page }) => {
+test("the_rooms_list_holds_each_steps_name_and_state_then_the_boards_words_for_a_fresh_file_and_follows_a_phase_change", async ({ page }) => {
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`);
   await expect.poll(() => boardLines(page)).toEqual([
+    "plan, done", "build, now", "review, later", "ship, later",
     "demo-app", "build, step 2 of 4", "tests first", "Written just now",
     "No ticket counts in the phase file.",
     "PRs", "#4218 Reviewed PR, checks running", "#4217 Open PR, checks passed", "merged: not read yet",
@@ -196,6 +197,7 @@ test("the_rooms_list_holds_the_boards_words_for_a_fresh_file_and_follows_a_phase
 
   stream.send(state({ phase: "review", steps: STEPS }));
   await expect.poll(() => boardLines(page), { timeout: 5000 }).toContain("review, step 3 of 4");
+  expect(await boardLines(page)).toContain("review, now");
   expect(await boardLines(page)).not.toContain("tests first");
 });
 
@@ -257,10 +259,8 @@ test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", asyn
   expect(await fewestDraws(page)).toBeLessThanOrEqual(working + 4);
 });
 
-test("a_calm_room_paints_its_board_once_and_draws_at_the_slow_pace", async ({ page }) => {
-  // Catches a board that is never painted on its canvas, or one repainted (and uploaded) again and again, which would also
-  // keep the room from its slow pace.
-  await watchFrames(page);
+/** Counts, from the page's start, each upload of a board face's canvas (2048 by 936) to the GPU; gives the count's reader. */
+async function watchUploads(page: Page) {
   await page.addInitScript(() => {
     const w = window as unknown as { __boardUploads: number };
     w.__boardUploads = 0;
@@ -274,7 +274,14 @@ test("a_calm_room_paints_its_board_once_and_draws_at_the_slow_pace", async ({ pa
       };
     }
   });
-  const uploads = () => page.evaluate(() => (window as unknown as { __boardUploads: number }).__boardUploads);
+  return () => page.evaluate(() => (window as unknown as { __boardUploads: number }).__boardUploads);
+}
+
+test("a_calm_room_paints_its_board_once_and_draws_at_the_slow_pace", async ({ page }) => {
+  // Catches a board that is never painted on its canvas, or one repainted (and uploaded) again and again, which would also
+  // keep the room from its slow pace.
+  await watchFrames(page);
+  const uploads = await watchUploads(page);
   await open(page, `/#in=${encodeURIComponent(DEMO)}`);
   await expect.poll(uploads).toBeGreaterThan(0);
   await page.waitForTimeout(2500);
@@ -284,6 +291,19 @@ test("a_calm_room_paints_its_board_once_and_draws_at_the_slow_pace", async ({ pa
   expect(rate).toBeGreaterThan(20);
   expect(rate).toBeLessThan(40);
   expect(await uploads(), "no upload while nothing changes").toBe(painted);
+});
+
+test("a_new_age_changes_the_words_but_never_repaints_the_resting_board_which_shows_none", async ({ page }) => {
+  // Catches the resting face (and its 10 MB texture) repainted every minute in the file's first hour, for words it never shows.
+  const uploads = await watchUploads(page);
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await expect.poll(uploads).toBeGreaterThan(0);
+  await page.waitForTimeout(1500);
+  const painted = await uploads();
+  stream.send(state({ phase: "build", note: "tests first", steps: STEPS, at: Date.now() - 5 * 60_000 - 5000 }));
+  await expect.poll(() => boardLines(page)).toContain("Written 5 min ago");
+  await page.waitForTimeout(1000);
+  expect(await uploads()).toBe(painted);
 });
 
 /** The demo house with `prs` open PRs and `merged` merged ones, the file fresh; `cards` are held. */

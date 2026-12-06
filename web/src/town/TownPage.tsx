@@ -10,7 +10,7 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
-import type { Words } from "./board-words.ts";
+import { linesOf } from "./board-words.ts";
 import { boardOf } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
 import { useDeparted } from "./Folk.tsx";
@@ -108,9 +108,6 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking])].map((w) => `, ${w}`).join("");
   return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
 }
-
-/** The whiteboard's lines as the hidden list shows them: the press's words, the old file's band after the left column. */
-const boardLines = ({ left, band, middle, right }: Words) => [...left, ...(band === null ? [] : [band]), ...middle, ...right];
 
 /** A round icon drawn in ink: `children` are the SVG strokes on a 24-unit grid. */
 const Icon = ({ children }: { children: ReactNode }) => (
@@ -314,7 +311,7 @@ export function TownPage() {
                 </li>
               )),
               <li key="board"><button type="button" aria-pressed={pressed} onClick={togglePress}>{`${inside.house.project} board`}</button></li>,
-              ...boardLines(inside.board.words).map((line, i) => <li key={`board:${i}`}><span>{line}</span></li>),
+              ...linesOf(inside.board.words).map((line, i) => <li key={`board:${i}`}><span>{line}</span></li>),
             ]
           : placed.map((p) => (
               <li key={keyOf(p)}>

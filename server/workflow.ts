@@ -1,20 +1,8 @@
 import { execFileAsync } from "./agents.ts";
-import type { Parcel } from "./types.ts";
+import type { House, Parcel } from "./types.ts";
 
-/** What Funtown reads from a project's `.claude/phase.json`. */
-export type PhaseFile = {
-  phase: string;
-  note?: string;
-  steps?: string[];
-  goal?: string;
-  spec?: string;
-  summary?: string;
-  tickets?: { open?: number; blocked?: number; done?: number };
-  parked?: { newest: string };
-  /** When the file was last written (ms). */
-  at: number;
-  tags: Map<string, string[]>;
-};
+/** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags. */
+export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string[]> };
 
 /** The state of a PR's checks (see `Parcel`). */
 export type Checks = Parcel["checks"];

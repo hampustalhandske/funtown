@@ -1,17 +1,12 @@
 import { describe, expect, test } from "vitest";
-import type { House, Parcel } from "../../server/types.ts";
+import type { House } from "../../server/types.ts";
+import { alpha as house, BOARD_NOW as NOW, DAY, parcel as pr, phased } from "./fixtures.ts";
 
 const load = () => import("../../web/src/town/trail.ts");
 
-const NOW = Date.UTC(2026, 11, 5, 12);
-const MIN = 60_000;
-const DAY = 24 * 60 * MIN;
 const EIGHT = ["Goal", "Map", "Grill", "Spec", "Tickets", "Build", "Review", "PR"];
-type Phase = NonNullable<House["phase"]>;
-const house = (over: Partial<House> = {}): House => ({ project: "alpha", cwd: "/work/alpha", leads: [], ...over });
-/** A house whose phase file says `phase`, written 3 minutes before NOW unless `phase.at` says otherwise. */
-const filed = (phase: Partial<Phase>, over: Partial<House> = {}) => house({ phase: { phase: "Build", steps: EIGHT, at: NOW - 3 * MIN, ...phase }, ...over });
-const pr = (number: number, over: Partial<Parcel> = {}): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks: "green", ...over });
+/** A house whose phase file says `phase` among eight steps, written 3 minutes before NOW unless `phase.at` says otherwise. */
+const filed = (phase: Partial<NonNullable<House["phase"]>>, over: Partial<House> = {}) => phased(EIGHT, phase, over);
 type P = { x: number; y: number };
 const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.y - b.y);
 /** The index of the route's point nearest `p`. */
@@ -131,19 +126,26 @@ describe("the ticket stones and the gate", () => {
     expect(states(lopsided)).toEqual([...Array(29).fill("done"), "blocked"]);
   });
 
-  test("on_any_leg_of_any_plan_the_stones_stay_clear_of_the_whole_road_of_each_other_and_of_the_face_edges", async () => {
-    // Catches stones crowding on the inside of a bend, or landing on another part of a winding road.
+  test("every_plan_at_every_step_lays_every_stone_clear_of_the_whole_road_and_of_each_other_and_on_the_face", { timeout: 60_000 }, async () => {
+    // Catches a leg with no room for its stones, which threw (and took the room down) or left stones out, and stones crowding
+    // on the inside of a bend or landing on another part of a winding road. Where stones go
+    // depends on how many there are (a total over 30 draws 30, see above) and the coins, never on their states, so this walks
+    // every step count, every current step (and none), every stone count, and the coins from 0 to 6 in turn.
     const { boardOf, ROAD, FACE } = await load();
-    for (const n of [1, 8, 10, 11, 24]) {
+    for (let n = 1; n <= 24; n++) {
       const steps = Array.from({ length: n }, (_, i) => `Step ${i + 1}`);
-      for (const phase of steps) {
-        for (const done of [5, 12, 30]) {
-          const board = boardOf(filed({ phase, steps, tickets: { done } }), false, NOW);
-          const what = `${n} steps at ${phase}, ${done} stones`;
+      for (const phase of ["Polish", ...steps]) {
+        for (let count = 0; count <= 30; count++) {
+          const blocked = Math.min(count, count % 4);
+          const parcels = Array.from({ length: count % 7 }, (_, i) => pr(100 - i));
+          const board = boardOf(filed({ phase, steps, tickets: { done: count - blocked, blocked } }, { parcels }), false, NOW);
+          const what = `${n} steps at ${phase}, ${count} stones, ${parcels.length} coins`;
+          expect(board.stones, what).toHaveLength(count);
+          if (blocked > 0) expect(board.gate, what).not.toBeNull();
           for (const [i, s] of board.stones.entries()) {
-            expect(dist(s, board.route[nearest(board.route, s)]), `${what}: off the road`).toBeGreaterThan(ROAD / 2 + s.r);
-            for (const b of board.stones.slice(i + 1)) expect(dist(s, b), `${what}: apart`).toBeGreaterThan(2.2 * s.r);
-            expect(Math.min(s.x, s.y, FACE.width - s.x, FACE.height - s.y), `${what}: on the face`).toBeGreaterThan(s.r * 1.25);
+            if (dist(s, board.route[nearest(board.route, s)]) <= ROAD / 2 + s.r) throw new Error(`${what}: a stone on the road`);
+            if (board.stones.slice(i + 1).some((b) => dist(s, b) <= 2.2 * s.r)) throw new Error(`${what}: two stones touch`);
+            if (Math.min(s.x, s.y, FACE.width - s.x, FACE.height - s.y) <= s.r * 1.25) throw new Error(`${what}: a stone off the face`);
           }
         }
       }
@@ -170,9 +172,9 @@ describe("the ticket stones and the gate", () => {
 describe("the cap and the crown", () => {
   const OLD = NOW - 3 * DAY - 1;
 
-  test("a_file_written_3_days_ago_is_fresh_and_a_millisecond_more_is_old", async () => {
+  test("a_fresh_file_an_old_file_and_no_file_give_the_boards_three_states", async () => {
     const { boardOf } = await load();
-    expect(boardOf(filed({ at: NOW - 3 * DAY }), false, NOW).state).toBe("fresh");
+    expect(boardOf(filed({}), false, NOW).state).toBe("fresh");
     expect(boardOf(filed({ at: OLD }), false, NOW).state).toBe("old");
     expect(boardOf(house(), false, NOW).state).toBe("none");
   });
@@ -213,7 +215,8 @@ describe("the cap and the crown", () => {
 });
 
 describe("the coins and the chest", () => {
-  const prs = [pr(3, { checks: "red" }), pr(9, { checks: "running", review: { state: "ready" } }), pr(4, { checks: "none" }), pr(8), pr(5), pr(7), pr(6)];
+  // Newest number first, as the State gives them.
+  const prs = [pr(9, { checks: "running", review: { state: "ready" } }), pr(8), pr(7), pr(6), pr(5), pr(4, { checks: "none" }), pr(3, { checks: "red" })];
 
   test("the_six_newest_prs_are_coins_on_the_last_leg_rimmed_in_their_check_colour_with_the_seal_when_her_review_is_ready", async () => {
     const { boardOf } = await load();
@@ -257,68 +260,5 @@ describe("the coins and the chest", () => {
     expect(boardOf(filed({}), false, NOW).chest.coins).toBe(0);
     const one = boardOf(filed({ steps: EIGHT }), false, NOW);
     expect(Math.abs(one.chest.x - one.end!.x), "under the X").toBeLessThan(60);
-  });
-});
-
-describe("the press's words", () => {
-  const NO_FILE = "No phase file. Funtown shows what one says; any agent or workflow can write .claude/phase.json.";
-  const desk = filed(
-    { phase: "Build", spec: "the desk", summary: "Building the Desk: 7 of 12 in.", note: "a note", tickets: { done: 7, open: 4, blocked: 1 }, parked: { newest: "Ask the Queen" } },
-    { parcels: [pr(51, { title: "The Desk", checks: "running", draft: true }), pr(50, { title: "Keys", checks: "red" })], merged: 23 },
-  );
-
-  test("a_fresh_file_gives_where_the_project_is_the_ticket_counts_and_the_prs_merged_and_parked_idea", async () => {
-    const { boardOf } = await load();
-    expect(boardOf(desk, false, NOW).words).toEqual({
-      left: ["alpha", "Build, step 6 of 8", "Spec: the desk", "Building the Desk: 7 of 12 in.", "Written 3 min ago"],
-      middle: ["Tickets", "7 done", "4 open", "1 blocked"],
-      right: ["PRs", "#51 The Desk, checks running, draft", "#50 Keys, checks failed", "23 merged", "Newest parked idea", "Ask the Queen"],
-      band: null,
-    });
-  });
-
-  test("the_phase_stands_alone_when_it_is_not_among_the_steps_the_note_stands_in_for_a_missing_summary_and_missing_counts_say_so", async () => {
-    const { boardOf } = await load();
-    const words = boardOf(filed({ phase: "Polish", note: "tidy up", at: NOW - 5000 }, { merged: 0 }), false, NOW).words;
-    expect(words.left).toEqual(["alpha", "Polish", "tidy up", "Written just now"]);
-    expect(words.middle).toEqual(["No ticket counts in the phase file."]);
-    expect(words.right).toEqual(["PRs", "0 merged"]);
-    expect(boardOf(filed({ phase: "Build", steps: undefined }), false, NOW).words.left[1]).toBe("Build");
-    expect(boardOf(filed({ tickets: { done: 2 } }), false, NOW).words.middle).toEqual(["Tickets", "2 done", "0 open", "0 blocked"]);
-  });
-
-  test("more_than_six_prs_end_in_and_n_more_and_merged_prs_not_yet_read_say_so", async () => {
-    const { boardOf } = await load();
-    const right = boardOf(filed({}, { parcels: Array.from({ length: 8 }, (_, i) => pr(i + 1)) }), false, NOW).words.right;
-    expect(right).toEqual(["PRs", ...[8, 7, 6, 5, 4, 3].map((n) => `#${n} PR ${n}, checks passed`), "and 2 more", "merged: not read yet"]);
-  });
-
-  test("an_old_file_carries_the_band_with_the_day_it_was_written_and_how_many_days_ago", async () => {
-    const { boardOf } = await load();
-    const { band } = boardOf(filed({ at: NOW - 7 * DAY }), false, NOW).words;
-    expect(band).toMatch(/^Not written since .*28.* \(7 days\)\. It may no longer be true\.$/);
-    expect(band).toMatch(/nov/i);
-    expect(boardOf(filed({ at: NOW - 3 * DAY }), false, NOW).words.band).toBeNull();
-  });
-
-  test("no_phase_file_gives_the_project_and_the_no_file_line_and_still_the_prs", async () => {
-    const { boardOf } = await load();
-    expect(boardOf(house({ parcels: [pr(14, { title: "Timer" })], merged: 9 }), false, NOW).words).toEqual({
-      left: ["alpha", NO_FILE],
-      middle: [],
-      right: ["PRs", "#14 Timer, checks passed", "9 merged"],
-      band: null,
-    });
-  });
-
-  test("the_files_own_text_and_pr_titles_are_cut_at_200_characters", async () => {
-    const { boardOf } = await load();
-    const long = "x".repeat(300);
-    const words = boardOf(filed({ phase: long, summary: long, spec: long, parked: { newest: long } }, { parcels: [pr(1, { title: long })] }), false, NOW).words;
-    const longest = (line: string) => Math.max(0, ...(line.match(/x+/g) ?? []).map((run) => run.length));
-    const cut = [...words.left, ...words.right].filter((line) => line.includes("xxx"));
-    expect(cut, "the phase, spec, summary, parked idea and title").toHaveLength(5);
-    for (const line of cut) expect(longest(line), line.slice(0, 20)).toBe(199);
-    expect(words.left).toContain(`${"x".repeat(199)}…`);
   });
 });

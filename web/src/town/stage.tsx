@@ -10,15 +10,15 @@ export const GROUND = "#efe6d6";
 /** The squared distance under which the camera has arrived. */
 const EASED = 1e-4;
 
-/** Moves the camera, gently, to where the whole of `bounds` fits the window, or, with `king`, to the king's place in front of the board, or close at the board when `pressed` too. */
-export function Rig({ bounds, king = false, pressed = false }: { bounds: Bounds; king?: boolean; pressed?: boolean }) {
+/** Moves the camera, gently, to where the whole of `bounds` fits the window, or, `inRoom` (inside a house), to the king's place in front of the board, or close at the board when `pressed` too. */
+export function Rig({ bounds, inRoom = false, pressed = false }: { bounds: Bounds; inRoom?: boolean; pressed?: boolean }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const goal = useMemo(() => {
     const aspect = size.width / size.height;
-    const view = king ? (pressed ? boardView(aspect) : kingsView(aspect)) : viewOf(bounds, aspect);
+    const view = inRoom ? (pressed ? boardView(aspect) : kingsView(aspect)) : viewOf(bounds, aspect);
     return { position: view.camera.position, target: view.target };
-  }, [king, pressed, king ? "" : bounds.key, size.width, size.height]);
+  }, [inRoom, pressed, inRoom ? "" : bounds.key, size.width, size.height]);
   const look = useRef<Vector3 | null>(null);
   useFrame((_, dt) => {
     if (!look.current) {

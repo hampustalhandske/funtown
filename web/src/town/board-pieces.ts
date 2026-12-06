@@ -1,10 +1,10 @@
 import { BOARD, BOARD_HEIGHT, BOARD_SIZE, FACE_Z, LEDGE_TOP, LEDGE_Z } from "./interior.ts";
-import { GOLD, QUEEN_TEAL } from "./colours.ts";
+import { GOLD, QUEEN_TEAL, RED } from "./colours.ts";
 import { PartList, type Part, type Vec } from "./parts.tsx";
 import { Matrix4 } from "three";
 import { TONES } from "./kit/clay.tsx";
 import { pressAt, PIECE_SCALE } from "./board-press.ts";
-import { FACE, type Board, type Coin, type Point } from "./trail.ts";
+import { FACE, type Picture, type Coin, type Point } from "./trail.ts";
 
 /**
  * The board's clay magnets and coins as the town's part kinds (so instances, never meshes), placed in the room's frame from
@@ -66,16 +66,23 @@ function capFallen(list: PartList, x: number) {
 
 /** How far above its place the crown hovers, so it sits over the cap on the same stop instead of hiding it. */
 export const CROWN_LIFT = 0.24;
+/** How far the crown's points reach above its band's middle, and how far below the face's top edge they stay (the camera looks up at them). */
+const CROWN_POINTS = 0.24;
+const CROWN_CLEAR = 0.15;
+const FACE_TOP = BOARD_HEIGHT + BOARD_SIZE.height / 2;
 
-/** The gold crown magnet on the face just above `at`: a band, five points and a red jewel. */
-function crownOnFace(list: PartList, [x, lowY, z]: Vec) {
-  const y = lowY + CROWN_LIFT;
+/**
+ * The gold crown magnet on the face just above `at`: a band, five points and a red jewel. Drawn `scale` times its size about
+ * `at`, it hovers lower near the board's top edge, so its points stay on the face.
+ */
+function crownOnFace(list: PartList, [x, lowY, z]: Vec, scale: number) {
+  const y = lowY + Math.min(CROWN_LIFT, (FACE_TOP - CROWN_CLEAR - lowY) / scale - CROWN_POINTS);
   list.put("cyl", [x, y, z + 0.2], { s: [0.42, 0.16, 0.42], c: GOLD });
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + Math.PI / 5;
     list.put("cone", [x + Math.sin(a) * 0.17, y + 0.07, z + 0.2 + Math.cos(a) * 0.17], { s: [0.09, 0.17, 0.09], c: GOLD });
   }
-  list.put("sph", [x, y, z + 0.41], { s: [0.08, 0.08, 0.05], c: "#cf3f35" });
+  list.put("sph", [x, y, z + 0.41], { s: [0.08, 0.08, 0.05], c: RED });
 }
 
 /** An open PR's coin: a rim in its check colour round a gold disc, with the Queen's teal seal at its upper right while her review is ready. */
@@ -83,8 +90,8 @@ function coinOf(list: PartList, coin: Coin, pressed: boolean) {
   const [x, y, z] = coinAt(coin, pressed);
   const tilt: Vec = coin.on === "face" ? FLAT : [Math.PI / 2 - 0.15, 0, 0];
   const front = 0.04;
-  list.put("cyl", [x, y, z], { r: tilt, s: [0.36, 0.05, 0.36], c: coin.rim });
-  list.put("cyl", [x, y, z + front], { r: tilt, s: [0.27, 0.05, 0.27], c: GOLD });
+  list.put("cyl", [x, y, z], { r: tilt, s: [0.38, 0.05, 0.38], c: coin.rim });
+  list.put("cyl", [x, y, z + front], { r: tilt, s: [0.25, 0.05, 0.25], c: GOLD });
   list.put("cyl", [x, y, z + front + 0.03], { r: tilt, s: [0.15, 0.02, 0.15], c: GOLD_DARK });
   if (coin.seal) list.put("cyl", [x + 0.12, y + 0.12, z + front + 0.08], { r: tilt, s: [0.11, 0.04, 0.11], c: QUEEN_TEAL });
 }
@@ -126,7 +133,7 @@ function shrunk(parts: Part[], anchor: Vec): Part[] {
  * unread). Coins and the chest are as bright on an old file as on a fresh one. `pressed`: the pieces on the face move onto
  * the shrunk picture and shrink with it; the ones on the ledge stay.
  */
-export function piecesOf(board: Board, pressed = false): Pieces {
+export function piecesOf(board: Picture, pressed = false): Pieces {
   const by = (draw: (list: PartList) => void) => {
     const list = new PartList().at(0, 0, 0);
     draw(list);
@@ -141,7 +148,7 @@ export function piecesOf(board: Board, pressed = false): Pieces {
   const { cap } = board;
   return {
     cap: cap.on === "stop" ? onFace(cap, (l, at) => capOnFace(l, at, board.colour)) : by((l) => (cap.fallen ? capFallen(l, cap.x) : capParked(l, cap.x))),
-    crown: board.crown ? onFace(board.crown, crownOnFace) : [],
+    crown: board.crown ? onFace(board.crown, (l, at) => crownOnFace(l, at, pressed ? PIECE_SCALE : 1)) : [],
     coins: board.coins.flatMap((c) => (c.on === "face" ? onFace(c, (l) => coinOf(l, c, pressed)) : by((l) => coinOf(l, c, false)))),
     chest: by((l) => chestOf(l, board.chest.x)),
     heap: by((l) => heapOf(l, board.chest.x, board.chest.coins)),

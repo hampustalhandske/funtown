@@ -9,7 +9,7 @@ import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useN
 import { urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk } from "./keys.ts";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
-import { ageWords, cutPhaseText, isOldPhase, oldDays } from "./phase-words.ts";
+import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { funtownToken } from "./token.ts";
 import { SwitchButton } from "./Switch.tsx";
@@ -398,13 +398,9 @@ function HouseCard({
         {phase && old && <span className="badge grey">old: {oldDays(phase.at, now)} days</span>}
         {!phase && !house.leads.some((lead) => lead.steward) && <span className="badge grey">no phase file</span>}
         {phase && <span className="phase-age">written {ageWords(phase.at, now)}</span>}
-        {phase?.tickets && (
-          <>
-            <span className="chip">{phase.tickets.open ?? 0} open</span>
-            <span className={`chip${(phase.tickets.blocked ?? 0) > 0 ? " red" : ""}`}>{phase.tickets.blocked ?? 0} blocked</span>
-            <span className="chip">{phase.tickets.done ?? 0} done</span>
-          </>
-        )}
+        {phase?.tickets && givenCounts(phase.tickets).map(({ state, n }) => (
+          <span key={state} className={`chip${state === "blocked" && n > 0 ? " red" : ""}`}>{n} {state}</span>
+        ))}
         {(phase?.summary || phase?.note) && <span className="phase-note">{cutPhaseText(phase.summary || phase.note!)}</span>}
         {house.phase?.goal && <span className="phase-line">goal: {house.phase.goal}</span>}
         {house.phase?.spec && <span className="phase-line">spec: {house.phase.spec}</span>}

@@ -73,8 +73,8 @@ describe("interior", () => {
     expect(new Set([pose("x1"), pose("x2"), pose("x3")]).size, "the three poses differ").toBe(3);
   });
 
-  test("open_parcels_are_placed_one_each_for_this_house_with_no_spot_on_the_floor_because_the_table_is_gone", async () => {
-    // Catches a parcel table that comes back: a parcel is a coin on the board, so it has no floor place.
+  test("each_open_parcel_has_a_place_for_its_coin_and_its_button_but_no_spot_on_the_floor", async () => {
+    // Catches a parcel drawn on the floor: an open PR is a coin on the board, and its place is only what picks it.
     const { interior } = await load();
     const parcels = of(interior(house([lead("a1")], { parcels: [parcel(7), parcel(5), parcel(3), parcel(2), parcel(1)] })), "parcel");
     expect(parcels.map((p) => p.number).sort()).toEqual([1, 2, 3, 5, 7]);

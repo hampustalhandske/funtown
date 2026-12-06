@@ -48,7 +48,7 @@ function boardParts([x, y, z]: Vec): Part[] {
 
 /**
  * The whiteboard: a wooden frame round a white face, facing +z, its middle at `at`, with a ledge along its foot deep
- * enough for a small chest and a cap. Drawn as instanced parts, not clay meshes. In a house's room the painted trail
+ * enough for a small chest and a cap. Drawn as the town's instanced parts (`Parts`). In a house's room the painted trail
  * (`Classroom`'s `BoardFace`) covers the white face, which stays as its backing. `pieces` are more parts, already placed in
  * the room's frame (the board's clay magnets, coins and chest): they are drawn with the board's, one mesh a kind.
  */

@@ -45,16 +45,25 @@ test("three_count_chips_show_with_tickets_and_blocked_is_red_only_above_0_and_no
     withPhase("delta", { note: "no counts" }),
   ]);
   const chips = (project: string) => heading(page, project).locator(".chip");
-  await expect(chips("alpha")).toHaveText(["3 open", "1 blocked", "4 done"]);
-  await expect(chips("beta")).toHaveText(["2 open", "0 blocked", "0 done"]);
-  // A count the file leaves out reads 0.
-  await expect(chips("gamma")).toHaveText(["0 open", "0 blocked", "5 done"]);
+  // In the pressed board's order; a count the file gives as 0 shows, one it leaves out doesn't.
+  await expect(chips("alpha")).toHaveText(["4 done", "3 open", "1 blocked"]);
+  await expect(chips("beta")).toHaveText(["0 done", "2 open", "0 blocked"]);
+  await expect(chips("gamma")).toHaveText(["5 done"]);
   await expect(chips("delta")).toHaveCount(0);
 
   const red = await background(heading(page, "alpha").locator(".chip", { hasText: "blocked" }));
   expect(red).toBe("rgb(211, 47, 47)");
   expect(await background(heading(page, "beta").locator(".chip", { hasText: "blocked" }))).not.toBe(red);
   expect(await background(heading(page, "alpha").locator(".chip", { hasText: "open" }))).not.toBe(red);
+});
+
+test("on_a_phone_wide_window_each_count_chip_stays_on_one_line", async ({ page }) => {
+  // Catches a chip that breaks inside itself ("4" on one line, "open" on the next) when the heading wraps.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, [withPhase("alpha", { summary: "Building the board's press and its words", spec: "house-status", tickets: { open: 4, blocked: 1, done: 12 } })]);
+  const chips = heading(page, "alpha").locator(".chip");
+  await expect(chips).toHaveCount(3);
+  for (const chip of await chips.all()) expect(await chip.evaluate((e) => e.getClientRects().length), await chip.innerText()).toBe(1);
 });
 
 test("the_file_says_how_long_ago_it_was_written", async ({ page }) => {

@@ -1,7 +1,9 @@
 import { INK } from "./kit/clay.tsx";
+import { GREY, RED } from "./colours.ts";
 import { paintPress } from "./board-press-paint.ts";
 import { pressAt, SHRINK } from "./board-press.ts";
-import { FACE, partOf, ROAD, type Board, type Point } from "./trail.ts";
+import type { Words } from "./board-words.ts";
+import { FACE, partOf, ROAD, type Picture, type Point } from "./trail.ts";
 
 /**
  * Paints the whiteboard's face from the trail's model, in marker strokes on a 2D canvas of `FACE`'s size: the road, stops,
@@ -11,8 +13,6 @@ import { FACE, partOf, ROAD, type Board, type Point } from "./trail.ts";
  */
 
 const PAPER = "#fbfaf6";
-const GREY = "#a7a1ab";
-const RED = "#cf3f35";
 /** The X's red, darker than the gate's so the two never read as one sign. */
 const X_RED = "#9a3b2e";
 /** The rolled-up map's paper and its rolled ends. */
@@ -118,7 +118,7 @@ function oldFile(g: CanvasRenderingContext2D) {
 }
 
 /** Paints the picture itself, the face's whole width and height: what the board shows at rest. */
-function picture(g: CanvasRenderingContext2D, board: Board) {
+function picture(g: CanvasRenderingContext2D, board: Picture) {
   if (board.state === "none") {
     flag(g, board.flag, 150, board.colour);
     stroke(g, [{ x: board.flag.x + 20, y: board.flag.y - 10 }, { x: board.flag.x + 150, y: board.flag.y - 110 }, { x: board.flag.x + 270, y: board.flag.y - 150 }], { width: 20, colour: GREY, dash: [1, 40] });
@@ -136,8 +136,12 @@ function picture(g: CanvasRenderingContext2D, board: Board) {
     stroke(g, [{ x: x + s, y: y - s }, { x: x - s, y: y + s }], { width: 16, colour: X_RED });
   }
   for (const stone of board.stones) {
-    const fill = stone.state === "done" ? board.colour : stone.state === "blocked" ? RED : PAPER;
-    dot(g, stone, stone.r * 1.15, { fill, width: stone.state === "open" ? 7 : 6 });
+    const r = stone.r * 1.15;
+    if (stone.state === "blocked") {
+      // A no-entry sign: red with a thick ring and a paper bar, so it never reads as a done stone in a reddish project colour.
+      dot(g, stone, r, { fill: RED, width: 9 });
+      stroke(g, [{ x: stone.x - r * 0.55, y: stone.y }, { x: stone.x + r * 0.55, y: stone.y }], { width: r * 0.45, colour: PAPER });
+    } else dot(g, stone, r, { fill: stone.state === "done" ? board.colour : PAPER, width: stone.state === "open" ? 7 : 6 });
   }
   if (board.gate) {
     const { x, y, angle } = board.gate;
@@ -158,9 +162,10 @@ function picture(g: CanvasRenderingContext2D, board: Board) {
 
 /**
  * Paints `board` onto `g`, a canvas of `FACE`'s size, over whatever was there: at rest, or `pressed`, with the picture shrunk
- * into the top and the words below it. The words are in the bundled font, which must be loaded before a pressed face is painted.
+ * into the top and, when given, the `words` below it. The words are in the bundled font, so the caller gives them only once
+ * that has loaded: until then a pressed face is its shrunk picture alone.
  */
-export function paintBoard(g: CanvasRenderingContext2D, board: Board, pressed = false) {
+export function paintBoard(g: CanvasRenderingContext2D, board: Picture, pressed = false, words: Words | null = null) {
   g.fillStyle = PAPER;
   g.fillRect(0, 0, FACE.width, FACE.height);
   g.save();
@@ -172,5 +177,5 @@ export function paintBoard(g: CanvasRenderingContext2D, board: Board, pressed = 
   picture(g, board);
   g.restore();
   if (board.state === "old") oldFile(g);
-  if (pressed) paintPress(g, board);
+  if (pressed && words) paintPress(g, board, words);
 }

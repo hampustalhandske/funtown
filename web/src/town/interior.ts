@@ -61,7 +61,8 @@ const deskSpot = (k: number): Spot => ({
 /**
  * Where everyone in `house` stands: its leads in columns at the front left and right in its colour, their
  * subagents at desks in rows of four facing the front (each lead's consecutive, in house order),
- * every open parcel (a coin on the board, with no place on the floor), and the observer at the back of the aisle. Done subagents are
+ * every open parcel (drawn as a coin on the board, with no spot on the floor: its place is what the coin is picked and
+ * hovered as, and its button in the accessible list), and the observer at the back of the aisle. Done subagents are
  * not placed; a needs-you or stuck subagent keeps its desk with its pose.
  * Pure: the same House always gives the same places.
  */

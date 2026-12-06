@@ -8,7 +8,8 @@ import { AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, FRONT, LEAVE_
 import { paintBoard } from "./board-paint.ts";
 import { FONT } from "./board-press-paint.ts";
 import { coinAt, piecesOf } from "./board-pieces.ts";
-import { FACE, type Board } from "./trail.ts";
+import { linesOf, type Words } from "./board-words.ts";
+import { FACE, type Board, type Picture } from "./trail.ts";
 import { keyOf, type Pose } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
@@ -80,10 +81,12 @@ function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind
 
 /**
  * The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white
- * backing, repainted only when `board` or `pressed` changes by value. A pressed face's words are in the bundled font, so it
- * is painted at once (the shapes) and again when the font has loaded. A click on it presses the board.
+ * backing. `picture` and `words` are each held as one object while they stay the same by value, so the face is repainted
+ * only when what it shows changes: at rest the picture, pressed the words too. A pressed face's words are in the bundled
+ * font: it is painted at once with its shrunk picture alone, and again with the words once the font has loaded. A click on
+ * it presses the board.
  */
-function BoardFace({ board, pressed, onPress, onHover }: { board: Board; pressed: boolean; onPress: () => void; onHover: (key: string | null) => void }) {
+function BoardFace({ picture, words, pressed, onPress, onHover }: { picture: Picture; words: Words; pressed: boolean; onPress: () => void; onHover: (key: string | null) => void }) {
   const [canvas, texture] = useMemo(() => {
     const face = document.createElement("canvas");
     [face.width, face.height] = [FACE.width, FACE.height];
@@ -94,23 +97,19 @@ function BoardFace({ board, pressed, onPress, onHover }: { board: Board; pressed
   }, []);
   useEffect(() => () => texture.dispose(), [texture]);
   const [fontReady, setFontReady] = useState(false);
-  const facts = JSON.stringify(board);
   useEffect(() => {
     if (!pressed || fontReady) return;
     let waiting = true;
-    void document.fonts.load(`700 24px ${FONT}`, facts).then(() => waiting && setFontReady(true));
+    void document.fonts.load(`700 24px ${FONT}`, linesOf(words).join(" ")).then(() => waiting && setFontReady(true));
     return () => {
       waiting = false;
     };
-  }, [pressed, fontReady, facts]);
-  const painted = useRef("");
-  const key = `${facts}|${pressed}|${pressed && fontReady}`;
+  }, [pressed, fontReady, words]);
+  const shown = pressed && fontReady ? words : null;
   useLayoutEffect(() => {
-    if (key === painted.current) return;
-    painted.current = key;
-    paintBoard(canvas.getContext("2d")!, board, pressed);
+    paintBoard(canvas.getContext("2d")!, picture, pressed, shown);
     texture.needsUpdate = true;
-  }, [key, board, pressed, canvas, texture]);
+  }, [picture, pressed, shown, canvas, texture]);
   return (
     <Pick id={BOARD_KEY} height={0} plate={null} onPick={onPress} onHover={onHover}>
       <mesh position={[BOARD.x, BOARD_HEIGHT, BOARD.z + FACE_Z]}>
@@ -123,7 +122,8 @@ function BoardFace({ board, pressed, onPress, onHover }: { board: Board; pressed
 
 /**
  * The king, you: at the back of the aisle facing the board, or at the board after the press. The walk goes by way of the
- * aisle's end (which keeps clear of the desks) and takes `PRESS_MS` whichever way it goes, in the existing walking code's gait.
+ * aisle's end (which keeps clear of the desks) and takes `PRESS_MS` whichever way it goes, in the gait every walker in the
+ * town has (`Mover`).
  */
 function King({ look, pressed }: { look: Avatar; pressed: boolean }) {
   const [onAisle, setOnAisle] = useState(false);
@@ -153,11 +153,15 @@ function useByValue<T>(value: T): T {
  * Whoever is there when the room first shows stands at their place; a lead or subagent that comes later walks in from the door,
  * and one that goes walks to the door, out of reach of the pointer, and is dropped `LEAVE_MS` after it went. Desks stay at their seats; only the figures walk.
  */
-export function Classroom({ house, placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
+export function Classroom({ placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const room = useMemo(() => roomOf(placed), [placed]);
   const [width, depth] = [room.maxX - room.minX, room.maxZ - room.minZ];
-  const board = useByValue(given);
-  const pieces = useMemo(() => Object.values(piecesOf(board, pressed)).flat(), [board, pressed]);
+  const { words: givenWords, ...givenPicture } = given;
+  const picture = useByValue(givenPicture);
+  const words = useByValue(givenWords);
+  const pieces = useMemo(() => Object.values(piecesOf(picture, pressed)).flat(), [picture, pressed]);
+  // Each open PR's place in the room, which its coin on the board is picked and hovered as.
+  const parcels = new Map(placed.flatMap((p) => (p.kind === "parcel" ? [[p.number, p] as const] : [])));
 
   const before = useRef<Drawn[]>([]);
   const shown = drawn(before.current, placed, Date.now());
@@ -190,7 +194,7 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
       case "parcel":
         return null; // an open PR is a coin on the board, drawn and picked below
       case "lead":
-        return <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={0}>{pick(p, <group scale={LEAD_SCALE}><Body pose={p.pose} colour={p.colour} hat="cap" slip={false} /></group>)}</Mover>;
+        return <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={0}>{pick(p, <group scale={LEAD_SCALE}><Body pose={p.pose} colour={p.colour} hat="cap" /></group>)}</Mover>;
       case "hat":
         return (
           <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={Math.PI}>
@@ -209,8 +213,9 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
       ))}
       <group position={[room.maxX - 0.03, 0, DOOR.z]}><Door /></group>
       <Whiteboard at={[BOARD.x, BOARD_HEIGHT, BOARD.z]} pieces={pieces} />
-      {board.coins.map((coin) => {
-        const p: InPlaced = { kind: "parcel", cwd: house.cwd, number: coin.number };
+      {picture.coins.map((coin) => {
+        const p = parcels.get(coin.number);
+        if (!p) return null;
         const [x, y, z] = coinAt(coin, pressed);
         return (
           <group key={keyOf(p)} position={[x, y, z]}>
@@ -220,7 +225,7 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
           </group>
         );
       })}
-      <BoardFace board={board} pressed={pressed} onPress={onPress} onHover={onHover} />
+      <BoardFace picture={picture} words={words} pressed={pressed} onPress={onPress} onHover={onHover} />
       {placed.map((p) => p.kind === "lead" && p.at.z === FRONT.z && (
         <group key={`desk:${p.id}`} position={[p.at.x, 0, p.at.z - 0.9]}><TeacherDesk width={1.6} /></group>
       ))}

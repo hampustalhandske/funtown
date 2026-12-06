@@ -1,22 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { Vector3 } from "three";
-import type { House, Parcel } from "../../server/types.ts";
+import type { House } from "../../server/types.ts";
 import type { Part } from "../../web/src/town/parts.tsx";
 import { BOARD, BOARD_HEIGHT, BOARD_SIZE, FACE_Z, LEDGE_TOP } from "../../web/src/town/interior.ts";
 import { FACE, boardOf } from "../../web/src/town/trail.ts";
 import { QUEEN_TEAL, CHECKS } from "../../web/src/town/colours.ts";
+import { alpha as house, BOARD_NOW as NOW, DAY, parcel as pr, phased } from "./fixtures.ts";
 
 const load = () => import("../../web/src/town/board-pieces.ts");
 
-const NOW = Date.UTC(2026, 11, 5, 12);
-const MIN = 60_000;
-const DAY = 24 * 60 * MIN;
 const STEPS = ["Goal", "Map", "Build", "Review", "PR"];
-const pr = (number: number, over: Partial<Parcel> = {}): Parcel => ({ number, title: `PR ${number}`, url: `https://example.test/${number}`, draft: false, checks: "green", ...over });
-const house = (over: Partial<House> = {}): House => ({ project: "alpha", cwd: "/work/alpha", leads: [], ...over });
 /** A house with a phase file written 3 minutes ago, unless `at` says otherwise. */
-const filed = (over: Partial<House> = {}, phase: Partial<NonNullable<House["phase"]>> = {}) =>
-  house({ phase: { phase: "Build", steps: STEPS, at: NOW - 3 * MIN, ...phase }, ...over });
+const filed = (over: Partial<House> = {}, phase: Partial<NonNullable<House["phase"]>> = {}) => phased(STEPS, phase, over);
 const where = (p: Part) => new Vector3().setFromMatrixPosition(p.matrix);
 const near = (a: Vector3, b: [number, number, number], tolerance = 0.3) => Math.hypot(a.x - b[0], a.y - b[1]) < tolerance;
 /** Whether the crown's first part hovers `lift` above `place`, which is where the model puts the crown (it hovers over the cap, never hides it). */
@@ -37,32 +32,28 @@ describe("faceToWorld", () => {
 });
 
 describe("the crown", () => {
-  test("a_house_with_a_card_puts_the_crown_on_the_current_stop_as_the_model_says", async () => {
-    // Catches a crown drawn somewhere other than the model's place for it.
+  test("the_crown_hovers_over_the_place_the_model_puts_it_and_is_not_drawn_when_it_puts_none", async () => {
+    // Catches a crown drawn somewhere other than the model's place for it, or drawn when nothing waits on you. Where the
+    // model puts it (stop, gate, flag or nowhere) is the trail model's test.
     const { piecesOf, faceToWorld, CROWN_LIFT } = await load();
     const board = boardOf(filed(), true, NOW);
-    expect(board.crown).toMatchObject({ on: "stop" });
-    const crown = piecesOf(board).crown;
-    expect(crown.length).toBeGreaterThan(0);
-    expect(above(crown, faceToWorld(board.crown!), CROWN_LIFT)).toBe(true);
-  });
-
-  test("the_crown_is_on_the_gate_for_a_blocked_ticket_and_absent_when_nothing_waits_or_the_file_is_old", async () => {
-    const { piecesOf, faceToWorld, CROWN_LIFT } = await load();
-    const blocked = boardOf(filed({}, { tickets: { open: 2, blocked: 1, done: 1 } }), false, NOW);
-    expect(blocked.crown).toMatchObject({ on: "gate" });
-    expect(above(piecesOf(blocked).crown, faceToWorld(blocked.gate!), CROWN_LIFT)).toBe(true);
+    expect(above(piecesOf(board).crown, faceToWorld(board.crown!), CROWN_LIFT)).toBe(true);
     expect(piecesOf(boardOf(filed(), false, NOW)).crown).toEqual([]);
-    const old = boardOf(filed({}, { at: NOW - 4 * DAY, tickets: { blocked: 1 } }), false, NOW);
-    expect(old.crown, "an old file's gate carries no crown").toBeNull();
-    expect(piecesOf(old).crown).toEqual([]);
   });
 
-  test("with_no_phase_file_a_card_puts_the_crown_on_the_start_flag", async () => {
-    const { piecesOf, faceToWorld, CROWN_LIFT } = await load();
-    const board = boardOf(house(), true, NOW);
-    expect(board.crown).toMatchObject({ on: "flag" });
-    expect(above(piecesOf(board).crown, faceToWorld(board.flag), CROWN_LIFT)).toBe(true);
+  test("a_crown_near_the_boards_top_edge_sits_lower_so_it_never_rises_above_the_face", async () => {
+    // Catches a crown on a gate on the top row of a long plan that pokes up into the frame, most of all when pressed.
+    const { piecesOf } = await load();
+    const steps = Array.from({ length: 24 }, (_, i) => `Step${i + 1}`);
+    const faceTop = BOARD_HEIGHT + BOARD_SIZE.height / 2;
+    for (const phase of steps.slice(0, 12)) {
+      const board = boardOf(phased(steps, { phase, tickets: { done: 12, open: 15, blocked: 3 } }), false, NOW);
+      expect(board.crown, phase).toMatchObject({ on: "gate" });
+      for (const pressed of [false, true]) {
+        const top = Math.max(...piecesOf(board, pressed).crown.map((p) => where(p).y));
+        expect(top, `${phase}${pressed ? ", pressed" : ""}`).toBeLessThan(faceTop - 0.25);
+      }
+    }
   });
 });
 
@@ -125,14 +116,13 @@ describe("the coins", () => {
 });
 
 describe("the chest", () => {
-  test("it_heaps_the_merged_count_at_most_40_and_stays_empty_while_the_count_is_absent", async () => {
+  test("it_heaps_one_coin_for_each_the_model_puts_in_the_chest", async () => {
+    // Catches a heap that draws other than the model's count; the count itself (none unread, at most 40) is the model's test.
     const { piecesOf } = await load();
-    const heap = (merged?: number) => piecesOf(boardOf(filed({ merged }), false, NOW)).heap.length;
-    expect(heap(undefined)).toBe(0);
-    expect(heap(0)).toBe(0);
-    expect(heap(23)).toBe(23);
-    expect(heap(40)).toBe(40);
-    expect(heap(140)).toBe(40);
+    for (const merged of [undefined, 0, 23, 140]) {
+      const board = boardOf(filed({ merged }), false, NOW);
+      expect(piecesOf(board).heap, String(merged)).toHaveLength(board.chest.coins);
+    }
   });
 
   test("the_chest_stands_on_the_ledge_under_the_x_with_its_heap_inside", async () => {
