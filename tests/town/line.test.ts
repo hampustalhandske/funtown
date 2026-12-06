@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
 import { char, folkOf as folk, house as houseOf, lead, town as townOf } from "./fixtures.ts";
-import { urgencyList, type Entry } from "../../web/src/needs.tsx";
+import { urgencyList, type Entry } from "../../web/src/urgency.ts";
 import { castleLocal, HILL, onPlateau, onStair, TREAD } from "../../web/src/town/hill.ts";
 import { HEAD_AT } from "../../web/src/town/court.ts";
 import { landHeight, SQUARE } from "../../web/src/town/island.ts";

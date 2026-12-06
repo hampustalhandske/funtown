@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Character, Town } from "../../server/types.ts";
-import { urgencyList } from "../../web/src/needs.tsx";
+import { urgencyList } from "../../web/src/urgency.ts";
 import { costumeOf, departed } from "../../web/src/town/folk.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { SQUARE } from "../../web/src/town/island.ts";

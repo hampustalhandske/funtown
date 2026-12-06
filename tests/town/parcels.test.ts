@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { House, Lead, Parcel, Town } from "../../server/types.ts";
 import { dist, house as houseOf, lead, parcel as pr, town as townOf } from "./fixtures.ts";
-import { urgencyList } from "../../web/src/needs.tsx";
+import { urgencyList } from "../../web/src/urgency.ts";
 import { PILE_DROP, pileSpot } from "../../web/src/town/court.ts";
 import { onPlateau } from "../../web/src/town/hill.ts";
 import { doorOf } from "../../web/src/town/houses.ts";
