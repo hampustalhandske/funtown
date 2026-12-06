@@ -1,3 +1,5 @@
+/** Where a subagent works in the house's room: the five stations a phase file's `stations` map may name. */
+export type Station = "bench" | "test-bench" | "bookshelf" | "inspection" | "planning";
 export type Stage = "working" | "needs_you" | "done";
 export type Character = {
   id: string;
@@ -16,6 +18,10 @@ export type Character = {
   role?: string;
   /** Labels from the phase file for this role or name; absent when none. */
   tags?: string[];
+  /** A subagent's: the kind of its last Edit, Write, MultiEdit or NotebookEdit; absent until its first edit and for a lead. */
+  edit?: "test" | "code";
+  /** A subagent's: the station its phase file's `stations` map gives its name, else its agent type, else that type's last part after a `:`; absent when none matches and for a lead. */
+  station?: Station;
 };
 /** A lead's end-of-turn message or a subagent's result. */
 export type Letter = {

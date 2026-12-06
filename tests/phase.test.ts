@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parsePhase } from "../server/workflow.ts";
 import { errorLines, ev, houseAt, leadsOf, listed, post, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
 
 /** A server listing lead s1 ("alpha") in a fresh real project folder, with its error log. */
@@ -235,5 +236,155 @@ describe("roles and tags", () => {
     const by = (id: string) => lead.subagents.find((a) => a.id === id)!;
     expect(by("x1").tags).toEqual(["writes", "tests", "m13"]);
     expect(by("x2").tags).toBeUndefined();
+  });
+});
+
+describe("parsePhase's stations", () => {
+  const read = (stations: unknown) => parsePhase(JSON.stringify({ phase: "build", note: "n", stations }), 1);
+
+  it("keeps_each_key_with_one_of_the_five_station_values_and_drops_the_rest", () => {
+    const phase = read({ a: "bench", b: "test-bench", c: "bookshelf", d: "inspection", e: "planning", f: "cart", g: 3, h: null, i: "Bench" });
+    expect([...phase.stations]).toEqual([
+      ["a", "bench"],
+      ["b", "test-bench"],
+      ["c", "bookshelf"],
+      ["d", "inspection"],
+      ["e", "planning"],
+    ]);
+    expect(phase.note).toBe("n");
+  });
+
+  it("drops_a_stations_that_is_not_a_plain_object_and_keeps_the_rest_of_the_file", () => {
+    for (const bad of [["bench"], "bench", 3, null, true]) {
+      const phase = read(bad);
+      expect(phase.stations.size).toBe(0);
+      expect(phase).toMatchObject({ phase: "build", note: "n" });
+    }
+    expect(parsePhase(JSON.stringify({ phase: "build" }), 1).stations.size).toBe(0);
+  });
+});
+
+describe("a subagent's edit", () => {
+  /** A server with a lead and one subagent x1 of type `implementer`; `edit(tool, input)` sends its PreToolUse and returns its `edit` once the town shows the tool. */
+  async function withAgent() {
+    const s = await withProject();
+    await s.send(ev("SubagentStart", { agent_id: "x1", agent_type: "implementer" }));
+    const edit = async (tool: string, input: Json, who: Json = { agent_id: "x1", agent_type: "implementer" }) => {
+      await s.send(ev("PreToolUse", { tool_name: tool, tool_input: input, ...who }));
+      const lead = leadsOf(await townWhere(s.url, (t) => leadsOf(t)[0]?.subagents[0]?.step?.startsWith(tool) === true))[0];
+      return { lead, agent: lead.subagents[0] };
+    };
+    return { ...s, edit };
+  }
+
+  it("is_absent_until_the_first_edit_and_a_read_or_bash_leaves_it_absent", async () => {
+    const s = await withAgent();
+    expect((await s.edit("Read", { file_path: "/p/src/a.ts" })).agent.edit).toBeUndefined();
+    expect((await s.edit("Bash", { command: "ls" })).agent.edit).toBeUndefined();
+  });
+
+  it("is_test_for_a_path_segment_test_tests_or___tests___or_a_name_with_dot_test_dot_dot_spec_dot_or__test", async () => {
+    const s = await withAgent();
+    for (const file of [
+      "/p/test/a.ts",
+      "/p/tests/a.ts",
+      "/p/web/__tests__/a.ts",
+      "/p/src/a.test.ts",
+      "/p/src/a.spec.tsx",
+      "/p/pkg/a_test.go",
+    ]) {
+      await s.edit("Edit", { file_path: "/p/src/code.ts" });
+      expect((await s.edit("Edit", { file_path: file })).agent.edit, file).toBe("test");
+    }
+  });
+
+  it("is_code_for_any_other_path_even_one_that_only_looks_like_a_test", async () => {
+    const s = await withAgent();
+    for (const file of ["/p/src/a.ts", "/p/contest/a.ts", "/p/src/latest.ts", "/p/src/attest_.ts", "/p/tests.md/a.ts", "/p/src/testing.ts"]) {
+      await s.edit("Edit", { file_path: "/p/tests/a.test.ts" });
+      expect((await s.edit("Write", { file_path: file })).agent.edit, file).toBe("code");
+    }
+  });
+
+  it("reads_file_path_for_write_and_multiedit_and_notebook_path_for_notebookedit", async () => {
+    const s = await withAgent();
+    expect((await s.edit("MultiEdit", { file_path: "/p/tests/a.ts" })).agent.edit).toBe("test");
+    expect((await s.edit("NotebookEdit", { notebook_path: "/p/src/n.ipynb" })).agent.edit).toBe("code");
+    expect((await s.edit("NotebookEdit", { notebook_path: "/p/tests/n.ipynb" })).agent.edit).toBe("test");
+  });
+
+  it("a_later_edit_replaces_it_and_a_read_or_bash_after_it_leaves_it", async () => {
+    const s = await withAgent();
+    expect((await s.edit("Edit", { file_path: "/p/tests/a.ts" })).agent.edit).toBe("test");
+    expect((await s.edit("Read", { file_path: "/p/src/a.ts" })).agent.edit).toBe("test");
+    expect((await s.edit("Bash", { command: "ls" })).agent.edit).toBe("test");
+    expect((await s.edit("Write", { file_path: "/p/src/a.ts" })).agent.edit).toBe("code");
+    expect((await s.edit("Bash", { command: "ls" })).agent.edit).toBe("code");
+  });
+
+  it("never_reaches_a_lead", async () => {
+    const s = await withAgent();
+    await s.send(ev("PreToolUse", { tool_name: "Edit", tool_input: { file_path: "/p/tests/a.ts" } }));
+    const lead = leadsOf(await townWhere(s.url, (t) => leadsOf(t)[0]?.step === "Edit"))[0];
+    expect(lead.edit).toBeUndefined();
+  });
+});
+
+describe("a subagent's station", () => {
+  const withStations = async (stations: unknown, extra: Json = {}) => {
+    const s = await withProject();
+    await s.send(
+      ev("SubagentStart", { agent_id: "x1", agent_type: "implementer" }),
+      ev("SubagentStart", { agent_id: "x2", agent_type: "workflow:merger" }),
+      ev("SubagentStart", { agent_id: "x3", agent_type: "Explore" }),
+    );
+    await townWhere(s.url, (t) => leadsOf(t)[0]?.subagents.length === 3);
+    s.phaseFile(JSON.stringify({ phase: "build", stations, ...extra }));
+    const town = await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase !== undefined);
+    const shown = leadsOf(town)[0];
+    return { ...s, shown, by: (id: string) => shown.subagents.find((a) => a.id === id)!, town };
+  };
+
+  it("comes_from_the_agents_name_before_its_type", async () => {
+    const s0 = await withProject();
+    await s0.send(ev("SubagentStart", { agent_id: "x1", agent_type: "implementer" }));
+    const name = leadsOf(await townWhere(s0.url, (t) => leadsOf(t)[0]?.subagents.length === 1))[0].subagents[0].name;
+    s0.phaseFile(JSON.stringify({ phase: "build", stations: { implementer: "bench", [name]: "test-bench" } }));
+    const lead = leadsOf(await townWhere(s0.url, (t) => leadsOf(t)[0]?.subagents[0]?.station !== undefined))[0];
+    expect(lead.subagents[0].station).toBe("test-bench");
+  });
+
+  it("comes_from_the_agent_type_and_from_a_plugin_types_last_part_and_is_absent_when_none_matches", async () => {
+    const s = await withStations({ implementer: "test-bench", merger: "planning", other: "bench" });
+    expect(s.by("x1").station).toBe("test-bench");
+    expect(s.by("x2").station).toBe("planning");
+    expect(s.by("x3").station).toBeUndefined();
+    expect(s.shown.station).toBeUndefined();
+  });
+
+  it("the_full_type_beats_its_last_part", async () => {
+    const s = await withStations({ "workflow:merger": "inspection", merger: "planning" });
+    expect(s.by("x2").station).toBe("inspection");
+  });
+
+  it("an_unknown_value_is_dropped_while_the_phase_and_tags_still_show", async () => {
+    const s = await withStations({ implementer: "cart", merger: "planning" }, { tags: { implementer: ["writes"] } });
+    expect(s.by("x1").station).toBeUndefined();
+    expect(s.by("x1").tags).toEqual(["writes"]);
+    expect(s.by("x2").station).toBe("planning");
+    expect(houseAt(s.town, s.cwd)!.phase).toEqual({ phase: "build", at: expect.any(Number) });
+  });
+
+  it("a_stations_that_is_not_an_object_is_dropped_while_the_phase_and_tags_still_show", async () => {
+    const s = await withStations(["bench"], { tags: { implementer: ["writes"] } });
+    expect(s.by("x1").station).toBeUndefined();
+    expect(s.by("x1").tags).toEqual(["writes"]);
+    expect(houseAt(s.town, s.cwd)!.phase).toEqual({ phase: "build", at: expect.any(Number) });
+  });
+
+  it("is_not_shown_on_the_house_phase_and_a_lead_never_gets_one", async () => {
+    const s = await withStations({ implementer: "bench", alpha: "planning", s1: "bench" });
+    expect(houseAt(s.town, s.cwd)!.phase).not.toHaveProperty("stations");
+    expect(s.shown.station).toBeUndefined();
   });
 });
