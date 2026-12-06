@@ -12,13 +12,15 @@ const place = (t: Town) => layout(t, urgencyList(t, 0), 0, false);
 const toSquare = (p: { x: number; z: number }) => Math.hypot(p.x - SQUARE.x, p.z - SQUARE.z);
 
 describe("departed", () => {
-  const working = place(town([char("helper", { role: "implementer" })]));
-  const finished = place(town([char("helper", { role: "implementer", stage: "done" })]));
+  const stuck = { stage: "needs_you", needs: "stuck", since: 1, reason: "x" } as const;
+  const at = (helper: Partial<Character>) => place(town([char("helper", { role: "implementer", ...helper })]));
+  // A helper that sits stuck on its doorstep and one that works inside, each then finished.
+  const [sitting, working, finished] = [at(stuck), at({}), at({ stage: "done" })];
 
-  test("a_finished_subagent_walks_off_toward_the_square_in_its_costume_and_is_gone_at_2_5_seconds", () => {
-    const was = working.find((p) => p.kind === "hat")!;
+  test("a_finished_subagent_outside_walks_off_toward_the_square_in_its_costume_and_is_gone_at_2_5_seconds", () => {
+    const was = sitting.find((p) => p.kind === "hat")!;
     const now = 10_000;
-    const shown = departed(working, finished, now);
+    const shown = departed(sitting, finished, now);
     const leaving = shown.find((p) => p.kind === "hat")!;
     expect(leaving).toMatchObject({ id: "helper", pose: "leave", animal: "beaver", leftAt: now });
     expect(toSquare(leaving.at), "down the lane, toward the square").toBeLessThan(toSquare(was.at) - 2);
@@ -26,8 +28,15 @@ describe("departed", () => {
     expect(departed(departed(shown, finished, now + 2499), finished, now + 2500).some((p) => p.kind === "hat")).toBe(false);
   });
 
+  test("a_subagent_that_leaves_while_inside_is_dropped_at_once_it_leaves_the_room_not_the_lane", () => {
+    expect(working.find((p) => p.kind === "hat")).toMatchObject({ pose: "inside" });
+    expect(departed(working, finished, 10_000).some((p) => p.kind === "hat")).toBe(false);
+    // Nothing else changed, so what is drawn is what is placed.
+    expect(departed(working, finished, 10_000)).toEqual(finished);
+  });
+
   test("a_leaver_keeps_the_time_it_left_and_the_spot_it_walks_to_across_frames", () => {
-    const first = departed(working, finished, 1_000);
+    const first = departed(sitting, finished, 1_000);
     const later = departed(first, finished, 2_000);
     expect(later.find((p) => p.kind === "hat")).toEqual(first.find((p) => p.kind === "hat"));
   });
@@ -35,7 +44,9 @@ describe("departed", () => {
   test("everyone_still_placed_is_drawn_once_and_a_gone_house_or_parcel_is_never_kept", () => {
     expect(departed(working, working, 0)).toEqual(working);
     const empty: typeof working = [];
-    expect(departed(working, empty, 0).map((p) => p.kind)).toEqual(["lead", "hat"]);
+    expect(departed(sitting, empty, 0).map((p) => p.kind)).toEqual(["hat"]);
+    // Those inside are not kept either: only what stands outside walks off.
+    expect(departed(working, empty, 0)).toEqual([]);
   });
 });
 

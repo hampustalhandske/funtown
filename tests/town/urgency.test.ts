@@ -94,7 +94,8 @@ describe("urgencyList", () => {
       // In front of the door: further out along the way the house faces than the door is.
       const out = (p: { x: number; z: number }) => (p.x - building.at.x) * Math.sin(building.facing) + (p.z - building.at.z) * Math.cos(building.facing);
       expect(out(rest), `${building.cwd} in front of its door`).toBeGreaterThan(out(door));
-      for (const p of all.filter((p) => "cwd" in p && p.cwd === building.cwd && (p.kind === "parcel" || p.kind === "hat" || (p.kind === "lead" && p.at !== rest)))) {
+      // Those inside are at the door and not drawn, so only the parcels and the folk outside are kept clear of it.
+      for (const p of all.filter((p) => "cwd" in p && p.cwd === building.cwd && (p.kind === "parcel" || ((p.kind === "hat" || p.kind === "lead") && p.pose !== "inside" && p.at !== rest)))) {
         expect(Math.hypot(p.at.x - rest.x, p.at.z - rest.z), p.kind).toBeGreaterThanOrEqual(0.55);
       }
     }

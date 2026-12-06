@@ -200,6 +200,8 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
         // a climber holds them still, and one going home furls its flag.
         const leaving = p.leftAt !== undefined;
         const gait = gaitOf(walks, keyOf(p), Date.now());
+        // One inside its house is not drawn, has nothing to point at and does not move the frame pace, unless it is on its way out or in.
+        if (p.pose === "inside" && gait === undefined) return null;
         const mode = drawnFlag(p, gait);
         const flag = mode === null ? undefined : <HandFlag mode={mode} />;
         return (

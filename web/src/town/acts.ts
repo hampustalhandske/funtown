@@ -15,12 +15,12 @@ export type Act = "plane" | "hammer" | "clipboard" | "track" | "glass" | "bucket
 const WORK: Record<Animal, Act> = { cat: "plane", beaver: "hammer", hedgehog: "clipboard", hare: "track", owl: "glass" };
 
 /**
- * The act a folk in `pose` draws: working its animal's work, a leaver walking, one in the line waving its flag or acting its
+ * The act a folk in `pose` draws: working its animal's work, a leaver walking, one inside walking (it is drawn only while it walks), one in the line waving its flag or acting its
  * wait (standing is `wait`), any other pose as itself. While it climbs (`gait` up) it holds its slip and still flag whatever
  * its place; walking home it swings its arm and furls its flag; carrying a parcel up it holds it in both arms, and coming down from laying it walks with empty hands.
  */
 export const actOf = ({ pose, animal, line }: { pose: FolkPose; animal: Animal; line?: InLine }, gait?: Gait): Act =>
-  gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" ? "walk" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
+  gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" || pose === "inside" ? "walk" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
 
 /** What each act holds or works at. */
 const PROPS: Record<Act, Prop[]> = {

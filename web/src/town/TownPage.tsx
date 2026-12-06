@@ -82,7 +82,7 @@ function nameOf(p: Placed | InPlaced, index: TownIndex): string {
 /**
  * A placed thing's label for the town list: name, project, role, stage (a PR: review and checks). `now` is the page's clock,
  * which a house's state words are judged by; `gait` is how a character is walking, which the list says ("walking up" in place
- * of its line place, as it is not in the line yet; "walking home").
+ * of its line place, as it is not in the line yet; "walking home"); a character inside its house, not walking, says "inside".
  */
 function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gait): string {
   if (p.kind === "observer") return "you, observer";
@@ -105,7 +105,9 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
   const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
   const walking = walkWords(gait);
-  const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking])].map((w) => `, ${w}`).join("");
+  // A folk inside its house is not on the screen; the list still keeps it, and says so unless it is walking out or in.
+  const inside = "pose" in p && p.pose === "inside" && gait === undefined;
+  const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : [])].map((w) => `, ${w}`).join("");
   return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
 }
 

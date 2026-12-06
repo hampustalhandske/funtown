@@ -2,11 +2,11 @@ import type { Character, House, Parcel, Town } from "../../../server/types.ts";
 import { colourFor } from "./kit/palette.ts";
 import { costumeOf, type Costume } from "./folk.ts";
 import type { InPlaced } from "./interior.ts";
-import { castleLocal, CASTLE_TURN, HILL, onPlateau } from "./hill.ts";
-import { landHeight, LIGHTHOUSE, lotOf, SQUARE } from "./island.ts";
-import { DOOR, facingOf, footprintOf, houseToWorld, isBusy, variantOf, worldToHouse, type Variant } from "./houses.ts";
+import { CASTLE_TURN } from "./hill.ts";
+import { lotOf } from "./island.ts";
+import { DOOR, doorOf, facingOf, houseToWorld, isBusy, variantOf, type Variant } from "./houses.ts";
 import { pileSpot, queenOf, QUEEN_SEAT_AT, YARD_AT, yardSpot, YOUR_THRONE_AT, type QueenState } from "./court.ts";
-import { FOOT_PLACES, LINE_FACING, lineUp, type InLine } from "./line.ts";
+import { LINE_FACING, lineUp, type InLine } from "./line.ts";
 import { avatarFor } from "./kit/avatars.ts";
 import { fireOf, loudOf, loudStuck, type FireForm, type Head } from "./fire.ts";
 
@@ -15,11 +15,12 @@ export type Spot = { x: number; z: number };
 /** A classroom figure's pose. */
 export type Pose = "work" | "idle" | "queue" | "stuck";
 /**
- * How one of the town's folk stands: working at its house, standing (a done lead), sitting stuck on its doorstep, resting by
- * its door (its turn ended), waiting for you, or leaving down the lane (a done subagent, drawn only: see `departed`). A working
- * lead of a house whose fire is handled throws water from a bucket (`bucket`), turned toward its roof.
+ * How one of the town's folk stands: inside its house (working, or a done lead: placed at the door, not drawn unless it walks),
+ * sitting stuck on its doorstep, resting by its door (its turn ended), waiting for you, or leaving down the lane (drawn only: see
+ * `departed`). The first working lead of a house whose fire is handled throws water from a bucket (`bucket`), turned toward its
+ * roof. `work` is a worker of the Queen's yard, out in the open, and the pose the kit page shows.
  */
-export type FolkPose = "work" | "bucket" | "stand" | "stuck" | "rest" | "wait" | "leave";
+export type FolkPose = "inside" | "work" | "bucket" | "stuck" | "rest" | "wait" | "leave";
 /** One of the town's folk: its costume, its lead (itself for a lead), its house's folder and colour, its pose and spot, and while it waits its place in the line. */
 type Folk = Costume & { id: string; lead: string; cwd: string; colour: string; pose: FolkPose; at: Spot; facing: number; stars: boolean; line?: InLine };
 export type Placed =
@@ -47,9 +48,6 @@ export type Placed =
 export const keyOf = (p: Placed | InPlaced): string =>
   p.kind === "building" ? `building:${p.cwd}` : p.kind === "parcel" ? `parcel:${p.cwd}#${p.number}` : p.kind === "observer" ? "observer" : p.kind === "you" ? "you" : p.kind === "queen" && p.id === null ? "queen" : `character:${p.id}`;
 
-/** The gap between two folk standing side by side. */
-const GAP = 0.9;
-
 /**
  * A classroom figure's pose: needing you queues at the desk, stuck sits down, done stands idle, working
  * works at its building. A resting one (its turn ended) stands idle at its house, not in the queue.
@@ -57,9 +55,9 @@ const GAP = 0.9;
 export const poseOf = (c: Character): Pose =>
   c.stage === "done" || c.needs === "turn ended" ? "idle" : c.stage === "working" ? "work" : c.needs === "stuck" ? "stuck" : "queue";
 
-/** A character's pose in the town: working works, done stands, a turn ended rests, stuck sits stuck, any other ask waits. */
+/** A character's pose in the town: working or done is inside, a turn ended rests, stuck sits stuck, any other ask waits. */
 const folkPose = (c: Character): FolkPose =>
-  c.stage === "working" ? "work" : c.stage === "done" ? "stand" : c.needs === "turn ended" ? "rest" : c.needs === "stuck" ? "stuck" : "wait";
+  c.stage === "working" || c.stage === "done" ? "inside" : c.needs === "turn ended" ? "rest" : c.needs === "stuck" ? "stuck" : "wait";
 
 /** A house's lot, the way it faces and its look. */
 type Lot = { at: Spot; facing: number; variant: Variant };
@@ -70,90 +68,21 @@ const inFront = (lot: Pick<Lot, "at" | "facing">, across: number, forward: numbe
 };
 
 /**
- * The doorway, in a house's frame: its stuck sit on the step either side of the door's middle and the second one out in front,
- * its resting leads stand right of the door, the first close by, and its parcels lie left of it. No one works there.
+ * The places outside a house, in its frame (across, forward; see `houseToWorld`), all within the strip of ground in front of the
+ * door that is dry and on its own lot at every lot of the ring. Its stuck sit on the step: one left of the door, one out in
+ * front of it. Its resting leads stand right of the door, three side by side. The thrower of a handled fire, and the stuck and
+ * resting the step and the porch have no room for, take the places of the `rows` in turn, a second row out in front. Its parcels
+ * lie left of the door. Everything that works is inside, at the door.
  */
 const DOORWAY = {
   stuck: [[DOOR.across - 0.45, DOOR.forward + 0.25], [DOOR.across, DOOR.forward + 0.88]],
   rest: { across: DOOR.across + 0.45, forward: DOOR.forward + 0.3, step: 0.75, room: 3 },
+  rows: [[DOOR.across + 0.83, DOOR.forward + 0.88], [DOOR.across + 1.58, DOOR.forward + 0.88]],
   parcel: { across: DOOR.across - 1.0, forward: DOOR.forward - 0.1, step: 0.55 },
-  /** How far the doorway reaches either side of the door and out from the wall. */
-  across: 2.3,
-  forward: DOOR.forward + 1.25,
 } as const;
-/** Whether `p` (in a house's frame) is in its doorway. */
-const inDoorway = ([across, forward]: [number, number]) => Math.abs(across - DOOR.across) < DOORWAY.across && forward > 0 && forward < DOORWAY.forward;
 
-/**
- * The first row of a house's work spots lies `from` in front of its middle and none is further from the middle than `reach`.
- * A spot hidden behind a house counts as `behind` further off than it is, so it fills after the spots in view.
- */
-const WORK = { from: DOOR.forward + 1.7, reach: 4.6, behind: 4 };
-/** A work spot is this much nearer its own house than any other, so its folk never stray into a neighbour's lot. */
-const LOT_MARGIN = 0.4;
-/** How much room a folk's body takes beyond a house's footprint. */
-const BODY = 0.4;
-
-/** Ground at least this high is dry, above the shore's wet sand. */
-const DRY = 0.12;
-/** How far a work spot stays from the line's places on the square, so two folk never overlap. */
-const FOOT_CLEAR = 0.85;
-
-/**
- * Whether a house's folk may stand at `p` in the lot of `lots[i]`: dry ground, off the stair, the forecourt, the well, the
- * lighthouse and the line's places on the square, clear of every house and its doorway, and nearer its own house than any other.
- */
-function ownGround(p: Spot, i: number, lots: Lot[]): boolean {
-  const near = (q: Spot, d: number) => Math.hypot(p.x - q.x, p.z - q.z) < d;
-  if (landHeight(p.x, p.z) < DRY || onPlateau(p.x, p.z) || nearStair(p) || near(SQUARE, 0.9) || near(LIGHTHOUSE, LIGHTHOUSE.radius + 2 * BODY) || FOOT_PLACES.some((q) => near(q, FOOT_CLEAR))) return false;
-  const mine = Math.hypot(p.x - lots[i].at.x, p.z - lots[i].at.z);
-  return lots.every((lot, j) => {
-    const local = worldToHouse(lot, p);
-    const { across, forward } = footprintOf(lot.variant);
-    const onHouse = local[0] > across[0] - BODY && local[0] < across[1] + BODY && local[1] > forward[0] - BODY && local[1] < forward[1] + BODY;
-    return !onHouse && !inDoorway(local) && (j === i || mine + LOT_MARGIN < Math.hypot(p.x - lot.at.x, p.z - lot.at.z));
-  });
-}
-/** Whether `p` is on the grand stair or beside it, by its cheek walls. */
-const nearStair = (p: Spot) => {
-  const [u, w] = castleLocal(p.x, p.z);
-  return Math.abs(u) < HILL.stair.width / 2 + 0.7 && w > HILL.edge && w < HILL.stair.foot + 0.5;
-};
-
-/** Whether a house hides a folk at `p` from the viewer, who looks from high in front (+z). */
-const behindHouse = (p: Spot, lots: Lot[]) => lots.some(({ at }) => Math.abs(p.x - at.x) < 1.6 && p.z < at.z && p.z > at.z - 3.4);
-
-const yards = new Map<string, Spot[]>();
-/**
- * The work spots of the house on `lots[i]`, nearest first: a grid `GAP` apart about the row in front of it, on its own
- * ground (`ownGround`), within `WORK.reach` of its middle, so a crowded house fills its sides and back before it runs out.
- * Past those, the spots between them, nearest first, so a crowd too big for its lot stands closer, still on it. A lot with
- * no ground of its own (none on the island) works on the row in front. The same lots always give the same spots.
- */
-function workSpots(i: number, lots: Lot[]): Spot[] {
-  const key = `${i}|${lots.map((l) => l.variant).join()}`;
-  const known = yards.get(key);
-  if (known) return known;
-  const grid = (offsetAcross: number, offsetForward: number) => {
-    const found: { spot: Spot; far: number }[] = [];
-    for (let r = -10; r <= 6; r++) {
-      for (let j = -6; j < 6; j++) {
-        const [across, forward] = [GAP * (j + 0.5 + offsetAcross), WORK.from + GAP * (r + offsetForward)];
-        const spot = inFront(lots[i], across, forward);
-        const far = Math.hypot(across, forward - WORK.from) + (behindHouse(spot, lots) ? WORK.behind : 0);
-        if (Math.hypot(across, forward) <= WORK.reach && ownGround(spot, i, lots)) found.push({ spot, far });
-      }
-    }
-    return found.sort((a, b) => a.far - b.far).map((f) => f.spot);
-  };
-  const spots = [...grid(0, 0), ...grid(0.5, 0.5), ...grid(0.5, 0), ...grid(0, 0.5)];
-  if (spots.length === 0) spots.push(inFront(lots[i], 0, WORK.from));
-  yards.set(key, spots);
-  return spots;
-}
-
-/** The k-th resting lead by a house's door: the first close by on its right, the next ones further along the front. */
-const porch = (lot: Lot, k: number) => inFront(lot, DOORWAY.rest.across + DOORWAY.rest.step * k, DOORWAY.rest.forward);
+/** The k-th resting lead by a house's door: three right of the door, the first close by. */
+const porch = (lot: Pick<Lot, "at" | "facing">, k: number) => inFront(lot, DOORWAY.rest.across + DOORWAY.rest.step * k, DOORWAY.rest.forward);
 /** The k-th parcel at a house's door: three in a row left of it, the rest in rows in front of them. */
 const doorstep = (lot: Lot, k: number) => {
   const { across, forward, step } = DOORWAY.parcel;
@@ -164,8 +93,9 @@ const doorstep = (lot: Lot, k: number) => {
 const finished = (p: Parcel) => p.checks === "green" || p.checks === "none";
 
 /**
- * Where everything in `town` stands. Buildings stand on the island's lots in house order (house i on `lotOf(i)`); working and done leads stand in front of their building, resting ones by its door, and working
- * subagents work beside it; stuck ones sit on its doorstep; everyone who asks you waits in the line (`lineUp`) in `waiting`
+ * Where everything in `town` stands. Buildings stand on the island's lots in house order (house i on `lotOf(i)`); working and done
+ * leads and working subagents are inside their building, placed at its door; resting leads stand by the door; stuck ones sit on its doorstep;
+ * the first working lead of a house with a handled fire throws water in front of it; everyone who asks you waits in the line (`lineUp`) in `waiting`
  * (urgency) order, where only a character's key finds a place; open parcels with finished checks lie on the pile by the Queen's
  * seat (a house's oldest first, houses in order) and the rest at their house's door; the lead marked `steward` is the Queen. Done
  * subagents are not placed.
@@ -186,30 +116,32 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
   const queue: { key: string; since: number | undefined; place: (at: Spot, line: InLine) => Extract<Placed, { kind: "lead" | "hat" }> }[] = [];
 
   /**
-   * Places `leads` (unless `asLeads` is false: the steward keeps its own spot) and their subagents about the house on
-   * `lots[i]`, facing the way it faces, or in the queue; with `i` "yard" they all work in the castle's yard, facing the village.
-   * The stuck sit in the doorway and the resting stand by the door while it has room; everyone else, and those it has no room
-   * for, take the house's work spots in turn.
+   * Places `leads` (unless `asLeads` is false: the steward keeps its own spot) and their subagents of the house on `lots[i]`,
+   * facing the way it faces, or in the queue. A working or done one is `inside`, at the house's door; the stuck sit on its doorstep,
+   * the resting stand by its door, and the first working lead of a house whose fire is handled stands out in front, throwing water at
+   * the roof. With `i` "yard" they all work in the castle's yard, facing the village.
    */
   const settle = (house: House, i: number | "yard", leads: House["leads"], colour: string, asLeads: boolean) => {
     const lot = i === "yard" ? { at: YARD_AT, facing: CASTLE_TURN } : lots[i];
-    const spots = i === "yard" ? [] : workSpots(i, lots);
-    const count = { free: 0, rest: 0, stuck: 0 };
-    // A crowd bigger than the lot (its work spots and the spots between them) stands again from the first spot.
-    const free = () => (i === "yard" ? yardSpot(count.free++) : spots[count.free++ % spots.length]);
-    // A handled fire takes one thrower: the house's first working lead.
-    let thrower = fireOf(house, now, loud) === "handled" && i !== "yard";
+    // A handled fire takes one thrower, the house's first working lead, who takes the first place of the second row.
+    const handled = i !== "yard" && fireOf(house, now, loud) === "handled" && asLeads && leads.some((l) => l.stage === "working");
+    let thrower = handled;
+    // How many are placed in the yard, on the porch, on the step, and in the second row; a crowd bigger than a place's room stands again from its first.
+    const count = { yard: 0, rest: 0, stuck: 0, row: handled ? 1 : 0 };
+    const row = () => DOORWAY.rows[count.row++ % DOORWAY.rows.length];
     const spotOf = (pose: FolkPose): Spot => {
-      if (i === "yard") return free();
-      if (pose === "rest" && count.rest < DOORWAY.rest.room) return porch(lots[i], count.rest++);
-      const stuck = pose === "stuck" ? DOORWAY.stuck[count.stuck++] : undefined;
-      return stuck === undefined ? free() : inFront(lot, stuck[0], stuck[1]);
+      if (i === "yard") return yardSpot(count.yard++);
+      if (pose === "bucket") return inFront(lot, ...DOORWAY.rows[0]);
+      if (pose === "stuck") return inFront(lot, ...(count.stuck < DOORWAY.stuck.length ? DOORWAY.stuck[count.stuck++] : row()));
+      if (pose === "rest") return count.rest < DOORWAY.rest.room ? porch(lot, count.rest++) : inFront(lot, ...row());
+      return doorOf(lot);
     };
     const put = (kind: "lead" | "hat", c: Character, lead: string) => {
       const worked = folkPose(c);
-      const throws = thrower && worked === "work" && kind === "lead";
+      const throws = thrower && c.stage === "working" && kind === "lead";
       if (throws) thrower = false;
-      const pose = throws ? "bucket" : worked;
+      // The yard's workers work in the open; a house's are inside.
+      const pose = throws ? "bucket" : worked === "inside" && i === "yard" ? "work" : worked;
       // The bucket's thrower faces the house; everyone else faces away from it, and the line faces up the stair. A loud stuck one shows its stars.
       const facing = pose === "bucket" ? lot.facing + Math.PI : lot.facing;
       const stars = pose === "stuck" && loudStuck(loud, `${lead}/${c.id}`);

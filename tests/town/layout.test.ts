@@ -4,8 +4,9 @@ import { char, dist, house as houseOf, lead, of, parcel as parcelOf, town } from
 import { characterEntries, urgencyList } from "../../web/src/urgency.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";
-import { onHill, onStair } from "../../web/src/town/hill.ts";
+import { onHill, onPlateau, onStair } from "../../web/src/town/hill.ts";
 import { landHeight, LIGHTHOUSE, SQUARE } from "../../web/src/town/island.ts";
+import { FOOT_PLACES } from "../../web/src/town/line.ts";
 import { doorOf, footprintOf, worldToHouse } from "../../web/src/town/houses.ts";
 import { hitOf } from "../../web/src/town/rig.ts";
 
@@ -15,11 +16,9 @@ const needs = (since: number, over: Partial<Character> = {}): Partial<Character>
 
 const place = (t: Town) => layout(t, urgencyList(t, 1_000_000), 1_000_000, false);
 type Placed = ReturnType<typeof place>[number];
-/** The folder of the building nearest `at`: whose lot it is. */
-const nearestHouse = (all: Placed[], at: { x: number; z: number }) => [...of(all, "building")].sort((p, q) => dist(at, p.at) - dist(at, q.at))[0].cwd;
 
 describe("layout", () => {
-  test("a_lead_stands_at_its_own_building_in_that_projects_colour", async () => {
+  test("a_working_lead_is_inside_its_own_building_at_its_door_in_that_projects_colour", async () => {
     const all = place(town([house("alpha", [lead("a1")]), house("beta", [lead("b1")]), house("gamma", [lead("c1")])]));
     const buildings = of(all, "building");
     expect(buildings.map((b) => b.cwd).sort()).toEqual(["/work/alpha", "/work/beta", "/work/gamma"]);
@@ -27,10 +26,9 @@ describe("layout", () => {
     for (const l of of(all, "lead")) {
       const own = buildings.find((b) => b.cwd === l.cwd)!;
       expect(l.colour).toBe(own.colour);
-      // Working means standing at its own building, not at another one.
-      expect(l.pose).toBe("work");
-      const nearest = [...buildings].sort((p, q) => dist(l.at, p.at) - dist(l.at, q.at))[0];
-      expect(nearest.cwd).toBe(l.cwd);
+      // Working means being inside its own building: placed at its own door, not at another one.
+      expect(l.pose).toBe("inside");
+      expect(dist(l.at, doorOf(own))).toBeLessThan(1e-9);
     }
   });
 
@@ -43,7 +41,7 @@ describe("layout", () => {
     for (const h of hats) {
       expect(h.lead).toBe("a1");
       expect(h.cwd).toBe("/work/alpha");
-      expect(h.pose).toBe("work");
+      expect(h.pose).toBe("inside");
     }
     const byId = Object.fromEntries(hats.map((h) => [h.id, [h.animal, h.hat, h.clothes]]));
     expect(byId).toEqual({
@@ -79,7 +77,7 @@ describe("layout", () => {
       ]),
     ]));
     const pose = Object.fromEntries(all.flatMap((p) => (p.kind === "lead" || p.kind === "hat" ? [[p.id, p.pose]] : [])));
-    expect(pose).toEqual({ waiter: "wait", "stuck-lead": "stuck", "q-sub": "wait", "s-sub": "stuck", "w-sub": "work", worker: "work" });
+    expect(pose).toEqual({ waiter: "wait", "stuck-lead": "stuck", "q-sub": "wait", "s-sub": "stuck", "w-sub": "inside", worker: "inside" });
     expect(of(all, "hat").find((h) => h.id === "q-sub")!.hat).toBe(hatFor("Plan"));
   });
 
@@ -114,12 +112,12 @@ describe("layout", () => {
     expect(of(place(town([folder, reviewed, ended])), "queen").map((s) => s.id)).toEqual([null]);
   });
 
-  test("a_done_lead_stands_and_a_lead_whose_turn_ended_rests_neither_works", async () => {
+  test("a_done_lead_and_a_working_one_are_inside_and_a_lead_whose_turn_ended_rests", async () => {
     const all = place(town([house("alpha", [lead("finished", { stage: "done" }), lead("ended", needs(3, { needs: "turn ended" })), lead("busy")])]));
-    expect(Object.fromEntries(of(all, "lead").map((l) => [l.id, l.pose]))).toEqual({ finished: "stand", ended: "rest", busy: "work" });
+    expect(Object.fromEntries(of(all, "lead").map((l) => [l.id, l.pose]))).toEqual({ finished: "inside", ended: "rest", busy: "inside" });
   });
 
-  test("at_every_house_whichever_way_it_faces_the_stuck_sit_on_its_doorstep_a_resting_lead_stands_by_its_door_and_workers_work_on_its_own_ground_the_first_out_front_facing_out", async () => {
+  test("at_every_house_whichever_way_it_faces_the_stuck_sit_on_its_doorstep_a_resting_lead_stands_by_its_door_and_the_working_are_inside_at_it", async () => {
     // Six houses, so the lots that face east (4 and 5) are among them, and "its own" door is told apart from the others'.
     const all = place(town(Array.from({ length: 6 }, (_, i) => house(`p${i}`, [
       lead(`stuck${i}`, needs(2, { needs: "stuck", reason: "loop" }), [char(`stuck-sub${i}`, { ...needs(4, { needs: "stuck", reason: "x" }), role: "implementer" })]),
@@ -136,33 +134,50 @@ describe("layout", () => {
       for (const f of mine) expect(f.facing, `${f.id} faces out from its house`).toBeCloseTo(b.facing);
       for (const f of mine.filter((f) => f.pose === "stuck")) expect(dist(f.at, door), `${f.id} on its own doorstep`).toBeLessThan(0.9);
       for (const f of mine.filter((f) => f.pose === "rest")) expect(dist(f.at, door), `${f.id} by its door`).toBeLessThan(1);
-      const workers = mine.filter((f) => f.pose === "work");
-      // The first works out in front; the rest work there too while the lot has room, else beside the house, never in a neighbour's lot.
-      expect(Math.max(...workers.map((f) => out(f.at))), "one works out in front").toBeGreaterThan(1.8);
-      for (const f of workers) {
-        expect(dist(f.at, door), `${f.id} works clear of the door`).toBeGreaterThan(1.3);
-        expect(nearestHouse(all, f.at), `${f.id} works on its own lot`).toBe(b.cwd);
-      }
+      for (const f of mine.filter((f) => f.pose === "inside")) expect(dist(f.at, door), `${f.id} inside, at its own door`).toBeLessThan(1e-9);
       for (const p of parcels.filter((p) => p.cwd === b.cwd)) expect(out(p.at), `parcel ${p.number} outside the front wall`).toBeGreaterThan(1.1);
-      expect(mine.map((f) => f.pose).sort()).toEqual(["rest", "stuck", "stuck", "work", "work", "work"]);
+      expect(mine.map((f) => f.pose).sort()).toEqual(["inside", "inside", "inside", "rest", "stuck", "stuck"]);
     }
   });
 
-  test("a_crowded_town_keeps_every_character_on_land_inside_its_own_lot_and_off_every_house_and_the_lighthouse", async () => {
-    // Twelve houses, each with leads and many subagents: more folk than any lot has room for.
-    const houses = Array.from({ length: 12 }, (_, i) => house(`p${i}`, [
-      lead(`l${i}`, {}, Array.from({ length: 24 }, (_, k) => char(`s${i}-${k}`, { role: k % 2 ? "implementer" : "Explore" }))),
-      lead(`m${i}`, needs(5, { needs: "stuck", reason: "x" }), Array.from({ length: 6 }, (_, k) => char(`t${i}-${k}`))),
-      lead(`r${i}`, needs(6, { needs: "turn ended" })),
+  test("nobody_works_outside_a_house_whatever_its_stage_only_the_stuck_the_resting_and_the_waiting_stand_about", async () => {
+    const all = place(town([
+      house("alpha", [
+        lead("a-work", {}, [char("a-sub", { role: "implementer" }), char("a-done", { stage: "done" })]),
+        lead("a-done-lead", { stage: "done" }),
+        lead("a-rest", needs(3, { needs: "turn ended" })),
+        lead("a-stuck", needs(4, { needs: "stuck", reason: "x" })),
+        lead("a-ask", needs(5)),
+      ]),
     ]));
-    const all = place(town(houses));
+    const poses = Object.fromEntries([...of(all, "lead"), ...of(all, "hat")].map((f) => [f.id, f.pose]));
+    expect(poses).toEqual({ "a-work": "inside", "a-sub": "inside", "a-done-lead": "inside", "a-rest": "rest", "a-stuck": "stuck", "a-ask": "wait" });
+  });
+
+  test("every_place_outside_a_house_is_dry_clear_of_the_line_and_the_houses_and_on_its_own_lot_for_every_lot_of_the_ring", async () => {
+    // The ring's twelve lots, each with more stuck and resting folk than its doorway's first places hold, and a handled fire,
+    // so its thrower stands out too.
+    const handled = { parcels: [parcel(1, "red")], parcelsAt: 999_000 };
+    const houses = Array.from({ length: 12 }, (_, i) => houseOf(`p${i}`, [
+      lead(`work${i}`),
+      ...Array.from({ length: 7 }, (_, k) => lead(`rest${i}-${k}`, needs(10 + k, { needs: "turn ended" }))),
+      lead(`s${i}`, needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: 8 }, (_, k) => char(`s${i}-${k}`, needs(31 + k, { needs: "stuck", reason: "x" })))),
+    ], handled));
+    const all = layout(town(houses, { listedAt: 1_000_000 }), [], 1_000_000, false);
     const buildings = of(all, "building");
-    const seated = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.line === undefined);
-    expect(seated.length).toBeGreaterThan(12 * 30);
-    for (const f of seated) {
-      expect(landHeight(f.at.x, f.at.z), `${f.id} on land`).toBeGreaterThan(0);
-      expect(nearestHouse(all, f.at), `${f.id} inside its own lot`).toBe(f.cwd);
+    expect(buildings.map((b) => b.fire)).toEqual(Array(12).fill("handled"));
+    const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
+    expect(outside.filter((f) => f.pose === "bucket")).toHaveLength(12);
+    expect(outside).toHaveLength(12 * (1 + 7 + 9));
+    for (const f of outside) {
+      const [own, next] = [...buildings].sort((p, q) => dist(f.at, p.at) - dist(f.at, q.at));
+      expect(own.cwd, `${f.id} on its own lot`).toBe(f.cwd);
+      expect(dist(f.at, own.at), `${f.id} nearer its own house than ${next.cwd}`).toBeLessThan(dist(f.at, next.at));
+      expect(landHeight(f.at.x, f.at.z), `${f.id} on dry ground`).toBeGreaterThanOrEqual(0.12);
+      expect(onPlateau(f.at.x, f.at.z) || onStair(f.at.x, f.at.z) || onHill(f.at.x, f.at.z), `${f.id} off the castle's hill`).toBe(false);
+      expect(dist(f.at, SQUARE), `${f.id} off the square`).toBeGreaterThan(0.9);
       expect(dist(f.at, LIGHTHOUSE), `${f.id} off the lighthouse`).toBeGreaterThan(LIGHTHOUSE.radius + hitOf(f.animal).radius);
+      for (const place of FOOT_PLACES) expect(dist(f.at, place), `${f.id} clear of the line's places`).toBeGreaterThan(0.85);
       for (const b of buildings) {
         const [across, forward] = worldToHouse(b, f.at);
         const { across: a, forward: w } = footprintOf(b.variant);
@@ -171,15 +186,39 @@ describe("layout", () => {
     }
   });
 
-  test("no_two_folk_hit_boxes_overlap_on_the_ground_while_the_lots_have_room_nor_in_the_line", async () => {
-    // Catches a click on one folk landing on its neighbour's box. Twelve houses of a lead and four subagents, which every lot has room for, and a long line.
+  test("the_stuck_fill_the_doorstep_then_rows_in_front_of_it_and_the_resting_three_by_the_door_then_a_second_row", async () => {
+    const building = of(place(town([house("p", [lead("l")])])), "building")[0];
+    const door = doorOf(building);
+    const out = (p: { x: number; z: number }) => (p.x - building.at.x) * Math.sin(building.facing) + (p.z - building.at.z) * Math.cos(building.facing);
+    const all = place(town([house("p", [
+      ...Array.from({ length: 6 }, (_, k) => lead(`rest${k}`, needs(10 + k, { needs: "turn ended" }))),
+      lead("s", needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: 4 }, (_, k) => char(`s${k}`, needs(31 + k, { needs: "stuck", reason: "x" })))),
+    ])]));
+    const at = (prefix: string) => [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.id.startsWith(prefix)).sort((p, q) => p.id.localeCompare(q.id)).map((f) => f.at);
+    const rest = at("rest");
+    // Three by the door, side by side along the front, then a second row further out.
+    expect(new Set(rest.slice(0, 3).map((p) => out(p).toFixed(2))).size).toBe(1);
+    for (const p of rest.slice(3)) expect(out(p)).toBeGreaterThan(out(rest[0]) + 0.5);
+    const stuck = at("s");
+    expect(stuck).toHaveLength(5);
+    // The doorstep's two places are by the step; the others stand in the second row, as far out as the step's second place and no nearer the door.
+    const near = stuck.filter((p) => dist(p, door) < 0.9);
+    expect(near).toHaveLength(2);
+    for (const p of stuck.filter((p) => !near.includes(p))) expect(out(p)).toBeGreaterThanOrEqual(Math.max(...near.map(out)) - 1e-9);
+  });
+
+  test("no_two_folk_hit_boxes_overlap_on_the_ground_among_those_outside_nor_in_the_line", async () => {
+    // Catches a click on one folk landing on its neighbour's box. Twelve houses with stuck and resting folk and a long line.
     const houses = Array.from({ length: 12 }, (_, i) => house(`p${i}`, [
       lead(`l${i}`, {}, Array.from({ length: 4 }, (_, k) => char(`s${i}-${k}`, { role: k % 2 ? "implementer" : "Explore" }))),
       lead(`q${i}`, needs(10 + i)),
       lead(`u${i}`, needs(40 + i)),
+      lead(`r${i}`, needs(70 + i, { needs: "turn ended" })),
+      lead(`t${i}`, needs(80 + i, { needs: "stuck", reason: "x" })),
     ]));
     const all = place(town(houses));
-    const folk = [...of(all, "lead"), ...of(all, "hat")];
+    const folk = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
+    expect(folk.length).toBe(12 * 4);
     for (const [i, f] of folk.entries()) {
       for (const g of folk.slice(i + 1)) {
         expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThan(hitOf(f.animal).radius + hitOf(g.animal).radius);
@@ -203,7 +242,8 @@ describe("layout", () => {
       steward,
     ]));
     expect(all.length).toBeGreaterThan(40);
-    const spots = all.map((p) => `${p.at.x.toFixed(3)},${p.at.z.toFixed(3)}${p.kind === "parcel" ? `,${p.lift.toFixed(3)}` : ""}`);
+    // Those inside all stand at their door, where nothing is drawn.
+    const spots = all.filter((p) => !("pose" in p && p.pose === "inside")).map((p) => `${p.at.x.toFixed(3)},${p.at.z.toFixed(3)}${p.kind === "parcel" ? `,${p.lift.toFixed(3)}` : ""}`);
     expect(new Set(spots).size).toBe(spots.length);
   });
 
