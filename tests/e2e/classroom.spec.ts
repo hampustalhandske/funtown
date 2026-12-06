@@ -307,6 +307,33 @@ test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", asyn
   expect(await fewest(page, "instances")).toBe(resting);
 });
 
+test("a_stuck_worker_and_a_stuck_lead_draw_the_stop_sign_in_the_same_two_calls_however_many_are_stuck", async ({ page }) => {
+  // Catches a sign that is missing, one drawn as the kit's old stars (a mesh for each), and a sign mesh for each stuck figure.
+  // The sign is two instanced meshes (the octagons, and the posts and bars), so the first stuck figure adds two draw calls and the rest none.
+  // Only calls are counted: a stuck figure's own parts differ from a working one's (what its paws hold), so its instances do too.
+  await watchFrames(page);
+  const stuck = { stage: "needs_you", needs: "stuck", reason: "loop", since: 5 };
+  const crew = (n: number, over: Record<string, unknown>) => Array.from({ length: n }, (_, i) => sub(`w${i}`, `Builder-${i}`, "implementer", over));
+  const room = (workers: unknown[], leadOver: Record<string, unknown> = {}) => {
+    const s = state();
+    s.houses[0].leads = [lead("s1", "lead-1", leadOver, workers)];
+    return s;
+  };
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room(crew(3, {})));
+  await expect(item(page, /Builder-2/)).toHaveCount(1);
+  await page.waitForTimeout(1500);
+  const drawsWorking = await fewest(page);
+  stream.send(room(crew(1, stuck).concat(crew(3, {}).slice(1)) as never));
+  await expect(item(page, /^Builder-0, /)).toHaveAccessibleName(/stuck/i);
+  const drawsOne = await fewest(page);
+  expect(drawsOne, "a stuck worker's sign: the octagons and the bars").toBe(drawsWorking + 2);
+  // Three stuck workers and a stuck lead: the same two calls.
+  stream.send(room(crew(3, stuck), stuck));
+  await expect(item(page, /^Builder-2, /)).toHaveAccessibleName(/stuck/i);
+  await expect(item(page, /^lead-1, /)).toHaveAccessibleName(/stuck/i);
+  expect(await fewest(page), "three workers and the lead stuck").toBe(drawsOne);
+});
+
 /** Counts, from the page's start, each upload of a board face's canvas (2048 by 936) to the GPU; gives the count's reader. */
 async function watchUploads(page: Page) {
   await page.addInitScript(() => {

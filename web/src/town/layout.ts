@@ -8,7 +8,7 @@ import { DOOR, doorOf, facingOf, houseToWorld, isBusy, variantOf, type Variant }
 import { pileSpot, queenOf, QUEEN_SEAT_AT, YARD_AT, yardSpot, YOUR_THRONE_AT, type QueenState } from "./court.ts";
 import { LINE_FACING, lineUp, type InLine } from "./line.ts";
 import { avatarFor } from "./kit/avatars.ts";
-import { fireOf, loudOf, loudStuck, type FireForm, type Head } from "./fire.ts";
+import { fireOf, loudOf, signOf, type FireForm, type Head, type StopSign } from "./fire.ts";
 
 /** A point on the ground; +z faces the camera, the castle is at the back (-z). */
 export type Spot = { x: number; z: number };
@@ -22,7 +22,7 @@ export type Pose = "work" | "idle" | "queue" | "stuck";
  */
 export type FolkPose = "inside" | "work" | "bucket" | "stuck" | "rest" | "wait" | "leave";
 /** One of the town's folk: its costume, its lead (itself for a lead), its house's folder and colour, its pose and spot, and while it waits its place in the line. */
-type Folk = Costume & { id: string; lead: string; cwd: string; colour: string; pose: FolkPose; at: Spot; facing: number; stars: boolean; line?: InLine };
+type Folk = Costume & { id: string; lead: string; cwd: string; colour: string; pose: FolkPose; at: Spot; facing: number; sign: StopSign | null; line?: InLine };
 export type Placed =
   /** A house; `flag` while one of its characters is in the line. */
   | { kind: "building"; cwd: string; colour: string; at: Spot; facing: number; variant: Variant; busy: boolean; fire: FireForm; marked: boolean; flag: boolean }
@@ -142,10 +142,10 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
       if (throws) thrower = false;
       // The yard's workers work in the open; a house's are inside.
       const pose = throws ? "bucket" : worked === "inside" && i === "yard" ? "work" : worked;
-      // The bucket's thrower faces the house; everyone else faces away from it, and the line faces up the stair. A loud stuck one shows its stars.
+      // The bucket's thrower faces the house; everyone else faces away from it, and the line faces up the stair. A stuck one shows its stop sign.
       const facing = pose === "bucket" ? lot.facing + Math.PI : lot.facing;
-      const stars = pose === "stuck" && loudStuck(loud, `${lead}/${c.id}`);
-      const make = (spot: Spot, facing: number): Extract<Placed, { kind: "lead" | "hat" }> => ({ kind, id: c.id, lead, cwd: house.cwd, colour, ...costumeOf(c.role, kind === "lead"), pose, at: spot, facing, stars });
+      const sign = signOf(loud, `${lead}/${c.id}`, pose === "stuck");
+      const make = (spot: Spot, facing: number): Extract<Placed, { kind: "lead" | "hat" }> => ({ kind, id: c.id, lead, cwd: house.cwd, colour, ...costumeOf(c.role, kind === "lead"), pose, at: spot, facing, sign });
       if (pose === "wait") queue.push({ key: `${lead}/${c.id}`, since: c.since, place: (spot, line) => ({ ...make(spot, LINE_FACING), line }) });
       else placed.push(make(spotOf(pose), facing));
     };

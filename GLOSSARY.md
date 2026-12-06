@@ -226,6 +226,12 @@ The 20 s a worker stays at a station before it moves to another; a change in bet
 only the newest counts. Arriving and leaving never wait.
 _Avoid_: cooldown, debounce
 
+**Stop sign**:
+The one mark of a stuck character, in the town and in the room: a small red octagon with a white bar
+on a short post above its head, as the menu bar draws it. Every stuck character shows it, still; in
+the town the loud stuck one's rocks gently.
+_Avoid_: stars, dizzy stars
+
 **Goal (of a project)**:
 One line on where the project is heading.
 _Avoid_: intent, mission

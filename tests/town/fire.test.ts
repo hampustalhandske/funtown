@@ -150,21 +150,32 @@ describe("the lead at a handled fire", () => {
   });
 });
 
-describe("the loud stuck character", () => {
-  test("only_the_stuck_character_at_the_head_of_the_list_has_stars_and_none_while_the_page_is_lost", () => {
-    // Catches stars on every stuck character, on a stuck one behind an ask, and on one the page can no longer vouch for.
-    const stuck = (since: number): Partial<Lead> => ({ stage: "needs_you", needs: "stuck", since, reason: "loop" });
+describe("the stop sign", () => {
+  const stuck = (since: number): Partial<Lead> => ({ stage: "needs_you", needs: "stuck", since, reason: "loop" });
+  const signs = (all: Placed[]) => Object.fromEntries(all.flatMap((p) => (p.kind === "lead" || p.kind === "hat" ? [[p.id, p.sign]] : [])));
+
+  test("every_stuck_character_has_a_sign_and_only_the_one_at_the_head_of_the_list_rocks_it", () => {
+    // Catches a sign on only the loud one (the stars' old rule), and a rocking sign on every stuck character.
     const t = town([house("alpha", [lead("old", stuck(5)), lead("new", stuck(9))])]);
-    const stars = (all: Placed[]) => Object.fromEntries(all.flatMap((p) => (p.kind === "lead" ? [[p.id, p.stars]] : [])));
-    expect(stars(place(t))).toEqual({ old: true, new: false });
-    expect(stars(place(t, true))).toEqual({ old: false, new: false });
-    const behindAsk = town([house("alpha", [lead("old", stuck(5)), lead("ask", asks(9))])]);
-    expect(stars(place(behindAsk))).toEqual({ old: false, ask: false });
+    expect(signs(place(t))).toEqual({ old: "rocks", new: "still" });
   });
 
-  test("a_quiet_stuck_rate_limit_and_a_working_lead_have_no_stars", () => {
+  test("while_the_page_is_lost_or_an_ask_is_ahead_every_stuck_sign_stands_still", () => {
+    // Catches a rocking sign on a stuck one the page can no longer vouch for, or one behind an ask.
+    const t = town([house("alpha", [lead("old", stuck(5)), lead("new", stuck(9))])]);
+    expect(signs(place(t, true))).toEqual({ old: "still", new: "still" });
+    const behindAsk = town([house("alpha", [lead("old", stuck(5)), lead("ask", asks(9))])]);
+    expect(signs(place(behindAsk))).toEqual({ old: "still", ask: null });
+  });
+
+  test("a_stuck_subagent_has_a_sign_too_and_a_working_or_resting_character_has_none", () => {
+    // Catches a sign that only leads show, and one on a character that is not stuck.
+    const t = town([house("alpha", [lead("l", {}, [char("sub", { role: "implementer", ...stuck(4) })]), lead("w"), resting("r")])]);
+    expect(signs(place(t))).toEqual({ l: null, sub: "rocks", w: null, r: null });
+  });
+
+  test("a_quiet_stuck_rate_limit_has_a_still_sign", () => {
     const limited = lead("lim", { stage: "needs_you", needs: "stuck", since: 3, reason: "rate limit" });
-    const all = place(town([house("alpha", [limited, lead("w")])]));
-    expect([folk(all, "lim").stars, folk(all, "w").stars]).toEqual([false, false]);
+    expect(signs(place(town([house("alpha", [limited, lead("w")])])))).toEqual({ lim: "still", w: null });
   });
 });

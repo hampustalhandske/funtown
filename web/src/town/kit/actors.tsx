@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { Group } from "three";
-import { Clay, TONES } from "./clay.tsx";
 import type { Spot } from "../layout.ts";
 import { WALK_SPEED } from "../folk.ts";
 import { motion } from "../Pace.tsx";
@@ -48,23 +47,6 @@ export function Bob({ speed = 2, height = 0.03, children }: { speed?: number; he
     ref.current!.position.y = (Math.sin(clock.elapsedTime * speed + phase) + 1) * height;
   });
   return <group ref={ref}>{children}</group>;
-}
-
-/** Three little stars circling over a stuck head. */
-export function Dizzy() {
-  const ref = useRef<Group>(null);
-  useFrame(({ clock }) => {
-    ref.current!.rotation.y = clock.elapsedTime * 1.8;
-  });
-  return (
-    <group ref={ref} position={[0, 1.3, -0.1]}>
-      {[0, 2.1, 4.2].map((a) => (
-        <Clay key={a} colour={TONES.gold} position={[Math.sin(a) * 0.32, Math.sin(a * 2) * 0.04, Math.cos(a) * 0.32]}>
-          <octahedronGeometry args={[0.06]} />
-        </Clay>
-      ))}
-    </group>
-  );
 }
 
 type PickProps = { id: string; height: number; plate: string | null; /** Where the plate floats instead of `height` above the middle: [across, up, forward]. */ offset?: [number, number, number]; disabled?: boolean; onPick: () => void; onHover: (id: string | null) => void; children: ReactNode };

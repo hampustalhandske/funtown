@@ -24,7 +24,8 @@ import { keyOf } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
 import { costumeOf, WALK_SPEED } from "./folk.ts";
-import { Bob, Dizzy, Mover, Pick } from "./kit/actors.tsx";
+import { Bob, Mover, Pick } from "./kit/actors.tsx";
+import { StopSigns, type Sign } from "./Fire.tsx";
 
 /** The hover key of the board itself, which a click presses. */
 export const BOARD_KEY = "board";
@@ -68,8 +69,6 @@ const COIN_PLATE = 0.4;
 /** How high a lead's or worker's head is: its body's top, raised by its stool when it sits. */
 const topOf = (p: Extract<InPlaced, { kind: "lead" | "hat" }>) =>
   hitOf(p.kind === "lead" ? LEAD.animal : p.animal).height + (p.kind === "hat" && !p.standing ? SEAT : 0);
-/** How high above the figure it is put in the kit's stars circle (`Dizzy`): a kit figure's head. */
-const DIZZY_HEAD = 1.3;
 
 /**
  * The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white
@@ -233,21 +232,20 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
         const facing = lead ? 0 : p.pose === "queue" ? work - Math.sign(work) * ASK_TURN : work;
         return (
           <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={facing}>
-            {pick(p, (
-              <>
-                <Animal costume={costume} colour={p.colour} act={roomActOf({ pose: p.pose, animal: costume.animal, lead })} seed={hash(p.id)} seat={seat} />
-                {p.pose === "stuck" && <group position-y={topOf(p) - DIZZY_HEAD}><Dizzy /></group>}
-              </>
-            ))}
+            {pick(p, <Animal costume={costume} colour={p.colour} act={roomActOf({ pose: p.pose, animal: costume.animal, lead })} seed={hash(p.id)} seat={seat} />)}
           </Mover>
         );
       }
     }
   };
 
+  // A stuck lead or worker holds its stop sign still above its head, on its stool or standing; the room's loud sign is the crown.
+  const signs: Sign[] = shown.flatMap((p) => ((p.kind === "lead" || p.kind === "hat") && p.pose === "stuck" && p.leftAt === undefined ? [{ x: p.at.x, y: topOf(p), z: p.at.z, rocks: false }] : []));
+
   return (
     <>
       <Parts parts={parts} />
+      <StopSigns signs={signs} />
       {picture.coins.map((coin) => {
         const p = parcels.get(coin.number);
         if (!p) return null;

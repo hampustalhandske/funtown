@@ -1,14 +1,13 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { AdditiveBlending, Color, ConeGeometry, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial, MeshToonMaterial, Object3D, OctahedronGeometry, SphereGeometry } from "three";
-import { GOLD } from "./colours.ts";
+import { AdditiveBlending, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, InstancedMesh, Matrix4, MeshBasicMaterial, Object3D, Quaternion, SphereGeometry, Vector3 } from "three";
 import { glowTexture } from "./Glow.tsx";
-import { STEPS } from "./parts.tsx";
+import { CLAY, GEOMETRIES } from "./parts.tsx";
 import { LOOKS, type AirPoint, type FireLook } from "./fire.ts";
 
 /**
- * Fire, smoke, steam, thrown water and a stuck character's stars: parts and sprites, no shader of their own. Flames, smoke,
- * water and stars are one instanced mesh each, moved each frame, however many fires there are; each fire's halo is a sprite. The numbers of how each form looks are in
+ * Fire, smoke, steam, thrown water and a stuck character's stop sign: parts and sprites, no shader of their own. Flames, smoke,
+ * water and the sign's octagons and bars are one instanced mesh each, moved each frame, however many fires there are; each fire's halo is a sprite. The numbers of how each form looks are in
  * `fire.ts`; the red-orange of the flames is the only one in the town.
  */
 
@@ -173,30 +172,66 @@ export function Water({ throws }: { throws: Throw[] }) {
   return <instancedMesh key={count} ref={ref} args={[DROP, DROP_MATERIAL, count]} frustumCulled={false} />;
 }
 
-/** Three little stars circle this far from the middle, this high above where the folk stands, and turn this fast (radians a second). */
-const STARS = { radius: 0.45, up: 1.9, speed: 1.8 };
-const STAR = new OctahedronGeometry(0.17);
-const STAR_MATERIAL = new MeshToonMaterial({ color: GOLD, gradientMap: STEPS });
+/** A stuck character's stop sign: where its post stands (the top of the head), and whether it rocks (the loud one's) or stands still. */
+export type Sign = { x: number; y: number; z: number; rocks: boolean };
 
-/** Gold stars circling over each place in `heads`, each over a loud stuck character's slumped head. */
-export function Stars({ heads }: { heads: (AirPoint & { key: string })[] }) {
-  const count = heads.length * 3;
-  const ref = useInstances(count);
+/** The sign's parts, standing on y = 0: a dark post, the red octagon (a disc) and the white bar across its face, in units. */
+const POST = { y: 0.15, size: [0.04, 0.3, 0.04] as const, colour: "#4a4652" };
+const DISC = { y: 0.55, size: [0.5, 0.5, 0.05] as const, colour: "#d0483f" };
+const BAR = { y: 0.55, z: 0.03, size: [0.3, 0.08, 0.02] as const, colour: "#ffffff" };
+/** How far the loud sign leans each way (radians) and how fast it rocks (radians a second). */
+const ROCK = { lean: 0.14, speed: 2.4 };
+/** The octagon: an eight-sided disc facing +z (the camera's side), a flat side on top. */
+const OCTAGON = new CylinderGeometry(0.5, 0.5, 1, 8).rotateX(Math.PI / 2).rotateZ(Math.PI / 8);
+
+const lean = new Quaternion();
+const AXIS_Z = new Vector3(0, 0, 1);
+const UNIT = new Vector3(1, 1, 1);
+const base = new Matrix4();
+const local = new Matrix4();
+
+/** Puts instance `i` of `mesh` at (`x`, `y`, `z`) of a sign standing on `base`, `size` big. */
+function put(mesh: InstancedMesh, i: number, [x, y, z]: readonly [number, number, number], size: readonly [number, number, number]) {
+  local.compose(new Vector3(x, y, z), lean.identity(), new Vector3(...size));
+  mesh.setMatrixAt(i, local.premultiply(base));
+}
+
+/**
+ * The stop sign over every stuck character in `signs`, as the menu bar draws it: a small red octagon with a white bar across it
+ * on a short dark post. Two instanced meshes however many signs there are: the octagons, and the bars (each sign's post and its
+ * white bar). Each faces the camera; one that `rocks` leans from side to side, the rest stand still.
+ */
+export function StopSigns({ signs }: { signs: Sign[] }) {
+  const count = signs.length;
+  const discs = useInstances(count);
+  const bars = useInstances(count * 2);
+  useLayoutEffect(() => {
+    if (!bars.current || !discs.current) return;
+    for (let i = 0; i < count; i++) {
+      discs.current.setColorAt(i, colour.set(DISC.colour));
+      bars.current.setColorAt(i * 2, colour.set(POST.colour));
+      bars.current.setColorAt(i * 2 + 1, colour.set(BAR.colour));
+    }
+    for (const mesh of [discs.current, bars.current]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [count, bars, discs]);
   useFrame(({ clock }) => {
-    const mesh = ref.current;
-    if (!mesh) return;
-    heads.forEach((h, n) => {
-      for (let k = 0; k < 3; k++) {
-        const a = clock.elapsedTime * STARS.speed + k * 2.1;
-        dummy.position.set(h.x + Math.sin(a) * STARS.radius, h.y + STARS.up + Math.sin(a * 2) * 0.04, h.z + Math.cos(a) * STARS.radius);
-        dummy.rotation.set(0, a * 2, 0);
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(n * 3 + k, dummy.matrix);
-      }
+    if (!bars.current || !discs.current) return;
+    signs.forEach((s, i) => {
+      // Each leans about its own foot, out of step with the next by where it stands.
+      const angle = s.rocks ? Math.sin(clock.elapsedTime * ROCK.speed + s.x) * ROCK.lean : 0;
+      base.compose(new Vector3(s.x, s.y, s.z), lean.setFromAxisAngle(AXIS_Z, angle), UNIT);
+      put(bars.current!, i * 2, [0, POST.y, 0], POST.size);
+      put(bars.current!, i * 2 + 1, [0, BAR.y, BAR.z], BAR.size);
+      put(discs.current!, i, [0, DISC.y, 0], DISC.size);
     });
-    mesh.instanceMatrix.needsUpdate = true;
+    discs.current.instanceMatrix.needsUpdate = true;
+    bars.current.instanceMatrix.needsUpdate = true;
   });
   if (count === 0) return null;
-  return <instancedMesh key={count} ref={ref} args={[STAR, STAR_MATERIAL, count]} frustumCulled={false} />;
+  return (
+    <>
+      <instancedMesh key={`discs${count}`} ref={discs} args={[OCTAGON, CLAY, count]} frustumCulled={false} />
+      <instancedMesh key={`bars${count}`} ref={bars} args={[GEOMETRIES.box, CLAY, count * 2]} frustumCulled={false} />
+    </>
+  );
 }

@@ -21,7 +21,8 @@ import { HandFlag } from "./Flag.tsx";
 import { houseFlagParts, tableSlipParts } from "./flag.ts";
 import { PartList, Parts } from "./parts.tsx";
 import { Boats, MarkRing, Puffs } from "./VillageFx.tsx";
-import { Fires, Stars, Water, type Blaze, type Throw } from "./Fire.tsx";
+import { Fires, StopSigns, Water, type Blaze, type Sign, type Throw } from "./Fire.tsx";
+import { hitOf } from "./rig.ts";
 import { bucketOf, roofOf, splashOf } from "./fire.ts";
 import { doorPaths, treeParts, treesFor, village } from "./village.ts";
 import { PARCEL, parcelParts, tiltOf } from "./parcels.ts";
@@ -148,13 +149,14 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
     return placed.find((p): p is Extract<Placed, { kind: "parcel" }> => p.kind === "parcel" && keyOf(p) === parcel);
   };
 
-  // Fire on each burning house's roof, the water its lead throws at it, and the stars over a loud stuck character's head.
+  // Fire on each burning house's roof, the water its lead throws at it, and the stop sign over each stuck character's head (the loud one's rocks).
   const blazes: Blaze[] = buildings.flatMap((b) => (b.fire === "none" ? [] : [{ key: b.cwd, form: b.fire, at: roofOf(b), facing: b.facing }]));
   const throws: Throw[] = placed.flatMap((p) => {
     const house = p.kind === "lead" && p.pose === "bucket" ? buildings.find((b) => b.cwd === p.cwd) : undefined;
     return p.kind === "lead" && house ? [{ key: keyOf(p), from: bucketOf(p), to: splashOf(house) }] : [];
   });
-  const stars = placed.flatMap((p) => (p.kind === "lead" || p.kind === "hat") && p.stars ? [{ key: keyOf(p), x: p.at.x, y: groundHeight(p.at.x, p.at.z), z: p.at.z }] : []);
+  const signs: Sign[] = placed.flatMap((p) =>
+    (p.kind === "lead" || p.kind === "hat") && p.sign ? [{ x: p.at.x, y: groundHeight(p.at.x, p.at.z) + hitOf(p.animal).height, z: p.at.z, rocks: p.sign === "rocks" }] : []);
 
   const thing = (p: Drawn) => {
     switch (p.kind) {
@@ -224,7 +226,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
       <Puffs mouths={buildings.filter((b) => b.busy).map(chimneyOf)} />
       <Fires blazes={blazes} />
       <Water throws={throws} />
-      <Stars heads={stars} />
+      <StopSigns signs={signs} />
       {buildings.filter((b) => b.marked).map((b) => <MarkRing key={b.cwd} at={b.at} />)}
       {doors && <Doors placed={placed} where={doors} />}
       <FolkLayer>{shown.map((p) => <group key={keyOf(p)}>{thing(p)}</group>)}</FolkLayer>

@@ -31,8 +31,14 @@ export function fireOf(house: House, now: number, loud: Head | null): FireForm {
   return loud !== null && loud.kind === "pr" && loud.cwd === house.cwd ? "burning-loud" : "burning";
 }
 
-/** Whether a character `key` of the urgency list is the loud thing and stuck: it shows its dizzy stars, moving. */
-export const loudStuck = (loud: Head | null, key: string): boolean => loud !== null && loud.kind === "character" && loud.tier === 2 && loud.key === key;
+/** Whether a character `key` of the urgency list is the loud thing and stuck. */
+const loudStuck = (loud: Head | null, key: string): boolean => loud !== null && loud.kind === "character" && loud.tier === 2 && loud.key === key;
+
+/** How a stuck character's stop sign stands: `still`, or `rocks` gently when it is the loud thing (the loud thing alone moves). */
+export type StopSign = "still" | "rocks";
+
+/** The stop sign of the character `key` while `stuck`: none when it is not stuck, else rocking if it is the loud thing, else still. */
+export const signOf = (loud: Head | null, key: string, stuck: boolean): StopSign | null => (!stuck ? null : loudStuck(loud, key) ? "rocks" : "still");
 
 /** How a burning form looks: flame size, how many smoke puffs, how high and wide the smoke rises, its colour, the glow and whether it is frozen. */
 export type FireLook = { flame: number; puffs: number; rise: number; width: number; smoke: string; glow: number; frozen: boolean };
