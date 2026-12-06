@@ -273,6 +273,8 @@ export async function startServer(opts: {
       const prs = prLists.get(house.cwd);
       const parcelsAt = prAt.get(house.cwd);
       if (parcelsAt !== undefined) house.parcelsAt = parcelsAt;
+      const merged = mergedPrs.count(house.cwd);
+      if (merged !== undefined) house.merged = merged;
       if (prs) house.parcels = prs.map((pr) => ({ number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, checks: pr.checks, ...(pr.redAt === undefined ? {} : { redAt: pr.redAt }), review: steward?.review(pr) }));
     }
     return state;

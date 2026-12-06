@@ -96,6 +96,8 @@ export type House = {
   parcels?: Parcel[];
   /** When its PR list last worked, or gh said there is no GitHub repo here (server clock, ms); absent until the first, and always absent on the steward's house, which is never polled. */
   parcelsAt?: number;
+  /** PRs merged in this house's repo, each counted once by link, from its last good read (a failed read keeps it); 0 when it has no GitHub repo; absent until the first read, and always absent on the steward's house. */
+  merged?: number;
   /** True when the user added this folder in the app (it stays with no sessions). */
   added?: boolean;
   /** True once a session has been listed here since the server started. */
