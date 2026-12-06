@@ -14,7 +14,7 @@ const town = {
     {
       project: "demo-app",
       cwd: "/work/demo-app",
-      phase: { phase: "build", note: "tests first" },
+      phase: { at: Date.now(), phase: "build", note: "tests first" },
       leads: [
         lead("s1", "alpha", {
           tags: ["owner"],
@@ -62,7 +62,7 @@ test("the_phase_shows_on_the_project_heading_with_its_note", async ({ page }) =>
 test("the_goal_and_spec_show_beside_the_phase_and_note_as_text", async ({ page }) => {
   const goal = "Every ask comes with its brief";
   const spec = "desk-brief";
-  await stubStream(page, { ...town, houses: [{ ...town.houses[0], phase: { phase: "build", note: "tests first", goal, spec } }, town.houses[1]] });
+  await stubStream(page, { ...town, houses: [{ ...town.houses[0], phase: { at: Date.now(), phase: "build", note: "tests first", goal, spec } }, town.houses[1]] });
   await page.reload();
   await expect(house(page).getByRole("heading")).toContainText("tests first");
   await expect(house(page).getByRole("heading")).toContainText(goal);
@@ -74,7 +74,7 @@ test("a_long_goal_wraps_within_the_houses_own_width_and_shows_in_full_without_a_
   const goal = "Invoices export from one button for every customer, including the biggest one with about 1.2 million invoice rows a year, without new infrastructure and without breaking the nightly report";
   const width = async () => (await house(page).boundingBox())!.width;
   const plain = await width();
-  await stubStream(page, { ...town, houses: [{ ...town.houses[0], phase: { phase: "build", note: "tests first", goal } }, town.houses[1]] });
+  await stubStream(page, { ...town, houses: [{ ...town.houses[0], phase: { at: Date.now(), phase: "build", note: "tests first", goal } }, town.houses[1]] });
   await page.reload();
   const line = house(page).locator(".phase-line");
   await expect(line).toContainText(goal);

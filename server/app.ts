@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { TownState, type HookEvent } from "./town.ts";
 import type { Letter, Town } from "./types.ts";
@@ -290,12 +290,14 @@ export async function startServer(opts: {
 
   let closed = false;
 
-  /** The phase file of the project in `cwd`; undefined when there is none or it can't be used, which is logged once until it changes. */
+  /** The phase file in the folder `cwd`; undefined when there is none or it can't be used, which is logged once until it changes. */
   const readPhase = (cwd: string): PhaseFile | undefined => {
     let text: string | undefined;
     try {
-      text = readFileSync(join(cwd, ".claude", "phase.json"), "utf8");
-      const phase = parsePhase(text);
+      const file = join(cwd, ".claude", "phase.json");
+      const at = Math.floor(statSync(file).mtimeMs);
+      text = readFileSync(file, "utf8");
+      const phase = parsePhase(text, at);
       phaseFailed.delete(cwd);
       return phase;
     } catch (err) {
@@ -308,6 +310,12 @@ export async function startServer(opts: {
       phaseFailed.set(cwd, seen);
       return undefined;
     }
+  };
+
+  /** The first folder from `cwd` up that holds `.git` (a folder, or the file a worktree has), never above `house`; `house` when none does. */
+  const repoTop = (cwd: string, house: string): string => {
+    for (let dir = cwd; dir !== house && isInside(dir, house); dir = dirname(dir)) if (existsSync(join(dir, ".git"))) return dir;
+    return house;
   };
 
   /** Starts `gh pr list` for each of `cwds` whose last list is `prMs` old or that has none; forgets the PRs of other folders. */
@@ -367,10 +375,18 @@ export async function startServer(opts: {
       const listed = town.cwds();
       const cwds = houseCwds();
       const phases = new Map<string, PhaseFile>();
+      const read = new Set<string>();
       for (const cwd of cwds) {
-        const phase = readPhase(cwd);
-        if (phase) phases.set(cwd, phase);
+        const tops = [...listed.values()].filter((s) => houseOf(s, projects) === cwd).map((s) => repoTop(s, cwd));
+        let newest: PhaseFile | undefined;
+        for (const candidate of new Set([cwd, ...tops])) {
+          read.add(candidate);
+          const phase = readPhase(candidate);
+          if (phase && (!newest || phase.at > newest.at)) newest = phase;
+        }
+        if (newest) phases.set(cwd, newest);
       }
+      for (const cwd of phaseFailed.keys()) if (!read.has(cwd)) phaseFailed.delete(cwd);
       town.setPhases(phases);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);

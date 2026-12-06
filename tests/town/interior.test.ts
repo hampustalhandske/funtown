@@ -136,7 +136,7 @@ describe("interior", () => {
 });
 
 describe("boardOf", () => {
-  const withPhase = (phase: House["phase"]) => house([], { phase });
+  const withPhase = (phase: Omit<NonNullable<House["phase"]>, "at">) => house([], { phase: { ...phase, at: 0 } });
   const steps = ["plan", "build", "review", "merge"];
   const states = (b: { steps: { state: string }[] }) => b.steps.map((s) => s.state);
 

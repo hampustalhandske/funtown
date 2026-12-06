@@ -9,6 +9,7 @@ import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useN
 import { urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk } from "./keys.ts";
 import { FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
+import { ageWords, cutPhaseText, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { funtownToken } from "./token.ts";
 import { SwitchButton } from "./Switch.tsx";
@@ -387,14 +388,26 @@ function HouseCard({
   const needsYou = house.leads.some((lead) => lead.stage === "needs_you");
   const glance = glanceOf(house, now);
   const fire = fireWord(glance);
+  const { phase } = house;
+  const old = phase !== undefined && isOldPhase(phase.at, now);
   return (
     <section className={`house${needsYou ? " needs_you" : ""}`} aria-label={house.project} title={house.cwd}>
       <h2>
         🏠 {house.project}
         {fire && <span className={`badge ${fire === "burning" || fire === "handled" ? fire : "fog"}`}>{fire}</span>}
         {glance.fog && <span className="badge fog">{fogWords(house)}</span>}
-        {house.phase && <span className="badge phase">{house.phase.phase}</span>}
-        {house.phase?.note && <span className="phase-note">{house.phase.note}</span>}
+        {phase && <span className={`badge phase${old ? " grey" : ""}`}>{phase.phase}</span>}
+        {phase && old && <span className="badge grey">old: {oldDays(phase.at, now)} days</span>}
+        {!phase && !house.leads.some((lead) => lead.steward) && <span className="badge grey">no phase file</span>}
+        {phase && <span className="phase-age">written {ageWords(phase.at, now)}</span>}
+        {phase?.tickets && (
+          <>
+            <span className="chip">{phase.tickets.open ?? 0} open</span>
+            <span className={`chip${(phase.tickets.blocked ?? 0) > 0 ? " red" : ""}`}>{phase.tickets.blocked ?? 0} blocked</span>
+            <span className="chip">{phase.tickets.done ?? 0} done</span>
+          </>
+        )}
+        {(phase?.summary || phase?.note) && <span className="phase-note">{cutPhaseText(phase.summary || phase.note!)}</span>}
         {house.phase?.goal && <span className="phase-line">goal: {house.phase.goal}</span>}
         {house.phase?.spec && <span className="phase-line">spec: {house.phase.spec}</span>}
       </h2>

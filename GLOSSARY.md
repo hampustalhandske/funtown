@@ -164,6 +164,28 @@ A workflow's phases in order; next is the step after the phase.
 One line on where the project is heading.
 _Avoid_: intent, mission
 
+**Summary (of a phase)**:
+One plain line the phase file gives on where the project stands now; the plain list shows it where
+the note would be.
+_Avoid_: status line (that is Claude Code's bar)
+
+**Ticket counts**:
+How many tickets are open, blocked and done, as the phase file says (whole numbers, 0 or more).
+Blocked means waiting on a person or a failed try, never on another ticket.
+_Avoid_: ticket names (Funtown reads counts only)
+
+**Parked idea**:
+A thing the project set aside for later; the phase file names the newest.
+
+**Old phase file**:
+A phase file last written over 3 days ago; the page greys its phase and says "old: N days".
+_Avoid_: stale
+
+**Spec**:
+The written plan for one feature, `docs/specs/<slug>.md`, built on its own feature branch; the
+phase file's `spec` line names it.
+_Avoid_: PRD, design doc
+
 **Glance state**:
 What the town says about a character or a house before you lean in. A character: working, asking,
 stuck, resting, done. A house: no fire, handled, burning, or a PR waiting for you.
