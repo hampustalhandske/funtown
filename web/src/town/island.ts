@@ -102,9 +102,8 @@ export const QUAY = { from: { x: 1.5, z: 5.0 }, to: { x: 10.0, z: 5.6 } };
 export const LIGHTHOUSE = { x: -3.0, z: 16.4, radius: 0.775 };
 
 /**
- * The island's named lots, in the order houses take them: the ring round the square. Each is the open spot nearest the square at
- * least its gap from every lot before it (8 for the first six, then 7.5, 7.5, 6.5, 5.5, 4.5, 4.5, the gap dropping by 0.5 when no
- * spot was left), found on a quarter-unit grid. Open means dry meadow clear of the hill, stair, square, quay, lighthouse and lanes.
+ * The island's named lots, in the order houses take them: the ring round the square. Each is the open spot nearest the square
+ * at least the gap from every lot before it, the gap starting at 8 and dropping by 0.5 when none was left.
  */
 const LOTS: [x: number, z: number][] = [
   [9, 1.75], [0, 5.75], [-5.5, -1.75], [16, 5.75], [17.25, -2.25], [-13.5, -0.5],

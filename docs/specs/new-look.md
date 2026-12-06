@@ -286,8 +286,8 @@ approved shaders at 30 fps when calm.
 - **Lots:** an ordered list, house i in town order on lot i. The first twelve are the ring's:
   in house order, each the open spot nearest the square at least the gap from every lot before it,
   the gap starting at 8 and dropping by 0.5 when no spot is left. Past them come the fallback rows
-  on open meadow. Lots by house order beat lots saved per project, because they need no new file. A house can move when a
-  project is removed. Houses that grow are a later stretch.
+  on open meadow. Lots by house order beat lots saved per project, because they need no new file.
+  A house can move when a project is removed. Houses that grow are a later stretch.
 - **The steward's house** gets no building unless it is added or another lead works there, as
   today. The Queen sits at the castle, and her subagents work in a small yard beside the castle.
 - **Light by the clock:** a pure function from the local time to the light. Night until 06:00,
@@ -356,7 +356,7 @@ approved shaders at 30 fps when calm.
   checks a mesh, a material or a pixel. Each test's name says the break it catches.
 - **Seam 1, the pure town model, in Vitest** (like `tests/town/layout.test.ts`, `glance.test.ts`
   and `urgency.test.ts`):
-  - houses on distinct lots on land, in house order, past twelve and past the last lot, never on
+  - houses on distinct lots on land, in house order, past the last named lot (the twelfth), never on
     the stair, the square or the castle hill;
   - animals, hats and clothes for every role and for unlisted types; the lead's captain's cap;
   - the line's order and places (the table, the stair head, every third tread on the left half,

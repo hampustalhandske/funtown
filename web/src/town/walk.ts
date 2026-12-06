@@ -51,8 +51,8 @@ function lowest(start: Spot, stops: Spot[]): number {
 }
 
 /**
- * The stops from `door` to the square's edge: straight when that stays dry, else the shortest of the lanes that does (in from
- * any point of it), else whichever stays highest.
+ * The stops from `door` to the square's edge: the shortest way that stays dry (straight, else a lane, in from any point of
+ * it); when none is dry, the one that stays highest, the earlier of equals.
  */
 function wayToSquare(door: Spot): Spot[] {
   const ways = [[], ...WAYS_IN].map((lane, order) => {
@@ -60,8 +60,6 @@ function wayToSquare(door: Spot): Spot[] {
     const stops = edge === null ? lane : [...lane, edge];
     return { stops, order, length: routeLength([door, ...stops]) };
   });
-  // Shortest first: the first way that stays dry wins and the longer ones need no look. When none is dry, the one that
-  // stays highest wins, the earlier in the list of equals.
   ways.sort((a, b) => a.length - b.length);
   let best = { stops: ways[0].stops, low: -Infinity, order: Infinity };
   for (const way of ways) {

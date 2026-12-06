@@ -125,8 +125,8 @@ same, as today.
   they face, that walks stay on land, never how a module stores its lots.
 - **The ring (island tests):** each of the first twelve lots stands at least its gap from every
   lot before it (8 for the first six, then 7.5, 7.5, 6.5, 5.5, 4.5, 4.5), and each is open by the
-  ring rule above; the lots past twelve are the fallback rows (each at least 2.6 from every lot
-  before it, on open meadow).
+  ring rule above; the lots past twelve stand on open meadow, and the fallback rows' first pass
+  (17 lots today, pinned in the test) stands each at least 2.6 from every lot before it.
 - **Facing (houses tests):** the existing test that every house on the first lots and the
   fallback rows looks toward its nearer harbour, and that no two of the first 25 share a turn,
   hold for the new lots; the flag, door, chimney and tree tests run on the new lots unchanged.

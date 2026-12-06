@@ -8,6 +8,11 @@ const NOW = Date.now();
  * nearest the screen's middle; beta in front of the square, lower left of alpha; and gamma west of the square, behind beta.
  */
 const row = () => town(["alpha", "beta", "gamma"].map((p, i) => house(p, [lead({ id: `s${i}`, name: `lead-${i}` })])));
+/**
+ * The first five lots, for the way back: delta east of alpha at about alpha's height, and epsilon above delta and a little
+ * right of it. From alpha, delta lies straighter to the right than epsilon does.
+ */
+const ring = () => town(["alpha", "beta", "gamma", "delta", "epsilon"].map((p, i) => house(p, [lead({ id: `s${i}`, name: `lead-${i}` })])));
 
 async function open(page: Page, initial: unknown, path = "/") {
   await stubStream(page, initial);
@@ -44,7 +49,7 @@ test("arrows_move_the_mark_by_screen_direction_and_show_its_name_plate", async (
 });
 
 test("down_and_up_follow_the_screen_and_the_way_back_returns_to_the_house_you_came_from", async ({ page }) => {
-  await open(page, row());
+  await open(page, ring());
   await page.keyboard.press("ArrowDown");
   await expect(plate(page)).toHaveText("alpha");
   // Nothing lower that is not mostly to the side: the mark stays.
@@ -58,6 +63,16 @@ test("down_and_up_follow_the_screen_and_the_way_back_returns_to_the_house_you_ca
   await expect(plate(page)).toHaveText("beta");
   await page.keyboard.press("ArrowRight");
   await expect(plate(page)).toHaveText("alpha");
+  // Right from alpha is delta; up from delta is epsilon; left from epsilon is alpha.
+  await page.keyboard.press("ArrowRight");
+  await expect(plate(page)).toHaveText("delta");
+  await page.keyboard.press("ArrowUp");
+  await expect(plate(page)).toHaveText("epsilon");
+  await page.keyboard.press("ArrowLeft");
+  await expect(plate(page)).toHaveText("alpha");
+  // Right again goes back to epsilon, though delta lies straighter to the right.
+  await page.keyboard.press("ArrowRight");
+  await expect(plate(page)).toHaveText("epsilon");
 });
 
 test("enter_goes_into_the_marked_house_and_esc_leaves_it_then_clears_the_mark", async ({ page }) => {
@@ -90,7 +105,7 @@ test("arrows_and_enter_do_nothing_with_a_pane_open_and_the_mark_is_the_last_laye
   await expect(plate(page)).toHaveText("alpha");
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
-  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft"); // beta lies left of alpha: with no pane open this would move the mark
   await page.keyboard.press("Enter");
   await expect(plate(page)).toHaveText("alpha");
   expect(await hash(page)).toBe("");
@@ -122,7 +137,7 @@ test("a_held_arrow_moves_once_and_a_focused_button_keeps_its_enter", async ({ pa
   await open(page, row());
   await page.keyboard.press("ArrowLeft");
   await expect(plate(page)).toHaveText("alpha");
-  await held(page, "ArrowRight");
+  await held(page, "ArrowLeft"); // beta lies left of alpha: a pressed arrow would move the mark
   await page.waitForTimeout(200);
   await expect(plate(page)).toHaveText("alpha");
   // Tab to a button: Enter presses it and does not go into the house.

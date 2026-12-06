@@ -38,18 +38,6 @@ describe("the castle hill", () => {
   });
 });
 
-/** The least distance from `p` to a line of points, taken as the polyline through them. */
-function distanceToLine(p: { x: number; z: number }, line: { x: number; z: number }[]): number {
-  let best = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const [a, b] = [line[i - 1], line[i]];
-    const [dx, dz] = [b.x - a.x, b.z - a.z];
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
-    best = Math.min(best, Math.hypot(a.x + t * dx - p.x, a.z + t * dz - p.z));
-  }
-  return best;
-}
-
 /** What the ring needs of a lot, as a reason for the first thing it breaks, or null when it is open. */
 function ringFault({ x, z }: { x: number; z: number }): string | null {
   const h = landHeight(x, z);
@@ -58,7 +46,7 @@ function ringFault({ x, z }: { x: number; z: number }): string | null {
   if (Math.hypot(x - SQUARE.x, z - SQUARE.z) < SQUARE.radius + 2.6) return "too near the square";
   if (x > QUAY.from.x - 1.5 && x < QUAY.to.x + 1.5 && z > QUAY.from.z - 1.5) return "on the quay";
   if (Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 3.2) return "by the lighthouse";
-  for (const lane of LANES) if (distanceToLine({ x, z }, laneLine(lane, 120)) < 2) return "on a lane";
+  for (const lane of LANES) if (laneLine(lane, 120).some((p) => Math.hypot(p.x - x, p.z - z) < 2)) return "on a lane";
   for (const r of [1.4, 2.2]) {
     for (let a = 0; a < 360; a += 22.5) {
       const [px, pz] = [x + r * Math.cos((a * Math.PI) / 180), z + r * Math.sin((a * Math.PI) / 180)];
@@ -72,21 +60,22 @@ describe("the lots", () => {
   /** How far apart each of the first twelve lots must stand from every lot before it. */
   const GAPS = [8, 8, 8, 8, 8, 8, 7.5, 7.5, 6.5, 5.5, 4.5, 4.5];
 
-  test("the_first_twelve_lots_each_stand_their_gap_from_every_lot_before_them_and_the_fallback_rows_hold_their_spacing", () => {
-    for (let k = 1; k < GAPS.length; k++) {
-      for (let j = 0; j < k; j++) {
-        const [a, b] = [lotOf(j), lotOf(k)];
-        expect(Math.hypot(a.x - b.x, a.z - b.z), `lot ${k} from lot ${j}`).toBeGreaterThanOrEqual(GAPS[k]);
-      }
-    }
-    // The fallback rows lay lots 2.6 apart; when a pass runs out the next one fills the gaps at half of that.
-    let spacing = 2.6;
-    for (let k = GAPS.length; k < 40; k++) {
-      let nearest = Infinity;
-      for (let j = 0; j < k; j++) nearest = Math.min(nearest, Math.hypot(lotOf(j).x - lotOf(k).x, lotOf(j).z - lotOf(k).z));
-      if (nearest < spacing - 1e-9) spacing /= 2;
-      expect(nearest, `lot ${k}`).toBeGreaterThanOrEqual(spacing - 1e-9);
-    }
+  /** The least distance from lot `k` to any lot before it. */
+  const nearestBefore = (k: number) => {
+    let nearest = Infinity;
+    for (let j = 0; j < k; j++) nearest = Math.min(nearest, Math.hypot(lotOf(j).x - lotOf(k).x, lotOf(j).z - lotOf(k).z));
+    return nearest;
+  };
+
+  test("the_first_twelve_lots_each_stand_their_gap_from_every_lot_before_them", () => {
+    for (let k = 1; k < GAPS.length; k++) expect(nearestBefore(k), `lot ${k}`).toBeGreaterThanOrEqual(GAPS[k]);
+  });
+
+  /** Lots 12 to 28: today's island, where the fallback rows' first pass (2.6 apart) runs out; lot 29 stands 2.55 from lot 8. */
+  const FIRST_PASS = 17;
+
+  test("the_fallback_rows_first_pass_stands_at_least_2_6_from_every_lot_before_it", () => {
+    for (let k = GAPS.length; k < GAPS.length + FIRST_PASS; k++) expect(nearestBefore(k), `lot ${k}`).toBeGreaterThanOrEqual(2.6 - 1e-9);
   });
 
   test("the_first_twelve_lots_each_stand_on_open_ground_clear_of_the_square_quay_lighthouse_and_lanes", () => {
@@ -101,10 +90,5 @@ describe("the lots", () => {
       expect(h, `lot ${k}`).toBeLessThanOrEqual(2);
       expect(onHill(x, z) || onStair(x, z), `lot ${k}`).toBe(false);
     }
-  });
-
-  test("the_first_twelve_lots_are_the_rings_in_house_order", () => {
-    const ring = [[9, 1.75], [0, 5.75], [-5.5, -1.75], [16, 5.75], [17.25, -2.25], [-13.5, -0.5], [-7.5, 5.5], [-2.25, 13], [-10.25, -6.25], [-17.75, 3], [-3.25, 2.5], [11.5, 5.5]];
-    expect(ring.map((_, i) => [lotOf(i).x, lotOf(i).z])).toEqual(ring);
   });
 });

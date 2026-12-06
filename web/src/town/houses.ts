@@ -29,7 +29,7 @@ export const paintOf = (cwd: string) => ({ wall: WALLS[(hash(cwd) >>> 5) % WALLS
 
 /** The two shores the houses look toward: the cove's middle, and the west lobe's inner shore. */
 const HARBOURS: [number, number][] = [[4.6, 11], [-14, 6]];
-/** The yaw that turns the house on lot `i` to face the harbour nearer it, with a little turn from its index so the rows are never a grid. */
+/** The yaw that turns the house on lot `i` to face the harbour nearer it, with a little turn from its index so the village never looks like a grid. */
 export function facingOf(i: number): number {
   const lot = lotOf(i);
   const [x, z] = [...HARBOURS].sort((a, b) => Math.hypot(a[0] - lot.x, a[1] - lot.z) - Math.hypot(b[0] - lot.x, b[1] - lot.z))[0];
