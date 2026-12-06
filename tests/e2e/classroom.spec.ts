@@ -462,7 +462,8 @@ test.describe("the room's cost", () => {
     expect(await fewest(page), "main's room drew this many for the same house").toBeLessThan(MAIN_ROOM_DRAWS);
     stream.send(yard(testers(1)));
     await expect(item(page, /Worker-5/)).toHaveCount(0, { timeout: 5000 });
-    await page.waitForTimeout(3000);
+    // Long enough for the five that left to walk to the door and be gone.
+    await page.waitForTimeout(9000);
     const one = await fewest(page);
     stream.send(yard(testers(12)));
     await expect(item(page, /Tester-11/)).toHaveCount(1, { timeout: 5000 });

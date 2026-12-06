@@ -6,7 +6,7 @@ import { Figure } from "./kit/parts.tsx";
 import { ClayInk } from "./kit/clay.tsx";
 import { boardParts } from "./kit/classroom.tsx";
 import {
-  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, LEAVE_MS, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, nextMoveAt, seatsAfter, type Drawn, type InPlaced, type Seats,
+  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, nextMoveAt, seatsAfter, type Drawn, type InPlaced, type Seats,
 } from "./interior.ts";
 import { SEAT, SIDE_WALL_HEIGHT, WALL_HEIGHT, deskSpots, roomParts } from "./room.ts";
 import { Parts } from "./parts.tsx";
@@ -23,7 +23,10 @@ import { FACE, type Board, type Picture } from "./trail.ts";
 import { keyOf } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
-import { costumeOf, WALK_SPEED } from "./folk.ts";
+import { costumeOf } from "./folk.ts";
+import { roomWalksAfter } from "./room-walks.ts";
+import { gaitOf, nextChange, type Walks } from "./walk.ts";
+import { Walker } from "./Walker.tsx";
 import { Bob, Mover, Pick } from "./kit/actors.tsx";
 import { StopSigns, type Sign } from "./Fire.tsx";
 
@@ -59,8 +62,6 @@ const KING_SPEED = (Math.hypot(OBSERVER.x - AISLE_END.x, OBSERVER.z - AISLE_END.
 const LEAD = costumeOf(undefined, true);
 /** How far an asking worker turns from its work toward the room. */
 const ASK_TURN = 0.5;
-/** A leaver walks fast enough to cover the longest walk to the door in this share of `LEAVE_MS`, the rest being slack for turning and slow frames. */
-const LEAVE_SHARE = 0.75;
 
 /** A coin's invisible target for the pointer: how far across it reaches from its middle, and how high its name plate floats above it. */
 const COIN_HIT = 0.26;
@@ -165,6 +166,27 @@ export function useSeats(house: House | undefined): Seats {
   return seats;
 }
 
+/**
+ * `placed` as the room draws it now, and the walks going (`roomWalksAfter`): a lead or worker that has left stays drawn, where it
+ * stood, until its walk to the door is over. The room draws again when a walk ends (`nextChange`), which drops a leaver and sits
+ * an arrival down.
+ */
+function useWalkers(placed: InPlaced[]): { shown: Drawn[]; walks: Walks } {
+  const last = useRef<{ shown: Drawn[]; walks: Walks }>({ shown: [], walks: new Map() });
+  const now = Date.now();
+  const shown = drawn(last.current.shown, placed, now, (key) => gaitOf(last.current.walks, key, now) !== undefined);
+  const walks = roomWalksAfter(last.current.walks, last.current.shown, shown, now);
+  last.current = { shown, walks };
+  const [, redraw] = useState(0);
+  const change = nextChange(walks, now);
+  useEffect(() => {
+    if (change === Infinity) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.max(0, change - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [change]);
+  return { shown, walks };
+}
+
 /** `value`, held as the same object while it stays the same by value (its JSON), so what is built from it is built only when it truly changes. */
 function useByValue<T>(value: T): T {
   const kept = useRef(value);
@@ -178,8 +200,9 @@ function useByValue<T>(value: T): T {
  * The room, its furniture and the board are the town's instanced parts (`Parts`, one mesh a kind) and its leads and workers
  * the town's animal folk (`FolkLayer`), so it draws as many calls however many are in it: leads standing, workers seated on
  * their stools facing their work, doing their animal's work with their arms, or standing behind a full station.
- * Whoever is there when the room first shows stands at their place; a lead or subagent that comes later walks in from the door,
- * and one that goes walks to the door, out of reach of the pointer, and is dropped `LEAVE_MS` after it went. A worker that changes station walks there.
+ * Whoever is there when the room first shows sits or stands at their place; a lead or subagent that comes later walks in from
+ * the door, and one that goes walks to the door holding its letter, out of reach of the pointer, and is dropped when it gets
+ * there. A worker that changes station walks there. All walk the town's way (`Walker`) along `roomRoute`, and set `motion.walking`.
  */
 export function Classroom({ house, placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const { words: givenWords, ...givenPicture } = given;
@@ -192,30 +215,12 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
   // Each open PR's place in the room, which its coin on the board is picked and hovered as.
   const parcels = new Map(placed.flatMap((p) => (p.kind === "parcel" ? [[p.number, p] as const] : [])));
 
-  const before = useRef<Drawn[]>([]);
-  const shown = drawn(before.current, placed, Date.now());
-  before.current = shown;
-  const [tick, redraw] = useState(0);
-  const firstLeft = Math.min(...shown.flatMap((p) => (p.leftAt === undefined ? [] : [p.leftAt])));
-  useEffect(() => {
-    if (firstLeft === Infinity) return;
-    const timer = setTimeout(() => redraw((n) => n + 1), Math.max(0, firstLeft + LEAVE_MS - Date.now()));
-    return () => clearTimeout(timer);
-  }, [firstLeft, tick]);
-  // The farthest any lead or subagent has stood from the door in this room: a leaver's speed is set so it gets there in time.
-  const reach = useRef(0);
-  for (const p of placed) if (p.kind === "lead" || p.kind === "hat") reach.current = Math.max(reach.current, Math.hypot(p.at.x - DOOR.x, p.at.z - DOOR.z));
-  const leaveSpeed = Math.max(WALK_SPEED, reach.current / ((LEAVE_MS / 1000) * LEAVE_SHARE));
-  const mounted = useRef(false);
-  const arriving = mounted.current;
-  useEffect(() => {
-    mounted.current = true;
-  }, []);
+  const now = Date.now();
+  const { shown, walks } = useWalkers(placed);
 
   const pick = (p: Extract<Drawn, { kind: "lead" | "hat" }>, children: ReactNode) => (
     <Pick id={keyOf(p)} height={topOf(p) + 0.25} plate={keyOf(p) === hover ? name(p) : null} disabled={p.leftAt !== undefined} onPick={() => onPick(p)} onHover={onHover}>{children}</Pick>
   );
-  const speedOf = (p: Drawn) => (p.leftAt === undefined ? WALK_SPEED : leaveSpeed);
   const thing = (p: Drawn) => {
     switch (p.kind) {
       case "observer":
@@ -226,21 +231,23 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
       case "hat": {
         const lead = p.kind === "lead";
         const costume = lead ? LEAD : p;
-        const seat = !lead && !p.standing ? SEAT : undefined;
+        const leaving = p.leftAt !== undefined;
+        const walking = gaitOf(walks, keyOf(p), now) !== undefined;
+        const seat = !lead && !p.standing && !leaving ? SEAT : undefined;
         // A lead faces the room; a worker its station, on the wall beside it, turned a little toward the room while it asks.
         const work = p.at.x < 0 ? -Math.PI / 2 : Math.PI / 2;
         const facing = lead ? 0 : p.pose === "queue" ? work - Math.sign(work) * ASK_TURN : work;
         return (
-          <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={facing}>
-            {pick(p, <Animal costume={costume} colour={p.colour} act={roomActOf({ pose: p.pose, animal: costume.animal, lead })} seed={hash(p.id)} seat={seat} />)}
-          </Mover>
+          <Walker at={leaving ? DOOR : p.at} facing={facing} walk={walks.get(keyOf(p))} flat>
+            {pick(p, <Animal costume={costume} colour={p.colour} act={leaving ? "rest" : walking ? "walk" : roomActOf({ pose: p.pose, animal: costume.animal, lead })} seed={hash(p.id)} seat={seat} />)}
+          </Walker>
         );
       }
     }
   };
 
-  // A stuck lead or worker holds its stop sign still above its head, on its stool or standing; the room's loud sign is the crown.
-  const signs: Sign[] = shown.flatMap((p) => ((p.kind === "lead" || p.kind === "hat") && p.pose === "stuck" && p.leftAt === undefined ? [{ x: p.at.x, y: topOf(p), z: p.at.z, rocks: false }] : []));
+  // A stuck lead or worker holds its stop sign still above its head, on its stool or standing, once it has got there; the room's loud sign is the crown.
+  const signs: Sign[] = shown.flatMap((p) => ((p.kind === "lead" || p.kind === "hat") && p.pose === "stuck" && p.leftAt === undefined && gaitOf(walks, keyOf(p), now) === undefined ? [{ x: p.at.x, y: topOf(p), z: p.at.z, rocks: false }] : []));
 
   return (
     <>

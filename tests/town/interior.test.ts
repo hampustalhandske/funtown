@@ -333,67 +333,71 @@ describe("drawn", () => {
   const idsOf = (all: InPlaced[]) => all.map((p) => (p.kind === "lead" || p.kind === "hat" ? p.id : p.kind)).sort();
   const figure = (all: Drawn[], id: string) => all.find((p): p is Extract<Drawn, { kind: "lead" | "hat" }> => (p.kind === "lead" || p.kind === "hat") && p.id === id);
 
+  /** Nobody is still walking off. */
+  const none = () => false;
+
   test("everyone_placed_is_drawn_at_their_place_and_nobody_is_marked_leaving", async () => {
     const { drawn } = await load();
     const placed = [leadAt("a1", 0), hatAt("x1", -1), parcelAt(3), observer];
-    const out = drawn([], placed, 1000);
+    const out = drawn([], placed, 1000, none);
     expect(out).toEqual(placed);
     expect(out.some((p) => "leftAt" in p && p.leftAt !== undefined)).toBe(false);
   });
 
-  test("a_figure_that_left_is_kept_at_the_door_marked_with_the_time_it_first_left", async () => {
-    const { drawn, DOOR } = await load();
-    const first = drawn([], [leadAt("a1", 0), hatAt("x1", -1), observer], 1000);
-    const out = drawn(first, [leadAt("a1", 0), observer], 5000);
+  test("a_figure_that_left_is_kept_where_it_stood_marked_with_the_time_it_first_left", async () => {
+    // It walks from there to the door, so it must not jump to the door at once.
+    const { drawn } = await load();
+    const first = drawn([], [leadAt("a1", 0), hatAt("x1", -1), observer], 1000, none);
+    const out = drawn(first, [leadAt("a1", 0), observer], 5000, none);
     const gone = figure(out, "x1")!;
     expect(gone, "the hat is still drawn").toBeDefined();
-    expect(gone.at).toEqual(DOOR);
+    expect(gone.at).toEqual({ x: -1, z: 1 });
     expect(gone.kind).toBe("hat");
     expect(gone.leftAt).toBe(5000);
     expect(figure(out, "a1")!.leftAt).toBeUndefined();
 
     // A lead leaves the same way.
-    const led = drawn(drawn([], [leadAt("a1", 0), leadAt("a2", 1.5)], 0), [leadAt("a1", 0)], 10);
-    expect(figure(led, "a2")!.at).toEqual(DOOR);
+    const led = drawn(drawn([], [leadAt("a1", 0), leadAt("a2", 1.5)], 0, none), [leadAt("a1", 0)], 10, none);
+    expect(figure(led, "a2")!.at).toEqual({ x: 1.5, z: -3 });
     expect(figure(led, "a2")!.leftAt).toBe(10);
   });
 
-  test("a_leaver_keeps_its_first_leftAt_and_is_dropped_once_LEAVE_MS_has_passed", async () => {
-    const { drawn, LEAVE_MS } = await load();
-    expect(LEAVE_MS).toBe(2500);
+  test("a_leaver_keeps_its_first_leftAt_while_its_walk_goes_and_is_dropped_when_it_is_over_however_long_that_takes", async () => {
+    // Catches a leaver dropped by a clock of its own (it was LEAVE_MS) before it reaches the door, or kept after.
+    const { drawn } = await load();
     const placed = [leadAt("a1", 0), observer];
-    const leaving = drawn(drawn([], [...placed, hatAt("x1", -1)], 0), placed, 10_000);
+    const leaving = drawn(drawn([], [...placed, hatAt("x1", -1)], 0, none), placed, 10_000, none);
     expect(figure(leaving, "x1")!.leftAt).toBe(10_000);
-    const later = drawn(leaving, placed, 10_000 + LEAVE_MS - 1);
-    expect(figure(later, "x1")!.leftAt, "the earlier leftAt is kept").toBe(10_000);
-    expect(idsOf(drawn(later, placed, 10_000 + LEAVE_MS)), "gone at exactly LEAVE_MS").toEqual(["a1", "observer"]);
-    expect(idsOf(drawn(later, placed, 10_000 + 60_000))).toEqual(["a1", "observer"]);
+    const walking = (key: string) => key === "character:x1";
+    const later = drawn(leaving, placed, 10_000 + 60_000, walking);
+    expect(figure(later, "x1")!.leftAt, "the earlier leftAt is kept, a minute on").toBe(10_000);
+    expect(idsOf(drawn(later, placed, 10_000 + 60_001, none)), "gone once its walk is over").toEqual(["a1", "observer"]);
+    expect(idsOf(drawn(leaving, placed, 10_001, none)), "gone when no walk is going for it").toEqual(["a1", "observer"]);
   });
 
   test("a_figure_that_comes_back_while_leaving_is_drawn_at_its_place_and_no_longer_marked_leaving", async () => {
-    const { drawn, DOOR } = await load();
+    const { drawn } = await load();
     const desk = hatAt("x1", -1);
-    const leaving = drawn(drawn([], [desk], 0), [], 100);
+    const leaving = drawn(drawn([], [desk], 0, none), [], 100, none);
     expect(figure(leaving, "x1")!.leftAt).toBe(100);
-    const back = drawn(leaving, [desk], 200);
+    const back = drawn(leaving, [desk], 200, none);
     expect(back).toEqual([desk]);
-    expect(figure(back, "x1")!.at).not.toEqual(DOOR);
     expect(figure(back, "x1")!.leftAt).toBeUndefined();
   });
 
   test("a_parcel_and_the_observer_that_are_no_longer_placed_are_dropped_at_once", async () => {
     const { drawn } = await load();
-    const before = drawn([], [leadAt("a1", 0), parcelAt(3), observer], 0);
-    expect(idsOf(drawn(before, [leadAt("a1", 0)], 1))).toEqual(["a1"]);
+    const before = drawn([], [leadAt("a1", 0), parcelAt(3), observer], 0, none);
+    expect(idsOf(drawn(before, [leadAt("a1", 0)], 1, none))).toEqual(["a1"]);
   });
 
   test("drawn_is_pure_the_same_inputs_give_the_same_output_and_the_inputs_are_left_alone", async () => {
     const { drawn } = await load();
-    const before = drawn([], [leadAt("a1", 0), hatAt("x1", -1), hatAt("x2", 1), observer], 0);
+    const before = drawn([], [leadAt("a1", 0), hatAt("x1", -1), hatAt("x2", 1), observer], 0, none);
     const placed = [leadAt("a1", 0), hatAt("x2", 1), observer];
     const [b, p] = [structuredClone(before), structuredClone(placed)];
-    const once = drawn(before, placed, 500);
-    expect(drawn(before, placed, 500)).toEqual(once);
+    const once = drawn(before, placed, 500, none);
+    expect(drawn(before, placed, 500, none)).toEqual(once);
     expect(before).toEqual(b);
     expect(placed).toEqual(p);
   });

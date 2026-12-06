@@ -1,7 +1,7 @@
 import type { Station } from "../../../server/types.ts";
 import { GOLD } from "./colours.ts";
 import { TONES } from "./kit/clay.tsx";
-import { DOOR, FRONT, ROOM, STOOLS, placeOf, type InPlaced } from "./interior.ts";
+import { BOARD, BOARD_SIZE, DOOR, FRONT, LEDGE, LEDGE_Z, ROOM, STOOLS, placeOf, type InPlaced } from "./interior.ts";
 import type { Spot } from "./layout.ts";
 import { PartList, type Part } from "./parts.tsx";
 
@@ -25,6 +25,9 @@ const REACH = 0.65;
 const LENGTH = 1.6;
 /** Where a lead's desk stands, behind the first lead's place. */
 const DESK_BEHIND = 0.9;
+/** How far a stool's seat reaches from its middle, each way, and how far each station's furniture reaches from its middle toward and away from its wall. */
+const STOOL_HALF = 0.18;
+const HALF_DEPTH: Record<Station, number> = { bench: 0.24, "test-bench": 0.24, bookshelf: 0.2, inspection: 0.3, planning: 0.475 };
 
 /** A three-legged stool, its seat `SEAT` high, in `l`'s frame. */
 function stool(l: PartList) {
@@ -142,12 +145,31 @@ export function roomParts(colour: string, desks: Spot[]): Part[] {
   l.at(maxX + 0.1, 0, DOOR.z - 0.55, -1.15).put("box", [0, 0.6, 0.45], { s: [0.06, 1.2, 0.9], c: TONES.wood });
   for (const { x, z } of desks) desk(l.at(x, 0, z), colour);
   for (const station of Object.keys(FURNITURE) as Station[]) {
-    const stools = Array.from({ length: STOOLS }, (_, i) => placeOf(station, i).at);
-    const wall = Math.sign(stools[0].x);
-    const middle = stools[Math.floor(STOOLS / 2)];
+    const { stools, furniture, wall } = stationFrame(station);
     // Turned to face the wall, as its workers do, so its +z runs toward the wall and its length along it.
-    FURNITURE[station](l.at(middle.x + wall * REACH, 0, middle.z, (wall * Math.PI) / 2), colour);
+    FURNITURE[station](l.at(furniture.x, 0, furniture.z, (wall * Math.PI) / 2), colour);
     for (const at of stools) stool(l.at(at.x, 0, at.z));
   }
   return l.parts;
+}
+
+/** Where `station`'s stools stand, where its furniture's middle does, and which wall it is on (-1 left, 1 right). */
+function stationFrame(station: Station) {
+  const stools = Array.from({ length: STOOLS }, (_, i) => placeOf(station, i).at);
+  const wall = Math.sign(stools[0].x);
+  const middle = stools[Math.floor(STOOLS / 2)];
+  return { stools, wall, furniture: { x: middle.x + wall * REACH, z: middle.z } };
+}
+
+/** A rectangle on the floor, in the room's frame, that nobody walks through. */
+export type Footprint = { x0: number; x1: number; z0: number; z1: number };
+
+/** The ground the room's fixed pieces cover: each station's furniture and its stools, and the board's ledge. */
+export function footprints(): Footprint[] {
+  const around = (x: number, z: number, halfX: number, halfZ: number): Footprint => ({ x0: x - halfX, x1: x + halfX, z0: z - halfZ, z1: z + halfZ });
+  const stations = (Object.keys(FURNITURE) as Station[]).flatMap((station) => {
+    const { stools, furniture } = stationFrame(station);
+    return [around(furniture.x, furniture.z, HALF_DEPTH[station], LENGTH / 2), ...stools.map((s) => around(s.x, s.z, STOOL_HALF, STOOL_HALF))];
+  });
+  return [...stations, around(BOARD.x, LEDGE_Z, (BOARD_SIZE.width + 0.1) / 2, LEDGE.depth / 2)];
 }

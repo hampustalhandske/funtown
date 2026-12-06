@@ -186,24 +186,26 @@ export function interior(house: House, seats: Seats): InPlaced[] {
 
 /**
  * `placed` as drawn now, plus each lead or hat in `before` that is no longer in it: as `leave` makes it from how it was drawn
- * and when it left (its earlier `leftAt`, else `now`), kept while that is under `LEAVE_MS` ago. Nothing else is ever kept.
- * The classroom and the town share it. Pure.
+ * and when it left (its earlier `leftAt`, else `now`), kept while `stays` says so (by default while that is under `LEAVE_MS`
+ * ago). Nothing else is ever kept. The classroom and the town share it. Pure.
  */
 export function withLeavers<D extends (InPlaced | Placed) & { leftAt?: number }>(
   before: D[], placed: D[], now: number, leave: (p: Extract<D, { kind: "lead" | "hat" }>, leftAt: number) => D,
+  stays: (p: Extract<D, { kind: "lead" | "hat" }>, leftAt: number) => boolean = (_, leftAt) => now - leftAt < LEAVE_MS,
 ): D[] {
   const here = new Set(placed.map(keyOf));
   const left = before.flatMap((p) => {
     if ((p.kind !== "lead" && p.kind !== "hat") || here.has(keyOf(p))) return [];
-    const leftAt = p.leftAt ?? now;
-    return now - leftAt < LEAVE_MS ? [leave(p as Extract<D, { kind: "lead" | "hat" }>, leftAt)] : [];
+    const [leader, leftAt] = [p as Extract<D, { kind: "lead" | "hat" }>, p.leftAt ?? now];
+    return stays(leader, leftAt) ? [leave(leader, leftAt)] : [];
   });
   return [...placed, ...left];
 }
 
 /**
- * `placed` as drawn now, plus each lead or hat in `before` that is no longer in `placed`: standing at
- * DOOR with `leftAt` (its earlier `leftAt`, else `now`), kept while `now - leftAt < LEAVE_MS`.
- * Parcels and the observer are never kept. Pure.
+ * `placed` as drawn now, plus each lead or hat in `before` that is no longer in `placed`: where it stood, with `leftAt` (its
+ * earlier `leftAt`, else `now`), so it can walk from there to the door; it is kept just while `walking` says it still walks
+ * (its own key, `keyOf`), and the one frame it first leaves. Parcels and the observer are never kept. Pure.
  */
-export const drawn = (before: Drawn[], placed: InPlaced[], now: number): Drawn[] => withLeavers<Drawn>(before, placed, now, (p, leftAt) => ({ ...p, at: DOOR, leftAt }));
+export const drawn = (before: Drawn[], placed: InPlaced[], now: number, walking: (key: string) => boolean): Drawn[] =>
+  withLeavers<Drawn>(before, placed, now, (p, leftAt) => ({ ...p, leftAt }), (p) => p.leftAt === undefined || walking(keyOf(p)));
