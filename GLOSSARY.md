@@ -160,6 +160,46 @@ _Avoid_: stage (in the code a Stage is a character's state)
 **Steps**:
 A workflow's phases in order; next is the step after the phase.
 
+**The trail**:
+A project's workflow drawn as a treasure trail on the classroom's whiteboard: a road from a start flag to an X, with a stop for each step. Seen from the back of the room; its words show only on the pressed board.
+_Avoid_: map, chart
+
+**Stop**:
+One step on the trail: a mark on the road, done, now (the current step) or later.
+_Avoid_: step (the step is the workflow's; the stop is its mark)
+
+**Ticket stone**:
+A stone beside the road for one counted ticket: done, open or blocked. It rides the current leg and jumps to the next when the phase moves on.
+_Avoid_: ticket (the count is Ticket counts)
+
+**The gate**:
+The red bar across the road at the first blocked ticket's stone.
+_Avoid_: wall, barrier
+
+**PR coin**:
+A coin on the trail for an open PR, the newest six at most: on the last leg, or on the ledge when there is no phase file.
+_Avoid_: parcel (the town's box for the same PR)
+
+**The chest**:
+The chest at the road's end, heaped with coins for the merged PRs, each counted once by its link.
+_Avoid_: trophy
+
+**Cap magnet**:
+The lead's captain's cap, a clay magnet: on the current stop, else on the ledge, fallen when the phase file is old.
+_Avoid_: badge, hat (the hats are the folk's)
+
+**Crown magnet**:
+The one "your move" sign: on the current stop while a card waits on you (on the start flag when no stop is current), or on the gate when a ticket is blocked and the file is fresh. Absent when nothing waits.
+_Avoid_: alert, warning
+
+**The press**:
+Pressing the whiteboard: the king walks up to it, the picture shrinks into its top, and the words show below it. A second click, or Esc, steps back.
+_Avoid_: zoom, open (the board is always open; the press only reads it)
+
+**The king's place**:
+The back of the classroom's aisle, where you stand: the camera looks at the board from just behind and above it.
+_Avoid_: observer seat, back row
+
 **Goal (of a project)**:
 One line on where the project is heading.
 _Avoid_: intent, mission
