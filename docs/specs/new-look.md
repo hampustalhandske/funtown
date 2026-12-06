@@ -53,8 +53,8 @@ approved shaders at 30 fps when calm.
    a square or a door, so that trees never hide a house or a character.
 7. As a user, I want lanes and stepping stones that wind with the land between the houses, the
    square and the castle, so that the walks follow real paths.
-8. As a user, I want the island to hold about twelve houses with open land left for more, so that
-   new projects have room.
+8. As a user, I want the island to hold about twelve houses, the first six 8 apart and every house
+   at least 4.5 from the next, so that each house and its folk have their own ground.
 
 **Houses**
 
@@ -63,7 +63,7 @@ approved shaders at 30 fps when calm.
    lamp, one variant feature), so that houses are worth looking at.
 10. As a user, I want each house's door and pennant in its project's colour, so that I can tell
     whose house it is.
-11. As a user, I want houses in loose rows on the slope above the quay, each facing the harbour
+11. As a user, I want houses on a loose ring round the square, each facing the harbour nearer it
     with a little jitter, so that the village never looks like a grid.
 12. As a user, I want a house to keep its lot while the set of projects stays the same, so that I
     learn where each project lives.
@@ -283,10 +283,10 @@ approved shaders at 30 fps when calm.
     is added for a look.
 - **You:** a clay person at 1.5 on your throne, in your avatar preset's coat, skin and hat
   (absent or unknown: the king). Still.
-- **Lots:** an ordered list, house i in town order on lot i. The first twelve are the sketch's
-  lots, with lots 2 and 6 nudged clear of the stair's foot. At least twelve more go on the open land
-  (the hamlet and the farm), and past the last lot a fallback row on open meadow. Lots by house
-  order beat lots saved per project, because they need no new file. A house can move when a
+- **Lots:** an ordered list, house i in town order on lot i. The first twelve are the ring's:
+  in house order, each the open spot nearest the square at least the gap from every lot before it,
+  the gap starting at 8 and dropping by 0.5 when no spot is left. Past them come the fallback rows
+  on open meadow. Lots by house order beat lots saved per project, because they need no new file. A house can move when a
   project is removed. Houses that grow are a later stretch.
 - **The steward's house** gets no building unless it is added or another lead works there, as
   today. The Queen sits at the castle, and her subagents work in a small yard beside the castle.

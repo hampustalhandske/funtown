@@ -218,6 +218,16 @@ The whole town: one walkable landmass in open sea. A new project's house is adde
 The village round the cove, with its quay, pier and square: the centre of the island and of the
 default view.
 
+**Lot**:
+The place on the island where a house stands. House i in town order stands on lot i. The first
+twelve lots lie on the ring round the square, and the fallback rows come after them.
+_Avoid_: plot, slot
+
+**The ring**:
+The rule that lays the first lots. Each lot is the open spot nearest the square at least the gap
+(8) from every lot before it, and the gap drops by 0.5 when none is left.
+_Avoid_: circle (the ring is broken by the castle hill and the cove)
+
 **Castle**:
 Your own house on the island, on its hill apart from the village. The older code calls it the hall.
 

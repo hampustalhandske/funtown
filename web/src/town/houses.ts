@@ -29,19 +29,9 @@ export const paintOf = (cwd: string) => ({ wall: WALLS[(hash(cwd) >>> 5) % WALLS
 
 /** The two shores the houses look toward: the cove's middle, and the west lobe's inner shore. */
 const HARBOURS: [number, number][] = [[4.6, 11], [-14, 6]];
-/** What each of the first twelve lots looks at, with its own small turn: [x, z, turn]. */
-const AIMS: [number, number, number][] = [
-  [5, 10, 0.1], [5, 10, -0.1], [5, 8, 0.05], [6, 12, 0], [8, 10, 0.1], [8, 13, -0.1],
-  [5, 8, -0.05], [6, 8, 0.1], [-14, 6, 0.2], [-14, 6, -0.1], [-12, 6, 0.15], [12, 6, 0],
-];
-
-/** The yaw that turns the house on lot `i` to face its harbour, with a little jitter so the rows are never a grid. */
+/** The yaw that turns the house on lot `i` to face the harbour nearer it, with a little turn from its index so the rows are never a grid. */
 export function facingOf(i: number): number {
   const lot = lotOf(i);
-  if (i < AIMS.length) {
-    const [x, z, turn] = AIMS[i];
-    return Math.atan2(x - lot.x, z - lot.z) + turn;
-  }
   const [x, z] = [...HARBOURS].sort((a, b) => Math.hypot(a[0] - lot.x, a[1] - lot.z) - Math.hypot(b[0] - lot.x, b[1] - lot.z))[0];
   return Math.atan2(x - lot.x, z - lot.z) + (((i * 37) % 11) - 5) * 0.03;
 }
