@@ -17,6 +17,7 @@ export const CARRIED = [
   "waiting.js",
   "package.json",
   "loud.ts",
+  "alerts.ts",
   "stream.ts",
   "menu.ts",
   // the menu bar icon's images, made by `draw-icons.ts` (itself left out): each state at 1x and @2x
@@ -27,7 +28,7 @@ export const CARRIED = [
 // `app/`). The hook below copies each into the packed app at the same path relative to the main
 // file, so one import path works unpacked and packed. Add a module here when the main file, or a
 // module it loads, imports it; `tests/carry.test.ts` fails until it is listed.
-export const PAGE_MODULES = ["web/src/urgency.ts", "web/src/glance.ts"];
+export const PAGE_MODULES = ["web/src/urgency.ts", "web/src/glance.ts", "web/src/brief.ts", "server/brief-parts.ts"];
 
 /** The bundle id of the packed app; `check-pack.ts` checks the signature carries it. */
 export const BUNDLE_ID = "local.funtown.app";

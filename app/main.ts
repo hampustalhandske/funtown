@@ -1,10 +1,13 @@
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Notification, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { alertsOf, alertWords, type AlertWords, type Heard } from "./alerts.ts";
 import { iconStateOf, type IconState } from "./loud.ts";
 import { menuOf, type MenuLine } from "./menu.ts";
 import { watchTown, type Seen } from "./stream.ts";
 import { navigationOf, serverUrlOf } from "./window-rules.ts";
+import { townFog } from "../web/src/glance.ts";
+import { urgencyList } from "../web/src/urgency.ts";
 
 // The Funtown window: one plain window over the server at `FUNTOWN_URL`, which runs on its own; see app/README.md.
 
@@ -27,8 +30,10 @@ if (hidden) app.setActivationPolicy("accessory");
  * has been asked to show and come to the front (it never really shows). `click()`: a left click on the icon. `menu`:
  * the right-click menu's lines as they would be built now. `clickLine(label)`: a click on the enabled line with that
  * label, as the user's; gives whether there was one. `summon`: what registering the summon key gave (true unless a test
- * sets it false before asking the menu). `press()`: the summon key pressed. No menu bar icon and no global key exist in
- * hidden mode. Absent outside hidden mode.
+ * sets it false before asking the menu). `press()`: the summon key pressed. `alerts`: every alert the app would have
+ * posted, in order, each with its entry's `key`, `title`, `subtitle` and `body`. `clickAlert(key)`: a click on the newest
+ * alert of that entry, as the user's; gives whether there was one. No menu bar icon, no global key and no system alert
+ * exist in hidden mode. Absent outside hidden mode.
  */
 const native:
   | {
@@ -39,6 +44,8 @@ const native:
       press(): void;
       readonly menu: MenuLine[];
       clickLine(label: string): boolean;
+      alerts: (AlertWords & { key: string })[];
+      clickAlert(key: string): boolean;
     }
   | undefined = hidden
   ? {
@@ -54,6 +61,12 @@ const native:
         const line = menuLines().find((l) => l.label === label && l.enabled && l.kind !== "separator");
         if (line) runLine(line);
         return line !== undefined;
+      },
+      alerts: [],
+      clickAlert(key) {
+        if (!native?.alerts.some((a) => a.key === key)) return false;
+        openFromAlert(key);
+        return true;
       },
     }
   : undefined;
@@ -76,7 +89,13 @@ function imageOf(icon: IconState) {
 /** How often the icon is worked out again without a new frame, so a session list going stale shows, in milliseconds. */
 const TICK_MS = 5_000;
 
-/** Works out the icon's state from what the app knows of the town now, and shows it. */
+/** Works out the icon's state from what the app knows of the town now, and shows it, and posts the alerts that are new. */
+function show(seen: Seen) {
+  showIcon(seen);
+  postAlerts(seen);
+}
+
+/** Shows the icon `iconStateOf` gives for `seen`. */
 function showIcon(seen: Seen) {
   const icon = iconStateOf(seen.town, seen.lostAt, Date.now());
   if (native) native.icon = icon;
@@ -89,10 +108,54 @@ function showIcon(seen: Seen) {
 /** What the app knows of the town, once its stream is read (the icon and the menu are built from it). */
 let seen: Seen | undefined;
 
-/** Reads the server's stream for as long as the app runs, and shows the icon on every frame and every tick. */
+/** What the app has alerted for (null until the first town), by the page's rule. */
+let heard: Heard | null = null;
+
+/** The alert on screen for each entry key, held so it isn't collected and so a new one can close it first. */
+const shown = new Map<string, Notification>();
+
+/** True once a `failed` alert has been logged: it is logged once per start. */
+let failedLogged = false;
+
+/** What a click on an alert, or on a loud menu line, does: brings the window forward and opens the entry `key` on its page. */
+function openFromAlert(key: string) {
+  showWindow();
+  openEntry(key);
+}
+
+/**
+ * Posts one alert for each entry of tiers 1 to 3 that is new since the last call (the rule is `alertsOf`). Each is a silent
+ * system alert; an entry that alerts again closes its earlier alert first, so it has one. A click opens the entry. Hidden
+ * mode only records the alert in the stand-in and builds no `Notification`.
+ */
+function postAlerts({ town, lostAt }: Seen) {
+  const now = Date.now();
+  const lost = townFog(town, lostAt, now)?.why === "lost";
+  const result = alertsOf(heard, urgencyList(town, now), { loaded: town !== null, lost });
+  heard = result.seen;
+  for (const entry of result.alert) {
+    const words = alertWords(entry, town!);
+    if (native) {
+      native.alerts.push({ key: entry.key, ...words });
+      continue;
+    }
+    shown.get(entry.key)?.close();
+    const alert = new Notification({ ...words, silent: true });
+    alert.on("click", () => openFromAlert(entry.key));
+    alert.on("failed", (_event, error) => {
+      if (failedLogged) return;
+      failedLogged = true;
+      process.stderr.write(`funtown app: an alert failed: ${error}\n`);
+    });
+    shown.set(entry.key, alert);
+    alert.show();
+  }
+}
+
+/** Reads the server's stream for as long as the app runs, and shows the icon and posts the new alerts on every frame and every tick. */
 function watchIcon() {
-  const known = (seen = watchTown(serverUrl, () => showIcon(known)));
-  setInterval(() => showIcon(known), TICK_MS);
+  const known = (seen = watchTown(serverUrl, () => show(known)));
+  setInterval(() => show(known), TICK_MS);
 }
 
 /** The summon key, in Electron's words: shown beside Open Funtown, and the one registered. */
@@ -148,8 +211,8 @@ function runLine(line: MenuLine) {
       showWindow();
       break;
     case "entry":
-      showWindow();
-      if (line.key !== undefined) openEntry(line.key);
+      if (line.key !== undefined) openFromAlert(line.key);
+      else showWindow();
       break;
     case "work":
       showWindow();

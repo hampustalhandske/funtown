@@ -18,6 +18,12 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   main file builds the menu from it on each right click. A loud line puts `#need=<key>` on the page the
   window holds (only the fragment changes, so no reload); the window loads `<server>/?app`. In hidden
   mode the stand-in `funtownNative` holds `menu` (the lines) and `clickLine(label)`.
+- `alerts.ts`: the pure alert rule and words, no Electron. `alertsOf` is the page's `useAlerts` rule
+  (nothing before the first town or while the server is lost; a new key or a changed `since` of tiers 1
+  to 3 alerts); `alertWords` is the title, subtitle and body of each kind. The main file posts each as a
+  silent `Notification`, closes an entry's earlier alert first, opens the entry on a click and logs a
+  `failed` alert once per start. In hidden mode no `Notification` is built: the stand-in holds `alerts`
+  (key, title, subtitle, body) and `clickAlert(key)`.
 - `window-rules.ts`: the pure rules, no Electron: `serverUrlOf` says which address the window
   loads and refuses anything but `http://127.0.0.1:<port>`; `navigationOf` says what the window
   does with any other address (a click, `window.open` or a redirect): `stay` for the server's own

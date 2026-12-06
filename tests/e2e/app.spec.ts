@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { readFrames } from "../../app/stream.ts";
 import { E2E_FAKE_DIR, E2E_URL, FakeClaude, listed } from "../fake-claude.ts";
 import { freePort } from "../ports.ts";
 import { addProjectFolder, hook, removeProjectFolder, town } from "./stream.ts";
@@ -625,4 +626,110 @@ test("the summon key's menu line shows when its register result is false, and ne
   await electronApp.evaluate(() => void ((globalThis as unknown as { funtownNative: Summon }).funtownNative.summon = true));
   expect(await labelsOf(electronApp)).not.toContain(taken);
   expect(await electronApp.evaluate(({ globalShortcut }) => globalShortcut.isRegistered("Control+Alt+F"))).toBe(false);
+});
+
+/** One alert as hidden mode's stand-in records it. */
+type Alert = { key: string; title: string; subtitle?: string; body: string };
+
+/** The stand-in's alerts, in the order they were posted. */
+const alertsOf = (electronApp: ElectronApplication) =>
+  electronApp.evaluate(() => (globalThis as unknown as { funtownNative: { alerts: Alert[] } }).funtownNative.alerts);
+
+test.describe("alerts with the e2e server and its fake claude", () => {
+  const fake = FakeClaude.at(E2E_FAKE_DIR);
+  let cwd = "";
+  let project = "";
+  // A new session id for each test, so a lead the server still lists from the last test (in its old folder) is never this one.
+  let sid = "";
+  let runs = 0;
+  let asked = new AbortController();
+
+  test.beforeEach(async () => {
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-alerts-")));
+    project = basename(cwd);
+    sid = `a1b2c3d4-0000-4000-8000-0000000003${String(++runs).padStart(2, "0")}`;
+    asked = new AbortController();
+    fake.reset();
+    await addProjectFolder(cwd);
+    fake.list([listed(sid, cwd, { name: "alpha" })]);
+  });
+  test.afterEach(async () => {
+    asked.abort();
+    await removeProjectFolder(cwd);
+  });
+
+  /** Holds a permission ask of `sid`'s on the server until `asked` aborts. */
+  function ask() {
+    fetch(`${E2E_URL}/hold`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        hook_event_name: "PermissionRequest", session_id: sid, cwd, tool_name: "Bash", tool_input: { command: "ls", description: "List the files" },
+        funtown: { tty: null, term_program: null, at: Date.now() },
+      }),
+      signal: asked.signal,
+    }).catch(() => {});
+  }
+
+  /** How many cards the server holds now, read from the first frame of its stream. */
+  async function cardsNow() {
+    const reader = (await fetch(`${E2E_URL}/stream`)).body!.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return 0;
+      const read = readFrames(rest, value);
+      rest = read.rest;
+      if (read.states.length > 0) {
+        await reader.cancel();
+        return read.states[0].cards.length;
+      }
+    }
+  }
+
+  test("an ask already there at start alerts nothing", async () => {
+    ask();
+    await expect.poll(cardsNow, { timeout: 10_000 }).toBe(1);
+    const electronApp = await launch();
+    await electronApp.firstWindow();
+    await expect.poll(() => iconOf(electronApp), { timeout: 10_000 }).toBe("ask");
+    // Past a few ticks and frames: the first town is only remembered.
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(await alertsOf(electronApp)).toEqual([]);
+  });
+
+  test("a new permission card gives one alert with its words, and its click opens that card's pane", async () => {
+    const electronApp = await launch();
+    const page = await electronApp.firstWindow();
+    await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
+    await expect.poll(() => iconOf(electronApp)).toBe("calm");
+
+    ask();
+    await expect.poll(() => alertsOf(electronApp), { timeout: 10_000 }).toHaveLength(1);
+    // More frames and ticks change nothing: one ask, one alert.
+    await new Promise((done) => setTimeout(done, 1_500));
+    const key = `${sid}/${sid}`;
+    expect(await alertsOf(electronApp)).toEqual([{ key, title: `${project}: alpha asks`, subtitle: "Permission, low", body: "List the files" }]);
+
+    expect(await electronApp.evaluate((_, k) => (globalThis as unknown as { funtownNative: { clickAlert(key: string): boolean } }).funtownNative.clickAlert(k), key)).toBe(true);
+    await expect(page.getByRole("dialog", { name: "alpha details" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "alpha details" })).toContainText("ls");
+    expect(await inFront(electronApp)).toBe(true);
+  });
+
+  test("hidden mode never builds a Notification", async () => {
+    const electronApp = await launch();
+    await electronApp.firstWindow();
+    await electronApp.evaluate(({ Notification }) => {
+      Object.assign(globalThis, { built: 0 });
+      const original = Notification.prototype.show;
+      Notification.prototype.show = function (this: Electron.Notification) {
+        (globalThis as unknown as { built: number }).built++;
+        return original.call(this);
+      };
+    });
+    ask();
+    await expect.poll(() => alertsOf(electronApp), { timeout: 10_000 }).toHaveLength(1);
+    expect(await electronApp.evaluate(() => (globalThis as unknown as { built: number }).built)).toBe(0);
+  });
 });
