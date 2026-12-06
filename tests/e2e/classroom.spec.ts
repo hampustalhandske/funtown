@@ -1,7 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
 import { frameCount, framesFrom, watchFrames } from "./frames.ts";
-import { stubStream, visibleWords } from "./stream.ts";
+import { Vector3 } from "three";
+import { coinAt } from "../../web/src/town/board-pieces.ts";
+import { boardOf } from "../../web/src/town/trail.ts";
+import { kingsView } from "../../web/src/town/view.ts";
+import { askCard, pr, stubStream, visibleWords } from "./stream.ts";
 
 const claude = { version: "2.1.325", problems: [] };
 const lead = (id: string, name: string, over: Record<string, unknown> = {}, subagents: unknown[] = []) => ({
@@ -280,4 +284,62 @@ test("a_calm_room_paints_its_board_once_and_draws_at_the_slow_pace", async ({ pa
   expect(rate).toBeGreaterThan(20);
   expect(rate).toBeLessThan(40);
   expect(await uploads(), "no upload while nothing changes").toBe(painted);
+});
+
+/** The demo house with `prs` open PRs and `merged` merged ones, the file fresh; `cards` are held. */
+const withBoard = (prs: number, merged: number, cards: unknown[] = []) => {
+  const s = state();
+  const [demo, ...others] = s.houses;
+  const parcels = Array.from({ length: prs }, (_, i) => pr(4300 + i));
+  return { ...s, cards, houses: [{ ...demo, parcels, merged }, ...others] };
+};
+
+test("the_rooms_draw_calls_are_the_same_with_one_and_with_six_open_prs_and_with_none_and_140_merged", async ({ page }) => {
+  // Catches a coin, or a merged PR in the chest, that is a mesh of its own: its draw calls grow with the count.
+  await watchFrames(page);
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withBoard(1, 0));
+  await showsBoard(page);
+  const one = await fewestDraws(page);
+  stream.send(withBoard(6, 0));
+  await expect(item(page, /#4305 /)).toHaveCount(1, { timeout: 5000 });
+  expect(await fewestDraws(page), "six PRs").toBe(one);
+  stream.send(withBoard(6, 140));
+  await expect.poll(() => boardLines(page), { timeout: 5000 }).toContain("140 merged");
+  expect(await fewestDraws(page), "140 merged").toBe(one);
+});
+
+test("a_house_with_a_card_shows_the_crown_on_its_current_stop_and_draws_it", async ({ page }) => {
+  // Catches a crown the model puts on the board that is never drawn (the model is checked through boardOf, not pixels).
+  await watchFrames(page);
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withBoard(1, 0));
+  await showsBoard(page);
+  const calm = await fewestDraws(page);
+  const [house] = (withBoard(1, 0) as unknown as { houses: Parameters<typeof boardOf>[0][] }).houses;
+  expect(boardOf(house, false, Date.now()).crown, "nothing waits on you").toBeNull();
+  const carded = boardOf(house, true, Date.now());
+  const current = carded.stops.find((stop) => stop.state === "now")!;
+  expect(carded.crown).toEqual({ on: "stop", x: current.x, y: current.y });
+  stream.send(withBoard(1, 0, [askCard("s1", "demo-app")]));
+  await expect.poll(() => fewestDraws(page), { timeout: 10_000 }).toBeGreaterThan(calm);
+});
+
+test("a_coin_names_its_pr_on_hover_and_a_click_opens_the_pr_pane_and_prs_past_the_sixth_stay_buttons", async ({ page }) => {
+  // Catches a coin that takes no pointer, one that opens GitHub, and a seventh PR dropped from the list.
+  const t = withBoard(8, 3);
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`, t);
+  await showsBoard(page);
+  await page.waitForTimeout(800);
+  for (let n = 4300; n < 4308; n++) await expect(item(page, new RegExp(`#${n} `))).toHaveCount(1);
+  const { width, height } = page.viewportSize()!;
+  const { camera } = kingsView(width / height);
+  const [house] = (t as unknown as { houses: Parameters<typeof boardOf>[0][] }).houses;
+  const board = boardOf(house, false, Date.now());
+  expect(board.coins, "the first six are drawn").toHaveLength(6);
+  const coin = board.coins[0];
+  const at = new Vector3(...coinAt(coin)).project(camera);
+  const [x, y] = [((at.x + 1) / 2) * width, ((1 - at.y) / 2) * height];
+  await page.mouse.move(x, y);
+  await expect(page.locator(".plate", { hasText: `#${coin.number} PR ${coin.number}` })).toHaveCount(1);
+  await page.mouse.click(x, y);
+  await expect(page.getByRole("dialog", { name: `Pull request ${coin.number}` })).toBeVisible();
 });

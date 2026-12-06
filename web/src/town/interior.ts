@@ -6,7 +6,7 @@ import { colourFor, hatFor, type HatKind } from "./kit/palette.ts";
 export type InPlaced =
   | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot }
   | { kind: "hat"; id: string; lead: string; colour: string; hat: HatKind; pose: Pose; at: Spot }
-  | { kind: "parcel"; cwd: string; number: number; at: Spot }
+  | { kind: "parcel"; cwd: string; number: number }
   | { kind: "observer"; at: Spot };
 /** A place as drawn: a figure that has left carries the time it started to (`leftAt`). */
 export type Drawn = InPlaced & { leftAt?: number };
@@ -18,16 +18,19 @@ export const BOARD: Spot = { x: 0, z: -4.6 };
 /** The whiteboard's face, in world units, and how high its middle is above the floor. */
 export const BOARD_SIZE = { width: 7, height: 3.2 };
 export const BOARD_HEIGHT = 2.75;
-/** The ledge along the board's foot: how far it juts out, and how far its top is below the face's bottom edge. */
-export const LEDGE = { depth: 0.42, drop: 0.16 };
-/** The middle of the table by the door, back right. */
-export const TABLE: Spot = { x: 4.1, z: 3.4 };
+/** The ledge along the board's foot: how far it juts out, how far below the face's bottom edge its middle is, how thick it is, and how far in front of the board's middle its own middle is. */
+export const LEDGE = { depth: 0.42, drop: 0.16, thick: 0.07, z: 0.2 };
+/** How far in front of the board's middle its painted face lies: just clear of the white backing, whose front is 0.06 out. */
+export const FACE_Z = 0.07;
+/** Where things stand on the ledge: its top's height in the room, and the depth (z) of its middle. */
+export const LEDGE_TOP = BOARD_HEIGHT - BOARD_SIZE.height / 2 - LEDGE.drop + LEDGE.thick / 2;
+export const LEDGE_Z = BOARD.z + LEDGE.z;
 /** Where the user, the king, stands: the back centre, in the aisle between the desk columns. */
 export const OBSERVER: Spot = { x: 0, z: 3.4 };
 /** How long a figure that has left is still drawn, walking off: to the door in a classroom, down the lane in the town. */
 export const LEAVE_MS = 2500;
-/** Just inside the room's door, on the right wall at the table's depth: where figures come in and leave. */
-export const DOOR: Spot = { x: 5.1, z: TABLE.z };
+/** Just inside the room's door, on the right wall near the back: where figures come in and leave. */
+export const DOOR: Spot = { x: 5.1, z: 3.4 };
 
 /** Leads stand in a column along the room's front left, then one along the front right, each `LEADS_PER_COLUMN` deep, going back from the front. */
 const LEADS_PER_COLUMN = 3;
@@ -36,8 +39,6 @@ const DESKS_PER_ROW = 4;
 const DESK_GAP = 1.5;
 const ROW_GAP = 1.5;
 const FIRST_ROW = 0;
-export const PARCEL_GAP = 0.5;
-export const PARCELS_PER_ROW = 3;
 
 /** The i-th lead: the left column fills first, then the right, then the left goes on further back. */
 const leadSpot = (i: number): Spot => ({
@@ -49,16 +50,11 @@ const deskSpot = (k: number): Spot => ({
   x: (k % DESKS_PER_ROW - (DESKS_PER_ROW - 1) / 2) * DESK_GAP,
   z: FIRST_ROW + ROW_GAP * Math.floor(k / DESKS_PER_ROW),
 });
-/** The k-th parcel on the table: rows of three centred on it, each further row nearer the front. */
-const tableSpot = (k: number): Spot => ({
-  x: TABLE.x + ((k % PARCELS_PER_ROW) - (PARCELS_PER_ROW - 1) / 2) * PARCEL_GAP,
-  z: TABLE.z - PARCEL_GAP * Math.floor(k / PARCELS_PER_ROW),
-});
 
 /**
  * Where everyone in `house` stands: its leads in columns at the front left and right in its colour, their
  * subagents at desks in rows of four facing the front (each lead's consecutive, in house order),
- * its open parcels on the table by the door, and the observer at the back of the aisle. Done subagents are
+ * every open parcel (a coin on the board, with no place on the floor), and the observer at the back of the aisle. Done subagents are
  * not placed; a needs-you or stuck subagent keeps its desk with its pose.
  * Pure: the same House always gives the same places.
  */
@@ -73,7 +69,7 @@ export function interior(house: House): InPlaced[] {
       placed.push({ kind: "hat", id: sub.id, lead: lead.id, colour, hat: hatFor(sub.role), pose: poseOf(sub), at: deskSpot(desk++) });
     }
   }
-  (house.parcels ?? []).forEach((parcel, k) => placed.push({ kind: "parcel", cwd: house.cwd, number: parcel.number, at: tableSpot(k) }));
+  (house.parcels ?? []).forEach((parcel) => placed.push({ kind: "parcel", cwd: house.cwd, number: parcel.number }));
   placed.push({ kind: "observer", at: OBSERVER });
   return placed;
 }

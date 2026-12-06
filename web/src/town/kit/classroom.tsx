@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Clay, TONES } from "./clay.tsx";
 import { Figure } from "./parts.tsx";
 import type { HatKind } from "./palette.ts";
 import { BOARD_SIZE, LEDGE } from "../interior.ts";
-import { PartList, Parts } from "../parts.tsx";
+import { PartList, Parts, type Part, type Vec } from "../parts.tsx";
 
 /** How tall the front wall behind the whiteboard is, and the side walls, which stay low so the room can be seen into. */
 export const WALL_HEIGHT = 4.6;
@@ -34,24 +34,29 @@ export function Door() {
   );
 }
 
-/** The whiteboard's pieces, centred on the face's middle (see `Whiteboard`). */
-const BOARD_PARTS = (() => {
+/** The whiteboard's pieces, its face's middle at `at`. */
+function boardParts([x, y, z]: Vec): Part[] {
   const { width, height } = BOARD_SIZE;
-  const list = new PartList();
+  const list = new PartList().at(x, y, z);
   const ledgeY = -height / 2 - LEDGE.drop;
   list.put("box", [0, 0, 0], { s: [width + 0.26, height + 0.26, 0.1], c: TONES.wood });
   list.put("box", [0, 0, 0.04], { s: [width, height, 0.04], c: TONES.white });
-  list.put("box", [0, ledgeY, 0.2], { s: [width + 0.1, 0.07, LEDGE.depth], c: TONES.wood });
+  list.put("box", [0, ledgeY, LEDGE.z], { s: [width + 0.1, LEDGE.thick, LEDGE.depth], c: TONES.wood });
   list.put("box", [0, ledgeY - 0.1, 0.05], { s: [width * 0.96, 0.14, 0.08], c: TONES.charcoal });
   return list.parts;
-})();
+}
 
 /**
- * The whiteboard: a wooden frame round a white face, facing +z, centred on the origin, with a ledge along its foot deep
+ * The whiteboard: a wooden frame round a white face, facing +z, its middle at `at`, with a ledge along its foot deep
  * enough for a small chest and a cap. Drawn as instanced parts, not clay meshes. In a house's room the painted trail
- * (`Classroom`'s `BoardFace`) covers the white face, which stays as its backing.
+ * (`Classroom`'s `BoardFace`) covers the white face, which stays as its backing. `pieces` are more parts, already placed in
+ * the room's frame (the board's clay magnets, coins and chest): they are drawn with the board's, one mesh a kind.
  */
-export const Whiteboard = () => <Parts parts={BOARD_PARTS} />;
+export function Whiteboard({ at = [0, 0, 0], pieces }: { at?: Vec; pieces?: Part[] }) {
+  const [x, y, z] = at;
+  const parts = useMemo(() => [...boardParts([x, y, z]), ...(pieces ?? [])], [x, y, z, pieces]);
+  return <Parts parts={parts} />;
+}
 
 /** The teacher's desk, `width` wide with its top at y = 0.6: a desk with a paper on it, the front facing +z. */
 export function TeacherDesk({ width }: { width: number }) {

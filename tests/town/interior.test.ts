@@ -73,15 +73,14 @@ describe("interior", () => {
     expect(new Set([pose("x1"), pose("x2"), pose("x3")]).size, "the three poses differ").toBe(3);
   });
 
-  test("open_parcels_sit_on_the_table_by_the_door_one_each_for_this_house", async () => {
-    const { interior, TABLE, FRONT, OBSERVER } = await load();
-    const all = interior(house([lead("a1")], { parcels: [parcel(7), parcel(5), parcel(3), parcel(2), parcel(1)] }));
-    const parcels = of(all, "parcel");
+  test("open_parcels_are_placed_one_each_for_this_house_with_no_spot_on_the_floor_because_the_table_is_gone", async () => {
+    // Catches a parcel table that comes back: a parcel is a coin on the board, so it has no floor place.
+    const { interior } = await load();
+    const parcels = of(interior(house([lead("a1")], { parcels: [parcel(7), parcel(5), parcel(3), parcel(2), parcel(1)] })), "parcel");
     expect(parcels.map((p) => p.number).sort()).toEqual([1, 2, 3, 5, 7]);
     for (const p of parcels) {
       expect(p.cwd).toBe("/work/alpha");
-      expect(dist(p.at, TABLE)).toBeLessThan(dist(p.at, FRONT));
-      expect(dist(p.at, TABLE)).toBeLessThan(dist(p.at, OBSERVER));
+      expect(p, "no floor place").not.toHaveProperty("at");
     }
   });
 
@@ -122,8 +121,9 @@ describe("interior", () => {
     const subs = (n: number, p: string) => Array.from({ length: n }, (_, i) => char(`${p}${i}`, { role: i % 2 ? "Plan" : "implementer" }));
     const all = interior(house([lead("a1", {}, subs(9, "x")), lead("a2", {}, subs(9, "y")), lead("a3")], { parcels: [1, 2, 3, 4, 5, 6, 7, 8].map(parcel) }));
     expect(all.length).toBe(1 + 3 + 18 + 8);
-    for (const [i, a] of all.entries()) {
-      for (const b of all.slice(i + 1)) expect(dist(a.at, b.at), `${a.kind} and ${b.kind} stand apart`).toBeGreaterThan(0.3);
+    const standing = all.filter((p): p is Exclude<InPlaced, { kind: "parcel" }> => p.kind !== "parcel");
+    for (const [i, a] of standing.entries()) {
+      for (const b of standing.slice(i + 1)) expect(dist(a.at, b.at), `${a.kind} and ${b.kind} stand apart`).toBeGreaterThan(0.3);
     }
   });
 
@@ -138,10 +138,10 @@ describe("interior", () => {
 describe("drawn", () => {
   const leadAt = (id: string, x: number): InPlaced => ({ kind: "lead", id, colour: "#abc", pose: "work", at: { x, z: -3 } });
   const hatAt = (id: string, x: number): InPlaced => ({ kind: "hat", id, lead: "a1", colour: "#abc", hat: "cap", pose: "work", at: { x, z: 1 } });
-  const parcelAt = (number: number): InPlaced => ({ kind: "parcel", cwd: "/work/alpha", number, at: { x: 4, z: 3 } });
+  const parcelAt = (number: number): InPlaced => ({ kind: "parcel", cwd: "/work/alpha", number });
   const observer: InPlaced = { kind: "observer", at: { x: 0, z: 5.2 } };
   const idsOf = (all: InPlaced[]) => all.map((p) => (p.kind === "lead" || p.kind === "hat" ? p.id : p.kind)).sort();
-  const figure = (all: Drawn[], id: string) => all.find((p) => (p.kind === "lead" || p.kind === "hat") && p.id === id);
+  const figure = (all: Drawn[], id: string) => all.find((p): p is Extract<Drawn, { kind: "lead" | "hat" }> => (p.kind === "lead" || p.kind === "hat") && p.id === id);
 
   test("everyone_placed_is_drawn_at_their_place_and_nobody_is_marked_leaving", async () => {
     const { drawn } = await load();

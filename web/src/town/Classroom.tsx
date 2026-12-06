@@ -2,16 +2,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { CanvasTexture, SRGBColorSpace } from "three";
 import type { Avatar } from "./kit/avatars.ts";
 import type { HatKind } from "./kit/palette.ts";
-import { Figure, Parcel } from "./kit/parts.tsx";
-import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
-import { BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FRONT, LEAVE_MS, PARCEL_GAP, PARCELS_PER_ROW, TABLE, drawn, type Drawn, type InPlaced } from "./interior.ts";
+import { Figure } from "./kit/parts.tsx";
+import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
+import { BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, FRONT, LEAVE_MS, drawn, type Drawn, type InPlaced } from "./interior.ts";
 import { paintBoard } from "./board-paint.ts";
+import { coinAt, piecesOf } from "./board-pieces.ts";
 import { FACE, type Board } from "./trail.ts";
 import { keyOf, type Pose } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
 import { WALK_SPEED } from "./folk.ts";
-import { Bob, Body, Dizzy, Mover, Pennant, Pick } from "./kit/actors.tsx";
+import { Bob, Body, Dizzy, Mover, Pick } from "./kit/actors.tsx";
 
 /** What the classroom shows: the house's places, the whiteboard's trail, the words for hover plates and what a click does. */
 export type ClassroomProps = {
@@ -29,6 +30,7 @@ type SceneProps = { look: Avatar; hover: string | null; onHover: (key: string | 
 export function roomOf(placed: InPlaced[]) {
   let [half, maxZ] = [5.6, 0];
   for (const p of placed) {
+    if (p.kind === "parcel") continue;
     half = Math.max(half, Math.abs(p.at.x) + 0.8);
     maxZ = Math.max(maxZ, p.at.z + 1);
   }
@@ -42,9 +44,6 @@ export function roomBounds(placed: InPlaced[]): Bounds {
   return { minX, maxX, minZ, maxZ, tops, margin: [0.97, 0.9], key: ["room", minX, maxX, minZ, maxZ].join() };
 }
 
-const TABLE_WIDTH = 1.8;
-/** How far in front of the board's middle its painted face lies: just clear of the white backing, whose front is 0.06 out. */
-const FACE_Z = 0.07;
 /** The face is unlit: a touch darker than its paint keeps it from glaring beside the lit room. */
 const FACE_TINT = "#f3f0ea";
 /** How much taller than a student a lead stands. */
@@ -52,8 +51,12 @@ const LEAD_SCALE = 1.25;
 /** A leaver walks fast enough to cover the longest walk to the door in this share of `LEAVE_MS`, the rest being slack for turning and slow frames. */
 const LEAVE_SHARE = 0.75;
 
+/** A coin's invisible target for the pointer: how far across it reaches from its middle, and how high its name plate floats above it. */
+const COIN_HIT = 0.26;
+const COIN_PLATE = 0.4;
+
 const plateHeight = (p: InPlaced) =>
-  p.kind === "parcel" ? 0.9 : p.kind === "hat" ? (p.pose === "queue" ? 2.2 : 1.7) : p.kind === "lead" ? (p.pose === "queue" ? 2.7 : 2.3) : 1.8;
+  p.kind === "hat" ? (p.pose === "queue" ? 2.2 : 1.7) : p.kind === "lead" ? (p.pose === "queue" ? 2.7 : 2.3) : 1.8;
 
 /** A subagent at its desk: nodding when working or asking (the crown on the board is the one sign), askew with stars when stuck. */
 function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind }) {
@@ -94,17 +97,24 @@ function BoardFace({ board }: { board: Board }) {
   );
 }
 
+/** `value`, held as the same object while it stays the same by value (its JSON), so what is built from it is built only when it truly changes. */
+function useByValue<T>(value: T): T {
+  const kept = useRef(value);
+  if (JSON.stringify(kept.current) !== JSON.stringify(value)) kept.current = value;
+  return kept.current;
+}
+
 /**
- * A house's classroom: leads at the front, subagents at desks, the whiteboard behind, the parcels on the table by the door and the observer at the back.
+ * A house's classroom: leads at the front, subagents at desks, the whiteboard behind with its clay pieces (the cap, the crown, a coin
+ * for each open PR, the chest) and the observer at the back.
  * Whoever is there when the room first shows stands at their place; a lead or subagent that comes later walks in from the door,
  * and one that goes walks to the door, out of reach of the pointer, and is dropped `LEAVE_MS` after it went. Desks stay at their seats; only the figures walk.
  */
-export function Classroom({ house, placed, board, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
+export function Classroom({ house, placed, board: given, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const room = useMemo(() => roomOf(placed), [placed]);
   const [width, depth] = [room.maxX - room.minX, room.maxZ - room.minZ];
-  const parcels = placed.filter((p) => p.kind === "parcel").length;
-  const rows = Math.max(1, Math.ceil(parcels / PARCELS_PER_ROW));
-  const tableDepth = 0.8 + PARCEL_GAP * (rows - 1);
+  const board = useByValue(given);
+  const pieces = useMemo(() => Object.values(piecesOf(board)).flat(), [board]);
 
   const before = useRef<Drawn[]>([]);
   const shown = drawn(before.current, placed, Date.now());
@@ -135,17 +145,7 @@ export function Classroom({ house, placed, board, name, onPick, look, hover, onH
       case "observer":
         return <group position={[p.at.x, 0, p.at.z]} rotation-y={Math.PI}><Bob speed={1.2}><Figure colour={look.coat} hat={look.hat} skin={look.skin} /></Bob></group>;
       case "parcel":
-        return (
-          <group position={[p.at.x, 0.6, p.at.z]} rotation-y={((p.number % 5) - 2) * 0.12}>
-            {pick(
-              p,
-              <>
-                <Parcel />
-                {house.parcels?.find((x) => x.number === p.number)?.review?.state === "ready" && <Pennant />}
-              </>,
-            )}
-          </group>
-        );
+        return null; // an open PR is a coin on the board, drawn and picked below
       case "lead":
         return <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={0}>{pick(p, <group scale={LEAD_SCALE}><Body pose={p.pose} colour={p.colour} hat="cap" slip={false} /></group>)}</Mover>;
       case "hat":
@@ -164,13 +164,23 @@ export function Classroom({ house, placed, board, name, onPick, look, hover, onH
       {[room.minX - 0.15, room.maxX + 0.15].map((x) => (
         <group key={x} position={[x, 0, (room.minZ + room.maxZ) / 2]} rotation-y={Math.PI / 2}><Wall length={depth} height={SIDE_WALL_HEIGHT} /></group>
       ))}
-      <group position={[room.maxX - 0.03, 0, TABLE.z]}><Door /></group>
-      <group position={[BOARD.x, BOARD_HEIGHT, BOARD.z]}><Whiteboard /></group>
+      <group position={[room.maxX - 0.03, 0, DOOR.z]}><Door /></group>
+      <Whiteboard at={[BOARD.x, BOARD_HEIGHT, BOARD.z]} pieces={pieces} />
+      {board.coins.map((coin) => {
+        const p: InPlaced = { kind: "parcel", cwd: house.cwd, number: coin.number };
+        const [x, y, z] = coinAt(coin);
+        return (
+          <group key={keyOf(p)} position={[x, y, z]}>
+            <Pick id={keyOf(p)} height={COIN_PLATE} plate={keyOf(p) === hover ? name(p) : null} onPick={() => onPick(p)} onHover={onHover}>
+              <mesh visible={false} rotation-x={Math.PI / 2}><cylinderGeometry args={[COIN_HIT, COIN_HIT, 0.3, 12]} /></mesh>
+            </Pick>
+          </group>
+        );
+      })}
       <BoardFace board={board} />
       {placed.map((p) => p.kind === "lead" && p.at.z === FRONT.z && (
         <group key={`desk:${p.id}`} position={[p.at.x, 0, p.at.z - 0.9]}><TeacherDesk width={1.6} /></group>
       ))}
-      <group position={[TABLE.x, 0, TABLE.z - (PARCEL_GAP * (rows - 1)) / 2]}><Table width={TABLE_WIDTH} depth={tableDepth} /></group>
       {placed.map((p) => p.kind === "hat" && (
         <group key={`desk:${keyOf(p)}`} position={[p.at.x, 0, p.at.z]} rotation-y={Math.PI}>
           <Pick id={keyOf(p)} height={0} plate={null} onPick={() => onPick(p)} onHover={onHover}><StudentDesk /></Pick>
