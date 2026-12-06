@@ -1,6 +1,6 @@
 import type { House } from "../../../server/types.ts";
 import { glanceOf } from "../glance.ts";
-import type { Entry } from "../needs.tsx";
+import type { Entry } from "../urgency.ts";
 import { houseToWorld, planOf, type Variant } from "./houses.ts";
 import { groundHeight } from "./island.ts";
 import type { Spot } from "./layout.ts";

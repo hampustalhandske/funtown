@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Lead, Town, Word } from "../../server/types.ts";
-import { urgencyList } from "../../web/src/needs.tsx";
+import { urgencyList } from "../../web/src/urgency.ts";
 import { TABLE } from "../../web/src/town/court.ts";
 import { castleLocal, HILL, onPlateau } from "../../web/src/town/hill.ts";
 import { avatarFor } from "../../web/src/town/kit/avatars.ts";

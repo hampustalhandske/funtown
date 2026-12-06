@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Parcel, Town } from "../../server/types.ts";
 import { char, house, lead, parcel, town } from "./fixtures.ts";
-import { characterEntries, urgencyList } from "../../web/src/needs.tsx";
+import { characterEntries, urgencyList } from "../../web/src/urgency.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { doorOf } from "../../web/src/town/houses.ts";
 

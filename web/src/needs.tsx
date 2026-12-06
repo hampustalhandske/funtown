@@ -1,89 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Card, Character, House, Parcel, Town } from "../../server/types.ts";
-import { FIRE_UNDER_FOG, glanceOf, WAITS } from "./glance.ts";
+import type { Town } from "../../server/types.ts";
+import { inApp } from "./app-query.ts";
 import { useKey } from "./keys.ts";
-
-/** The urgency tier of an entry: 1 asks, 2 stuck, 3 burning houses, 4 quiet. Tiers 1 to 3 are loud; tier 4 never chimes, toasts or notifies. */
-export type Tier = 1 | 2 | 3 | 4;
-
-/** One character waiting for the user: where it is, what it needs, since when and how urgent it is. */
-export type Waiting = { kind: "character"; key: string; lead: string; id: string; project: string; cwd: string; name: string; need: string; since: number; tier: Tier };
-
-/**
- * One PR of a house on the urgency list: a burning house's oldest failed PR (tier 3, `since` the time it failed, or
- * Infinity when unknown), a fire under fog ("failed when last read", tier 4, the same time) or a PR waiting for the
- * user (tier 4, no time). `key` is `<cwd>#<number>`.
- */
-export type PrEntry = { kind: "pr"; key: string; project: string; cwd: string; number: number; title: string; need: string; since: number; tier: 3 | 4 };
-
-/** An entry of the urgency list: a character or a PR of a house. */
-export type Entry = Waiting | PrEntry;
-
-/** The character entries of `list`: what the castle queue and the Morning button read. Space walks every entry. */
-export const characterEntries = (list: Entry[]): Waiting[] => list.filter((e): e is Waiting => e.kind === "character");
+import { alertsOf, characters, type Entry, type Heard, type Waiting } from "./urgency.ts";
 
 const MUTE_KEY = "funtown-muted";
 const TOAST_MS = 8000;
-/** The needs that hold a card; every `Card["kind"]` must be listed. */
-const CARD_KINDS: Record<Card["kind"], true> = { permission: true, question: true, plan: true };
-
-/** What a needs_you character waits for, in words: "stuck: <reason>", the card kind, or "waiting". */
-export const needOf = (c: Character): string => (c.needs === "stuck" ? `stuck: ${c.reason ?? "error"}` : c.needs) ?? "waiting";
-
-/** Whether a stuck character is stuck on a rate limit, which stops every session at once. */
-const rateLimited = (c: Character) => c.needs === "stuck" && c.reason === "rate limit";
-
-/** The tier of a needs_you character: a turn ended or a rate limit is quiet (4), other stuck is 2, everything else asks (1). */
-const tierOf = (c: Character): Tier => (c.needs === "turn ended" || rateLimited(c) ? 4 : c.needs === "stuck" ? 2 : 1);
-
-/**
- * The place of each kind of entry inside its tier, lower first. Tier 1 puts a card before another ask; tier 4 puts
- * a fire under fog, then a rate limit, then a PR with the Queen's review ready, then another waiting PR, then a
- * resting lead. Tiers 2 and 3 have one place each.
- */
-const RANK = { card: 0, ask: 1, stuck: 0, burning: 0, fogFire: 0, rateLimit: 1, readyReview: 2, waitingPr: 3, resting: 4 } as const;
-
-/** The place inside its tier of a needs_you character. */
-const rankOf = (c: Character, tier: Tier): number =>
-  tier === 1 ? (c.needs !== undefined && c.needs in CARD_KINDS ? RANK.card : RANK.ask) : tier === 4 ? (rateLimited(c) ? RANK.rateLimit : RANK.resting) : RANK.stuck;
-
-/** Every character (lead or subagent) of `town`, in the town's order, with its house and its lead's id. */
-function* characters(town: Town | null): Generator<{ c: Character; house: House; lead: string }> {
-  for (const house of town?.houses ?? []) for (const lead of house.leads) for (const c of [lead, ...lead.subagents]) yield { c, house, lead: lead.id };
-}
-
-/**
- * Everything of `town` that needs the user, in strict tiers (ADR 0006): 1 asks, 2 stuck, 3 burning houses, 4 quiet
- * (a fire under fog, a rate limit, waiting PRs, resting leads), oldest first within a tier. `now` is the page's clock.
- */
-export function urgencyList(town: Town | null, now: number): Entry[] {
-  const list: { w: Entry; rank: number }[] = [];
-  for (const { c, house, lead } of characters(town)) {
-    if (c.stage !== "needs_you") continue;
-    const tier = tierOf(c);
-    const w: Waiting = { kind: "character", key: `${lead}/${c.id}`, lead, id: c.id, project: house.project, cwd: house.cwd, name: c.name, need: needOf(c), since: c.since ?? Infinity, tier };
-    list.push({ w, rank: rankOf(c, tier) });
-  }
-  for (const house of town?.houses ?? []) {
-    const glance = glanceOf(house, now);
-    const entry = (p: Parcel, tier: 3 | 4, need: string, since: number): PrEntry =>
-      ({ kind: "pr", key: `${house.cwd}#${p.number}`, project: house.project, cwd: house.cwd, number: p.number, title: p.title, need, since, tier });
-    // A fire under fog may be out of date: it is quiet, and the first of the quiet.
-    if (glance.fire === "burning") {
-      const oldest = glance.red[0];
-      list.push(
-        glance.fog
-          ? { w: entry(oldest, 4, FIRE_UNDER_FOG, oldest.redAt ?? Infinity), rank: RANK.fogFire }
-          : { w: entry(oldest, 3, "burning: checks failed", oldest.redAt ?? Infinity), rank: RANK.burning },
-      );
-    }
-    // Among the waiting PRs a ready review goes first; the rest keep house order and the house's PR order.
-    for (const p of glance.waiting) list.push({ w: entry(p, 4, WAITS, Infinity), rank: p.review?.state === "ready" ? RANK.readyReview : RANK.waitingPr });
-  }
-  // `since` is Infinity when unknown: two unknowns tie (Infinity - Infinity is NaN) and keep the town's order.
-  const older = (a: number, b: number) => (a === b ? 0 : a - b);
-  return list.sort((a, b) => a.w.tier - b.w.tier || a.rank - b.rank || older(a.w.since, b.w.since)).map((x) => x.w);
-}
 
 /** A character with a letter, and where to find it: what M walks. */
 export type Lettered = Pick<Waiting, "key" | "lead" | "id" | "cwd">;
@@ -176,28 +98,23 @@ export function useMute(): [boolean, () => void] {
 }
 
 /**
- * Calls the sound, toast and system notification for each loud entry (tier 1, 2 or 3) that joins the
- * urgency list (new, or with a changed `since`) after the first town arrives. `loaded` is false before it
- * and while the page has lost the server: then nothing alerts and what was seen stays. Quiet entries (tier 4)
- * never alert, and one that turns loud later joins then. Never moves focus.
- * Gives the toasts to show and a way to drop one.
+ * Calls the sound, toast and system notification for each entry `alertsOf` gives (the app's rule too). `loaded` is
+ * false before the first town and while the page has lost the server. Never moves focus. Gives the toasts to show and
+ * a way to drop one.
  */
 export function useAlerts(waiting: Entry[], loaded: boolean, muted: boolean, open: (w: Entry) => void) {
-  const seen = useRef<Map<string, number> | null>(null);
+  const heard = useRef<Heard | null>(null);
   const [toasts, setToasts] = useState<Entry[]>([]);
   useEffect(() => {
-    if (!loaded) return;
-    const before = seen.current;
-    const loud = waiting.filter((w) => w.tier < 4);
-    seen.current = new Map(loud.map((w) => [w.key, w.since]));
-    if (!before) return;
-    for (const w of loud) {
-      if (before.get(w.key) === w.since) continue;
+    const { alert, seen } = alertsOf(heard.current, waiting, loaded);
+    heard.current = seen;
+    for (const w of alert) {
       if (!muted) chime(w.project);
       setToasts((all) => [...all.filter((t) => t.key !== w.key), w]);
       setTimeout(() => setToasts((all) => all.filter((t) => t !== w)), TOAST_MS);
       try {
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        // Inside the app the app posts the system alert, so the page posts none.
+        if (!inApp() && typeof Notification !== "undefined" && Notification.permission === "granted") {
           const say = wordsOf(w);
           const n = new Notification(say.title, { body: say.body });
           n.onclick = () => {
@@ -262,7 +179,7 @@ export function Toasts({ toasts, onOpen }: { toasts: Entry[]; onOpen: (w: Entry)
 /** Header button asking for system-notification permission; hidden once decided or unsupported. */
 export function NotifyButton() {
   const [permission, setPermission] = useState(() => (typeof Notification === "undefined" ? "unsupported" : Notification.permission));
-  if (permission !== "default") return null;
+  if (permission !== "default" || inApp()) return null;
   return (
     <button
       type="button"

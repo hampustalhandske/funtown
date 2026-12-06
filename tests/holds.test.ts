@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vitest";
-import { cardsWhere, connectPage, CWD, evAt as ev, held, hold, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere, type Json } from "./helpers.ts";
+import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere, type Json } from "./helpers.ts";
 
 const BG = "bg111111-0000-4000-8000-000000000000";
 
@@ -18,8 +18,7 @@ const QUESTIONS = {
 
 /** A server with a terminal lead `s1` and a background lead BG (both listed) and a page connected to it. */
 async function room(opts: Parameters<typeof start>[0] = {}) {
-  const s = await start({ pollMs: 60_000, ...opts });
-  s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]);
+  const s = await start({ fake: fakeClaude().list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]), pollMs: 60_000, ...opts });
   await townWhere(s.url, (t) => leadsOf(t).length === 2);
   const token = await tokenOf(s.url);
   connectPage(s.url);

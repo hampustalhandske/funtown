@@ -1,7 +1,8 @@
 import { lazy, Suspense, useState } from "react";
 import type { Morning, Town } from "../../server/types.ts";
 import { LazyBoundary } from "./LazyBoundary.tsx";
-import { characterEntries, waited, type Entry, type Waiting } from "./needs.tsx";
+import { waited } from "./needs.tsx";
+import { characterEntries, type Entry, type Waiting } from "./urgency.ts";
 import { funtownToken } from "./token.ts";
 
 // The Markdown renderer loads only when a letter is shown, keeping it out of the first page load.

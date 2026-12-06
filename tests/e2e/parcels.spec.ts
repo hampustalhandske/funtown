@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Vector3 } from "three";
 import type { Town } from "../../server/types.ts";
-import { urgencyList } from "../../web/src/needs.tsx";
+import { urgencyList } from "../../web/src/urgency.ts";
 import { groundHeight } from "../../web/src/town/island.ts";
 import { layout, type Placed } from "../../web/src/town/layout.ts";
 import { PARCEL } from "../../web/src/town/parcels.ts";

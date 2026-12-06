@@ -1,10 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef, type FormEvent } from "react";
 import type { Card, Character, House, Lead, Parcel, Stage, Town } from "../../server/types.ts";
 import { AnswerCard, LetterById } from "./AnswerCard.tsx";
+import { keepApp } from "./app-query.ts";
 import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
-import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, urgencyList, useNow, waited, type Entry, type Lettered } from "./needs.tsx";
+import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
+import { urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk } from "./keys.ts";
 import { FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
@@ -667,6 +669,39 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, current, toasts, drop };
 }
 
+/** The key `#need=<key>` in the page's address names, or null when the address holds none ("" when it can't be decoded). */
+function hashedNeed(): string | null {
+  const match = /^#need=(.*)$/.exec(location.hash);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    // A malformed link opens nothing: "" is no entry's key, and the hash is still taken off.
+    return "";
+  }
+}
+
+/**
+ * Opens, with `open`, the urgency entry `#need=<key>` names: once the first town has arrived, and on each later hash
+ * change. Then takes `#need=` off the address (path and query kept); a key `waiting` doesn't hold opens nothing and goes
+ * the same way.
+ */
+export function useNeedLink(town: Town | null, waiting: Entry[], open: (entry: Entry) => void): void {
+  const [key, setKey] = useState(hashedNeed);
+  useEffect(() => {
+    const onHash = () => setKey((before) => hashedNeed() ?? before);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (key === null || !town) return;
+    const entry = waiting.find((w) => w.key === key);
+    if (entry) open(entry);
+    if (hashedNeed() !== null) history.replaceState(null, "", location.pathname + location.search);
+    setKey(null);
+  }, [key, town, waiting, open]);
+}
+
 /**
  * The keys both pages share: Space walks `waiting` (characters and PRs) and M the letters of `town`, from the pane
  * `current` (`lead/id` or `<cwd>#<number>`), each opening with `open`; L loads `flip`, the other page; ? opens the key
@@ -675,7 +710,7 @@ export function useSelection(town: Town | null, lostAt: number | null) {
 export function usePageKeys(town: Town | null, waiting: Entry[], current: string | null, open: (entry: Lettered | Entry) => void, flip: string) {
   useWalk(waiting, current, open);
   useLetterKey(town, current, open);
-  useKey("l", () => location.assign(flip));
+  useKey("l", () => location.assign(keepApp(flip)));
   return useKeySheet();
 }
 
@@ -693,6 +728,7 @@ export function App() {
   const [town, restarted, lostAt] = useTown();
   const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, current, toasts, drop } = useSelection(town, lostAt);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openWaiting, "/");
+  useNeedLink(town, waiting, openWaiting);
   // The selection when each New session was clicked; a session opens itself only if that is still it (or nothing is open).
   const selectionNow = useRef(selection);
   selectionNow.current = selection;
@@ -747,7 +783,7 @@ export function App() {
     <>
       <header>
         <h1>Funtown</h1>
-        <a href="/" aria-label="Town" title="Town (L)">🏘️</a>
+        <a href={keepApp("/")} aria-label="Town" title="Town (L)">🏘️</a>
         <button type="button" aria-label="Key sheet" title="Key sheet (?)" onClick={showSheet}>⌨️</button>
         <button type="button" aria-pressed={muted} onClick={toggleMute}>
           {muted ? "Unmute" : "Mute"}

@@ -75,8 +75,9 @@ function minimalPage(): string {
 
 /**
  * Starts a server on a free port with a fake `claude` (never the real one), also used as its
- * `gh` unless one is given, polling every `pollMs` (default 100). `fake.list(...)` before or
- * after steers what it lists, `fake.prs(...)` the PRs. Closed after each test.
+ * `gh` unless one is given, polling every `pollMs` (default 100). `fake.list(...)` steers what it
+ * lists, `fake.prs(...)` the PRs; with a long `pollMs`, list on a `fake` passed in, before the
+ * start, or the first poll may read the list before it is written. Closed after each test.
  */
 export async function start(opts: StartOptions & { fake?: FakeClaude } = {}): Promise<Server> {
   const { fake = fakeClaude(), ...rest } = opts;

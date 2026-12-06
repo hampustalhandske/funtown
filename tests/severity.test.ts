@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { connectPage, CWD, ev, held as holding, leadsOf, listed, listedBg, sleep, start, townWhere, type Json } from "./helpers.ts";
+import { connectPage, CWD, ev, fakeClaude, held as holding, leadsOf, listed, listedBg, sleep, start, townWhere, type Json } from "./helpers.ts";
 
 const BG = "bg111111-0000-4000-8000-000000000000";
 
 /** A server with a terminal lead `s1` and a background lead BG, both listed, and a page connected. */
 async function room() {
-  const s = await start({ pollMs: 60_000 });
-  s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]);
+  const s = await start({ fake: fakeClaude().list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]), pollMs: 60_000 });
   await townWhere(s.url, (t) => leadsOf(t).length === 2);
   connectPage(s.url);
   await sleep(50);

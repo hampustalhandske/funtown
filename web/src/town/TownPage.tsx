@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Character, House, Town } from "../../../server/types.ts";
-import { AddProject, checkWords, houseState, Panel, post, PrPane, removeProject, stewardOf, usePageKeys, useSelection, useTown } from "../App.tsx";
+import { AddProject, checkWords, houseState, Panel, post, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
+import { keepApp } from "../app-query.ts";
 import { fogLabel, glanceOf } from "../glance.ts";
 import { KeySheet } from "../KeySheet.tsx";
 import { useKey, useLayer } from "../keys.ts";
 import { MorningButton } from "../Morning.tsx";
 import { SwitchButton, type OpenSession } from "../Switch.tsx";
-import { needOf, NotifyButton, Toasts, type Entry, type Lettered } from "../needs.tsx";
+import { NotifyButton, Toasts, type Lettered } from "../needs.tsx";
+import { needOf, type Entry } from "../urgency.ts";
 import { boardOf, interior, type Board, type InPlaced } from "./interior.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
 import { useDeparted } from "./Folk.tsx";
@@ -237,6 +239,7 @@ export function TownPage() {
   const at = classroom?.cwd ?? (hasMark ? marked : null);
   const workHref = at === null ? "/work.html" : workLink(at);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openAndMark, workHref);
+  useNeedLink(town, waiting, openAndMark);
   const shown = lead && house && selected;
   useLayer("classroom", showing, () => go(null));
 
@@ -320,7 +323,7 @@ export function TownPage() {
         {fog && <span className="icon fog" role="img" aria-label={fogLabel(fog)} title={fogLabel(fog)}>{ICONS.blind}</span>}
         <span className="slot" title="Morning">{ICONS.morning}<MorningButton aria-label="Morning" waiting={waiting} town={town} onOpen={openWaiting} /></span>
         {classroom && <button type="button" className="icon" aria-label="Back to town" title="Back to town" onClick={() => go(null)}>{ICONS.back}</button>}
-        <a className="icon" href={workHref} aria-label="Work view" title="Work view (L)">{ICONS.work}</a>
+        <a className="icon" href={keepApp(workHref)} aria-label="Work view" title="Work view (L)">{ICONS.work}</a>
         <button type="button" className="icon" aria-label="Key sheet" title="Key sheet (?)" onClick={showSheet}>{ICONS.keys}</button>
         <button
           type="button"

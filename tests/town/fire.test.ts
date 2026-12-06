@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { House, Lead, Parcel, Town } from "../../server/types.ts";
-import { urgencyList } from "../../web/src/needs.tsx";
+import { urgencyList } from "../../web/src/urgency.ts";
 import { bucketOf, LOOKS, roofOf, splashOf } from "../../web/src/town/fire.ts";
 import { groundHeight } from "../../web/src/town/island.ts";
 import { actOf } from "../../web/src/town/acts.ts";
