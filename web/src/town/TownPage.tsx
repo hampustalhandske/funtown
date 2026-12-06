@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Character, House, Town } from "../../../server/types.ts";
+import type { Character, House, Station, Town } from "../../../server/types.ts";
 import { AddProject, checkWords, houseState, Panel, post, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
 import { keepApp } from "../app-query.ts";
 import { fogLabel, glanceOf } from "../glance.ts";
@@ -10,6 +10,7 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
+import { useSeats } from "./Classroom.tsx";
 import { linesOf } from "./board-words.ts";
 import { boardOf } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
@@ -32,6 +33,11 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ([
 
 /** Where a character in the line stands, in words: at the table or its place in the line, and whether it waves the flag. */
 const lineWords = ({ place, flag }: InLine) => [place === 0 ? "at the table" : `in the line, ${ordinal(place + 1)}`, ...(flag === "wave" ? ["waving the flag"] : [])];
+
+/** Where a worker in a room works, in words for the room's list. */
+const STATION_WORDS: Record<Station, string> = {
+  bench: "at the bench", "test-bench": "at the test bench", bookshelf: "at the bookshelf", inspection: "at inspection", planning: "at the planning table",
+};
 
 /** A character's stage in words: working, done, stuck with its reason, or what it needs from you. */
 const stageWords = (c: Character) => (c.stage !== "needs_you" ? c.stage : c.needs === "stuck" ? needOf(c) : `needs you: ${needOf(c)}`);
@@ -105,9 +111,10 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
   const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
   const walking = walkWords(gait);
+  const station = "station" in p ? [STATION_WORDS[p.station], ...(p.standing ? ["standing"] : [])] : [];
   // A folk inside its house is not on the screen; the list still keeps it, and says so unless it is walking out or in.
   const inside = "pose" in p && p.pose === "inside" && gait === undefined;
-  const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : [])].map((w) => `, ${w}`).join("");
+  const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : []), ...station].map((w) => `, ${w}`).join("");
   return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
 }
 
@@ -291,12 +298,14 @@ export function TownPage() {
     [go, openParcel, setSelection],
   );
 
+  // Where the room's workers sit, kept while the room shows.
+  const seats = useSeats(classroom);
   // The board is judged again once a minute, for the file's age, and whenever the house or its cards change.
   const minute = useNow(60_000);
   const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
   const inside = useMemo(
-    () => (classroom ? { house: classroom, placed: interior(classroom), board: boardOf(classroom, carded, minute), pressed, onPress: togglePress, name, onPick: pick } : undefined),
-    [classroom, carded, minute, pressed, togglePress, name, pick],
+    () => (classroom ? { house: classroom, placed: interior(classroom, seats), board: boardOf(classroom, carded, minute), pressed, onPress: togglePress, name, onPick: pick } : undefined),
+    [classroom, seats, carded, minute, pressed, togglePress, name, pick],
   );
 
   return (

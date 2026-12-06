@@ -145,6 +145,52 @@ test("the_classroom_holds_this_houses_leads_working_subagents_and_parcels_and_no
   await expect(item(page, /lead-4/)).toHaveCount(0);
 });
 
+/** The demo house with lead-1's `workers` and nothing else. */
+const withWorkers = (...workers: unknown[]) => {
+  const s = state();
+  s.houses[0].leads = [lead("s1", "lead-1", {}, workers)];
+  return s;
+};
+
+test("the_rooms_list_names_each_workers_station_and_says_standing_for_one_past_the_stools", async ({ page }) => {
+  // Catches a list that says nothing of where a worker is, or one that hides that a full station's next comer stands.
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`, withWorkers(
+    sub("w1", "Builder-1", "implementer"), sub("w2", "Tester-1", "test-writer"), sub("w3", "Reader-1", "Explore"),
+    sub("w4", "Planner-1", "Plan"), sub("w5", "Checker-1", "ui-reviewer"),
+    sub("w6", "Helper-1", "general-purpose"), sub("w7", "Helper-2", "general-purpose"), sub("w8", "Helper-3", "claude"),
+  ));
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the bench$/);
+  await expect(item(page, /Tester-1/)).toHaveAccessibleName(/, at the test bench$/);
+  await expect(item(page, /Reader-1/)).toHaveAccessibleName(/, at the bookshelf$/);
+  await expect(item(page, /Planner-1/)).toHaveAccessibleName(/, at the planning table$/);
+  await expect(item(page, /Checker-1/)).toHaveAccessibleName(/, at inspection$/);
+  await expect(item(page, /Helper-2/)).toHaveAccessibleName(/, at the bench$/);
+  await expect(item(page, /Helper-3/)).toHaveAccessibleName(/, at the bench, standing$/);
+});
+
+test("an_implementer_that_edits_a_test_stays_at_the_bench_for_its_20_s_then_moves_to_the_test_bench", async ({ page }) => {
+  // Catches a worker that jumps at once on every edit, and one that never moves because nothing draws the room again when its stay is over.
+  const start = new Date(2026, 10, 28, 14, 0, 0);
+  await page.clock.install({ time: start });
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withWorkers());
+  // The clock stands still from here; the implementer comes in now, so its 20 s count from this moment.
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  const builder = (edit: string) => sub("w1", "Builder-1", "implementer", { edit });
+  stream.send(withWorkers(builder("code")));
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the bench$/);
+  await page.clock.runFor(5000);
+  stream.send(withWorkers(builder("test"), sub("w2", "Helper-1", "claude")));
+  await expect(item(page, /Helper-1/), "the edit has arrived").toHaveCount(1);
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the bench$/);
+  // No state comes after this one, so only the room's own timer can move the implementer.
+  stream.lose();
+  await page.waitForEvent("requestfailed");
+  await page.clock.runFor(14_000);
+  await expect(item(page, /Builder-1/), "19 s in").toHaveAccessibleName(/, at the bench$/);
+  await page.clock.runFor(1500);
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the test bench$/);
+});
+
 test("an_empty_classroom_still_opens_with_a_canvas_and_offers_nothing_to_click_but_its_board_because_the_observer_is_not_a_button", async ({ page }) => {
   const empty = state();
   empty.houses[0].leads = [];

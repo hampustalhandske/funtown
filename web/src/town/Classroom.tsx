@@ -3,8 +3,10 @@ import { CanvasTexture, SRGBColorSpace } from "three";
 import type { Avatar } from "./kit/avatars.ts";
 import type { HatKind } from "./kit/palette.ts";
 import { Figure } from "./kit/parts.tsx";
-import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
-import { AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, FRONT, LEAVE_MS, OBSERVER, PRESSED, PRESS_MS, drawn, type Drawn, type InPlaced } from "./interior.ts";
+import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
+import {
+  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, FRONT, LEAVE_MS, OBSERVER, PRESSED, PRESS_MS, drawn, nextMoveAt, seatsAfter, type Drawn, type InPlaced, type Seats,
+} from "./interior.ts";
 import { paintBoard } from "./board-paint.ts";
 import { FONT } from "./board-press-paint.ts";
 import { coinAt, piecesOf } from "./board-pieces.ts";
@@ -67,7 +69,7 @@ const COIN_PLATE = 0.4;
 const plateHeight = (p: InPlaced) =>
   p.kind === "hat" ? (p.pose === "queue" ? 2.2 : 1.7) : p.kind === "lead" ? (p.pose === "queue" ? 2.7 : 2.3) : 1.8;
 
-/** A subagent at its desk: nodding when working or asking (the crown on the board is the one sign), askew with stars when stuck. */
+/** A worker on its stool: nodding when working or asking (the crown on the board is the one sign), askew with stars when stuck. */
 function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind }) {
   if (pose === "stuck") {
     return <group rotation={[0, 0, 0.3]}><SeatedFigure colour={colour} hat={hat}><Dizzy /></SeatedFigure></group>;
@@ -130,7 +132,7 @@ function BoardFace({ picture, words, pressed, onPress, onHover }: { picture: Pic
 
 /**
  * The king, you: at the back of the aisle facing the board, or at the board after the press. The walk goes by way of the
- * aisle's end (which keeps clear of the desks) and takes `PRESS_MS` whichever way it goes, in the gait every walker in the
+ * aisle's end (which keeps clear of the stations) and takes `PRESS_MS` whichever way it goes, in the gait every walker in the
  * town has (`Mover`).
  */
 function King({ look, pressed }: { look: Avatar; pressed: boolean }) {
@@ -148,6 +150,28 @@ function King({ look, pressed }: { look: Avatar; pressed: boolean }) {
   return <Mover to={to} speed={KING_SPEED} facing={Math.PI}><Bob speed={1.2}><Figure colour={look.coat} hat={look.hat} skin={look.skin} /></Bob></Mover>;
 }
 
+/**
+ * The seats of `house`'s room (`seatsAfter`), kept from one state to the next while the same house is shown, and worked
+ * out afresh when another is (everyone at once in their places). It renders again when the next waiting move comes due.
+ */
+export function useSeats(house: House | undefined): Seats {
+  const kept = useRef<{ cwd?: string; seats: Seats }>({ seats: {} });
+  const [tick, redraw] = useState(0);
+  // `tick` is the clock reaching a waiting move.
+  const seats = useMemo(
+    () => (house ? seatsAfter(kept.current.cwd === house.cwd ? kept.current.seats : {}, house, Date.now()) : {}),
+    [house, tick],
+  );
+  kept.current = { cwd: house?.cwd, seats };
+  const due = house ? nextMoveAt(seats, house, Date.now()) : Infinity;
+  useEffect(() => {
+    if (due === Infinity) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), due - Date.now());
+    return () => clearTimeout(timer);
+  }, [due, tick]);
+  return seats;
+}
+
 /** `value`, held as the same object while it stays the same by value (its JSON), so what is built from it is built only when it truly changes. */
 function useByValue<T>(value: T): T {
   const kept = useRef(value);
@@ -156,10 +180,10 @@ function useByValue<T>(value: T): T {
 }
 
 /**
- * A house's classroom: leads at the front, subagents at desks, the whiteboard behind with its clay pieces (the cap, the crown, a coin
+ * A house's classroom: leads at the front, workers at their stations along the walls (`useSeats`), the whiteboard behind with its clay pieces (the cap, the crown, a coin
  * for each open PR, the chest) and the observer at the back.
  * Whoever is there when the room first shows stands at their place; a lead or subagent that comes later walks in from the door,
- * and one that goes walks to the door, out of reach of the pointer, and is dropped `LEAVE_MS` after it went. Desks stay at their seats; only the figures walk.
+ * and one that goes walks to the door, out of reach of the pointer, and is dropped `LEAVE_MS` after it went. A worker that changes station walks there.
  */
 export function Classroom({ placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const room = useMemo(() => roomOf(placed), [placed]);
@@ -204,9 +228,10 @@ export function Classroom({ placed, board: given, pressed, onPress, name, onPick
       case "lead":
         return <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={0}>{pick(p, <group scale={LEAD_SCALE}><Body pose={p.pose} colour={p.colour} hat="cap" /></group>)}</Mover>;
       case "hat":
+        // A worker faces its station, on the wall beside it.
         return (
-          <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={Math.PI}>
-            {pick(p, <Pupil pose={p.pose} colour={p.colour} hat={p.hat} />)}
+          <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={p.at.x < 0 ? -Math.PI / 2 : Math.PI / 2}>
+            {pick(p, p.standing ? <Body pose={p.pose} colour={p.colour} hat={p.hat} /> : <Pupil pose={p.pose} colour={p.colour} hat={p.hat} />)}
           </Mover>
         );
     }
@@ -236,11 +261,6 @@ export function Classroom({ placed, board: given, pressed, onPress, name, onPick
       <BoardFace picture={picture} words={words} pressed={pressed} onPress={onPress} onHover={onHover} />
       {placed.map((p) => p.kind === "lead" && p.at.z === FRONT.z && (
         <group key={`desk:${p.id}`} position={[p.at.x, 0, p.at.z - 0.9]}><TeacherDesk width={1.6} /></group>
-      ))}
-      {placed.map((p) => p.kind === "hat" && (
-        <group key={`desk:${keyOf(p)}`} position={[p.at.x, 0, p.at.z]} rotation-y={Math.PI}>
-          <Pick id={keyOf(p)} height={0} plate={null} onPick={() => onPick(p)} onHover={onHover}><StudentDesk /></Pick>
-        </group>
       ))}
       {shown.map((p) => <group key={keyOf(p)}>{thing(p)}</group>)}
     </>

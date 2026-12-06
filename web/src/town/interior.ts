@@ -1,11 +1,11 @@
-import type { House } from "../../../server/types.ts";
+import type { Character, House, Station } from "../../../server/types.ts";
 import { keyOf, poseOf, type Placed, type Pose, type Spot } from "./layout.ts";
 import { colourFor, hatFor, type HatKind } from "./kit/palette.ts";
 
 /** A place in a classroom; +z faces the camera, the front of the room (leads, whiteboard) is at -z. */
 export type InPlaced =
   | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot }
-  | { kind: "hat"; id: string; lead: string; colour: string; hat: HatKind; pose: Pose; at: Spot }
+  | { kind: "hat"; id: string; lead: string; colour: string; hat: HatKind; pose: Pose; at: Spot; station: Station; standing: boolean }
   | { kind: "parcel"; cwd: string; number: number }
   | { kind: "observer"; at: Spot };
 /** A place as drawn: a figure that has left carries the time it started to (`leftAt`). */
@@ -39,42 +39,141 @@ export const LEAVE_MS = 2500;
 /** Just inside the room's door, on the right wall near the back: where figures come in and leave. */
 export const DOOR: Spot = { x: 5.1, z: 3.4 };
 
-/** Leads stand in a column along the room's front left, then one along the front right, each `LEADS_PER_COLUMN` deep, going back from the front. */
-const LEADS_PER_COLUMN = 3;
-const LEAD_ROW = 1;
-const DESKS_PER_ROW = 4;
-const DESK_GAP = 1.5;
-const ROW_GAP = 1.5;
-const FIRST_ROW = 0;
-
-/** The i-th lead: the left column fills first, then the right, then the left goes on further back. */
-const leadSpot = (i: number): Spot => ({
-  x: Math.floor(i / LEADS_PER_COLUMN) % 2 === 0 ? FRONT.x : -FRONT.x,
-  z: FRONT.z + LEAD_ROW * ((i % LEADS_PER_COLUMN) + LEADS_PER_COLUMN * Math.floor(i / (2 * LEADS_PER_COLUMN))),
-});
-/** The k-th student desk: rows of four facing the front, the first row nearest it, the columns centred (never on the aisle at x = 0). */
-const deskSpot = (k: number): Spot => ({
-  x: (k % DESKS_PER_ROW - (DESKS_PER_ROW - 1) / 2) * DESK_GAP,
-  z: FIRST_ROW + ROW_GAP * Math.floor(k / DESKS_PER_ROW),
-});
+/** The stations whose agent types are named exactly, by the last part of the type after any `:`, as Claude Code sends it. */
+const BY_NAME = new Map<string, Station>([
+  ["test-writer", "test-bench"],
+  ...["explorer", "Explore", "web-fetch", "cite-check", "claude-code-guide"].map((name): [string, Station] => [name, "bookshelf"]),
+  ["Plan", "planning"],
+  ["qa-spec", "inspection"],
+  ["simplifier", "inspection"],
+]);
 
 /**
- * Where everyone in `house` stands: its leads in columns at the front left and right in its colour, their
- * subagents at desks in rows of four facing the front (each lead's consecutive, in house order),
- * every open parcel (drawn as a coin on the board, with no spot on the floor: its place is what the coin is picked and
- * hovered as, and its button in the accessible list), and the observer at the back of the aisle. Done subagents are
- * not placed; a needs-you or stuck subagent keeps its desk with its pose.
- * Pure: the same House always gives the same places.
+ * Where worker `c` wants to work: the server's `station` (from the phase file) first; for an implementer, the test bench
+ * after a test edit and the bench otherwise; else the role table: an exact name, any type with "review" in it (any case) at
+ * inspection, and every other type, or none, at the bench (a "merge" type among them).
  */
-export function interior(house: House): InPlaced[] {
+export function wantedStation(c: Character): Station {
+  if (c.station) return c.station;
+  const name = c.role?.split(":").pop() ?? "";
+  if (name === "implementer") return c.edit === "test" ? "test-bench" : "bench";
+  return BY_NAME.get(name) ?? (/review/i.test(name) ? "inspection" : "bench");
+}
+
+/** How long a worker stays at a station before it moves to another. */
+export const MIN_STAY_MS = 20_000;
+/** A worker's seat: its station, its place there (`STOOLS` stools first, then the standing places) and when it came there. */
+export type Seat = { station: Station; index: number; since: number };
+/** Every working subagent's seat in a room, by its id. */
+export type Seats = Readonly<Record<string, Seat>>;
+
+/** The house's subagents that are not done, in house order: the room's workers. */
+const workersOf = (house: House): Character[] => house.leads.flatMap((lead) => lead.subagents.filter((sub) => sub.stage !== "done"));
+
+/** When worker `c` in `seat` may move to the station it wants, or Infinity when it stays: it wants none, or it asks or is stuck. */
+const dueAt = (c: Character, seat: Seat): number =>
+  c.stage === "working" && wantedStation(c) !== seat.station ? seat.since + MIN_STAY_MS : Infinity;
+
+/**
+ * The room's seats at `now`, after `before` (`{}` for a room just opened, which seats everyone at once): a newcomer takes the
+ * lowest free index at the station it wants, a worker gone or done is dropped and its place stays free (nobody shifts up),
+ * and a worker that wants another station moves there, to the lowest free index, once it has been where it is for
+ * `MIN_STAY_MS`, unless it asks or is stuck. Pure.
+ */
+export function seatsAfter(before: Seats, house: House, now: number): Seats {
+  const workers = workersOf(house);
+  const seats: Record<string, Seat> = {};
+  for (const c of workers) if (before[c.id]) seats[c.id] = before[c.id];
+  const take = (station: Station): Seat => {
+    const taken = new Set(Object.values(seats).filter((s) => s.station === station).map((s) => s.index));
+    let index = 0;
+    while (taken.has(index)) index++;
+    return { station, index, since: now };
+  };
+  for (const c of workers) {
+    const seat = seats[c.id];
+    if (seat && dueAt(c, seat) > now) continue;
+    delete seats[c.id];
+    seats[c.id] = take(wantedStation(c));
+  }
+  return seats;
+}
+
+/** When the first waiting move among `seats` comes due (never before `now`), so the room is drawn again then; Infinity with none. Pure. */
+export function nextMoveAt(seats: Seats, house: House, now: number): number {
+  const due = Math.min(...workersOf(house).map((c) => (seats[c.id] ? dueAt(c, seats[c.id]) : Infinity)));
+  return due === Infinity ? due : Math.max(now, due);
+}
+
+/** How many stools each station has; its next comers stand. */
+export const STOOLS = 3;
+/** How far the stools stand from the room's middle line, how far apart along the wall, and how far each standing row is from the one before, toward the aisle. */
+const STOOL_X = 4.1;
+const STOOL_GAP = 0.6;
+const STANDING_ROW = 0.55;
+const STANDING_ROWS = 2;
+
+/**
+ * Where a station's crowd stands: its first standing place, the step to the next in a row of `STOOLS`, and the step to the
+ * next row. Rows run beside the stools, one behind the other toward the aisle.
+ */
+type Standing = { at: Spot; along: Spot; row: Spot };
+const behind = (wall: -1 | 1, z: number): Standing => ({ at: { x: wall * (STOOL_X - STANDING_ROW), z }, along: { x: 0, z: STOOL_GAP }, row: { x: -wall * STANDING_ROW, z: 0 } });
+
+/**
+ * Each station's wall (-1 the left, 1 the right), the depth of its frontmost stool and where its crowd stands: the bench and
+ * the test bench on the left wall behind the leads, the bookshelf, inspection and the planning table on the right, front to
+ * back, all within the floor the king's camera sees. The bookshelf's crowd stands in the front right corner, ahead of its
+ * stools and right of the board, since from the king's place a figure toward the aisle there hides the board's corner.
+ */
+const STATION_AT: Record<Station, { wall: -1 | 1; z: number; standing: Standing }> = {
+  bench: { wall: -1, z: -1.2, standing: behind(-1, -1.2) },
+  "test-bench": { wall: -1, z: 0.6, standing: behind(-1, 0.6) },
+  bookshelf: { wall: 1, z: -3, standing: { at: { x: 4.2, z: -3.6 }, along: { x: 0.5, z: 0 }, row: { x: 0, z: -0.6 } } },
+  inspection: { wall: 1, z: -1.2, standing: behind(1, -1.2) },
+  planning: { wall: 1, z: 0.6, standing: behind(1, 0.6) },
+};
+
+/**
+ * Place `index` at `station`: the stools along its wall first, then rows of `STOOLS` standing, `STANDING_ROWS` deep; a
+ * larger crowd stands in those rows again, each time a half step further back.
+ */
+export function placeOf(station: Station, index: number): { at: Spot; standing: boolean } {
+  const { wall, z, standing } = STATION_AT[station];
+  if (index < STOOLS) return { at: { x: wall * STOOL_X, z: z + index * STOOL_GAP }, standing: false };
+  const k = index - STOOLS;
+  const [row, along, round] = [Math.floor(k / STOOLS) % STANDING_ROWS, k % STOOLS, Math.floor(k / (STOOLS * STANDING_ROWS))];
+  const { at, along: a, row: r } = standing;
+  return { at: { x: at.x + along * a.x + row * r.x, z: at.z + along * a.z + row * r.z + (round * STOOL_GAP) / 2 }, standing: true };
+}
+
+/** Leads stand at the front left two deep, `LEAD_ROW` apart; a second column stands `LEAD_COLUMN` right of the first and half a row back, so it keeps clear of the board. */
+const LEAD_ROW = 1;
+const LEAD_COLUMN = 0.6;
+
+/** The i-th lead: the first column's two places, then the second's, then all four again a half row further back. */
+const leadSpot = (i: number): Spot => {
+  const [row, column, round] = [i % 2, Math.floor(i / 2) % 2, Math.floor(i / 4)];
+  return { x: FRONT.x + column * LEAD_COLUMN, z: FRONT.z + LEAD_ROW * (row + (column + round) / 2) };
+};
+
+/**
+ * Where everyone in `house` stands: its leads at the front left in its colour, each working subagent at its seat in
+ * `seats` (`seatsAfter`) with its station and whether it stands, every open parcel (drawn as a coin on the board, with no
+ * spot on the floor: its place is what the coin is picked and hovered as, and its button in the accessible list), and the
+ * observer at the back of the aisle. Done subagents, and any subagent `seats` has no seat for, are not placed; a
+ * needs-you or stuck subagent keeps its seat with its pose.
+ * Pure: the same House and seats always give the same places.
+ */
+export function interior(house: House, seats: Seats): InPlaced[] {
   const colour = colourFor(house.project);
   const placed: InPlaced[] = [];
   house.leads.forEach((lead, i) => placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: leadSpot(i) }));
-  let desk = 0;
   for (const lead of house.leads) {
     for (const sub of lead.subagents) {
-      if (sub.stage === "done") continue;
-      placed.push({ kind: "hat", id: sub.id, lead: lead.id, colour, hat: hatFor(sub.role), pose: poseOf(sub), at: deskSpot(desk++) });
+      const seat = seats[sub.id];
+      if (sub.stage === "done" || !seat) continue;
+      placed.push({ kind: "hat", id: sub.id, lead: lead.id, colour, hat: hatFor(sub.role), pose: poseOf(sub), station: seat.station, ...placeOf(seat.station, seat.index) });
     }
   }
   (house.parcels ?? []).forEach((parcel) => placed.push({ kind: "parcel", cwd: house.cwd, number: parcel.number }));
