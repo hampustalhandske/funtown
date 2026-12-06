@@ -1,10 +1,13 @@
 import { INK } from "./kit/clay.tsx";
+import { paintPress } from "./board-press-paint.ts";
+import { pressAt, SHRINK } from "./board-press.ts";
 import { FACE, partOf, ROAD, type Board, type Point } from "./trail.ts";
 
 /**
- * Paints the whiteboard's face at rest from the trail's model, in marker strokes on a 2D canvas of `FACE`'s size: the road,
- * stops, stones, gate, flag and X; a rolled-up blank map with no phase file; greyed and wiped by an eraser on an old file.
- * No words: those are the press's. The clay pieces (cap, crown, coins, chest) are drawn in 3D, not here.
+ * Paints the whiteboard's face from the trail's model, in marker strokes on a 2D canvas of `FACE`'s size: the road, stops,
+ * stones, gate, flag and X; a rolled-up blank map with no phase file; greyed and wiped by an eraser on an old file. At rest
+ * it has no words; pressed, the picture shrinks into the top and the words go below it (`board-press-paint.ts`).
+ * The clay pieces (cap, crown, coins, chest) are drawn in 3D, not here.
  */
 
 const PAPER = "#fbfaf6";
@@ -114,10 +117,8 @@ function oldFile(g: CanvasRenderingContext2D) {
   g.restore();
 }
 
-/** Paints `board` at rest onto `g`, a canvas of `FACE`'s size, over whatever was there. */
-export function paintBoard(g: CanvasRenderingContext2D, board: Board) {
-  g.fillStyle = PAPER;
-  g.fillRect(0, 0, FACE.width, FACE.height);
+/** Paints the picture itself, the face's whole width and height: what the board shows at rest. */
+function picture(g: CanvasRenderingContext2D, board: Board) {
   if (board.state === "none") {
     flag(g, board.flag, 150, board.colour);
     stroke(g, [{ x: board.flag.x + 20, y: board.flag.y - 10 }, { x: board.flag.x + 150, y: board.flag.y - 110 }, { x: board.flag.x + 270, y: board.flag.y - 150 }], { width: 20, colour: GREY, dash: [1, 40] });
@@ -153,5 +154,23 @@ export function paintBoard(g: CanvasRenderingContext2D, board: Board) {
     } else if (stop.state === "now") dot(g, stop, 62 * k, { fill: PAPER, colour: board.colour, width: 18 * k });
     else dot(g, stop, 30 * k, { fill: PAPER, colour: GREY, width: 9 * k });
   }
+}
+
+/**
+ * Paints `board` onto `g`, a canvas of `FACE`'s size, over whatever was there: at rest, or `pressed`, with the picture shrunk
+ * into the top and the words below it. The words are in the bundled font, which must be loaded before a pressed face is painted.
+ */
+export function paintBoard(g: CanvasRenderingContext2D, board: Board, pressed = false) {
+  g.fillStyle = PAPER;
+  g.fillRect(0, 0, FACE.width, FACE.height);
+  g.save();
+  if (pressed) {
+    const { x, y } = pressAt({ x: 0, y: 0 });
+    g.translate(x, y);
+    g.scale(SHRINK, SHRINK);
+  }
+  picture(g, board);
+  g.restore();
   if (board.state === "old") oldFile(g);
+  if (pressed) paintPress(g, board);
 }

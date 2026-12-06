@@ -1,7 +1,9 @@
 import { BOARD, BOARD_HEIGHT, BOARD_SIZE, FACE_Z, LEDGE_TOP, LEDGE_Z } from "./interior.ts";
 import { GOLD, QUEEN_TEAL } from "./colours.ts";
 import { PartList, type Part, type Vec } from "./parts.tsx";
+import { Matrix4 } from "three";
 import { TONES } from "./kit/clay.tsx";
+import { pressAt, PIECE_SCALE } from "./board-press.ts";
 import { FACE, type Board, type Coin, type Point } from "./trail.ts";
 
 /**
@@ -28,9 +30,9 @@ export function faceToWorld(p: Point): Vec {
 /** Where `x` across the face is along the ledge's top: the room's x, the ledge's top and the middle of its depth. */
 const ledgeAt = (x: number): Vec => [faceToWorld({ x, y: 0 })[0], LEDGE_TOP, LEDGE_Z];
 
-/** The middle of `coin`'s disc in the room: on the face, or standing on the ledge leaning on the board. */
-export function coinAt(coin: Coin): Vec {
-  if (coin.on === "face") return faceToWorld(coin);
+/** The middle of `coin`'s disc in the room: on the face (on the shrunk picture when `pressed`), or standing on the ledge leaning on the board. */
+export function coinAt(coin: Coin, pressed = false): Vec {
+  if (coin.on === "face") return faceToWorld(pressed ? pressAt(coin) : coin);
   const [x, y, z] = ledgeAt(coin.x);
   return [x, y + 0.2, z - 0.1];
 }
@@ -77,8 +79,8 @@ function crownOnFace(list: PartList, [x, lowY, z]: Vec) {
 }
 
 /** An open PR's coin: a rim in its check colour round a gold disc, with the Queen's teal seal at its upper right while her review is ready. */
-function coinOf(list: PartList, coin: Coin) {
-  const [x, y, z] = coinAt(coin);
+function coinOf(list: PartList, coin: Coin, pressed: boolean) {
+  const [x, y, z] = coinAt(coin, pressed);
   const tilt: Vec = coin.on === "face" ? FLAT : [Math.PI / 2 - 0.15, 0, 0];
   const front = 0.04;
   list.put("cyl", [x, y, z], { r: tilt, s: [0.36, 0.05, 0.36], c: coin.rim });
@@ -111,21 +113,36 @@ function heapOf(list: PartList, x: number, count: number) {
 /** The board's pieces by what they are, so each can be found (and tested) alone. */
 export type Pieces = Record<"cap" | "crown" | "coins" | "chest" | "heap", Part[]>;
 
+/** `parts` shrunk by `PIECE_SCALE` about `anchor`, the point on the face they mark. */
+function shrunk(parts: Part[], anchor: Vec): Part[] {
+  const [x, y, z] = anchor;
+  const about = new Matrix4().makeTranslation(x, y, z).multiply(new Matrix4().makeScale(PIECE_SCALE, PIECE_SCALE, PIECE_SCALE)).multiply(new Matrix4().makeTranslation(-x, -y, -z));
+  return parts.map((p) => ({ ...p, matrix: about.clone().multiply(p.matrix) }));
+}
+
 /**
  * Every clay piece `board` calls for, in the room's frame: the cap (on its stop, upright on the ledge, or fallen), the crown
  * when the model puts one, a coin for each open PR the model draws, the chest and its merged coins (none while the count is
- * unread). Coins and the chest are as bright on an old file as on a fresh one.
+ * unread). Coins and the chest are as bright on an old file as on a fresh one. `pressed`: the pieces on the face move onto
+ * the shrunk picture and shrink with it; the ones on the ledge stay.
  */
-export function piecesOf(board: Board): Pieces {
+export function piecesOf(board: Board, pressed = false): Pieces {
   const by = (draw: (list: PartList) => void) => {
     const list = new PartList().at(0, 0, 0);
     draw(list);
     return list.parts;
   };
+  /** The parts `draw` makes for a piece on the face at `at`, which is where they are shrunk about when pressed. */
+  const onFace = (at: Point, draw: (list: PartList, anchor: Vec) => void) => {
+    const anchor = faceToWorld(pressed ? pressAt(at) : at);
+    const parts = by((l) => draw(l, anchor));
+    return pressed ? shrunk(parts, anchor) : parts;
+  };
+  const { cap } = board;
   return {
-    cap: by((l) => (board.cap.on === "stop" ? capOnFace(l, faceToWorld(board.cap), board.colour) : board.cap.fallen ? capFallen(l, board.cap.x) : capParked(l, board.cap.x))),
-    crown: by((l) => board.crown && crownOnFace(l, faceToWorld(board.crown))),
-    coins: by((l) => board.coins.forEach((c) => coinOf(l, c))),
+    cap: cap.on === "stop" ? onFace(cap, (l, at) => capOnFace(l, at, board.colour)) : by((l) => (cap.fallen ? capFallen(l, cap.x) : capParked(l, cap.x))),
+    crown: board.crown ? onFace(board.crown, crownOnFace) : [],
+    coins: board.coins.flatMap((c) => (c.on === "face" ? onFace(c, (l) => coinOf(l, c, pressed)) : by((l) => coinOf(l, c, false)))),
     chest: by((l) => chestOf(l, board.chest.x)),
     heap: by((l) => heapOf(l, board.chest.x, board.chest.coins)),
   };

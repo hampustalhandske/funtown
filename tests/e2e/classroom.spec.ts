@@ -2,9 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
 import { frameCount, framesFrom, watchFrames } from "./frames.ts";
 import { Vector3 } from "three";
-import { coinAt } from "../../web/src/town/board-pieces.ts";
+import { coinAt, faceToWorld } from "../../web/src/town/board-pieces.ts";
 import { boardOf } from "../../web/src/town/trail.ts";
-import { kingsView } from "../../web/src/town/view.ts";
+import { boardView, kingsView } from "../../web/src/town/view.ts";
 import { askCard, pr, stubStream, visibleWords } from "./stream.ts";
 
 const claude = { version: "2.1.325", problems: [] };
@@ -145,13 +145,13 @@ test("the_classroom_holds_this_houses_leads_working_subagents_and_parcels_and_no
   await expect(item(page, /lead-4/)).toHaveCount(0);
 });
 
-test("an_empty_classroom_still_opens_with_a_canvas_and_offers_nothing_to_click_because_the_observer_is_not_a_button", async ({ page }) => {
+test("an_empty_classroom_still_opens_with_a_canvas_and_offers_nothing_to_click_but_its_board_because_the_observer_is_not_a_button", async ({ page }) => {
   const empty = state();
   empty.houses[0].leads = [];
   delete (empty.houses[0] as { parcels?: unknown }).parcels;
   await open(page, `/#in=${encodeURIComponent(DEMO)}`, empty);
   await inClassroom(page);
-  await expect(page.getByRole("list", { name: "Town" }).getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Town" }).getByRole("button")).toHaveText(["demo-app board"]);
   await expect(page.getByRole("listitem").first()).toBeAttached();
 });
 
@@ -342,4 +342,124 @@ test("a_coin_names_its_pr_on_hover_and_a_click_opens_the_pr_pane_and_prs_past_th
   await expect(page.locator(".plate", { hasText: `#${coin.number} PR ${coin.number}` })).toHaveCount(1);
   await page.mouse.click(x, y);
   await expect(page.getByRole("dialog", { name: `Pull request ${coin.number}` })).toBeVisible();
+});
+
+const boardButton = (page: Page) => page.getByRole("button", { name: "demo-app board" });
+const pressed = (page: Page, on: boolean) => expect(boardButton(page)).toHaveAttribute("aria-pressed", String(on));
+/** A point of the board's face (the trail model's pixels) on the screen, as `view` (the king's place, or the board view once the camera has arrived) sees it. */
+function onScreen(page: Page, view: typeof kingsView, p: { x: number; y: number }) {
+  const { width, height } = page.viewportSize()!;
+  const [x, y, z] = faceToWorld(p);
+  const v = new Vector3(x, y, z).project(view(width / height).camera);
+  return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
+}
+/** The top left of the face: bare board, clear of every piece, the king and the leads. */
+const BARE = { x: 150, y: 60 };
+/** The camera eases for about 3 s; the board view is reached after it. */
+const ARRIVED = 3500;
+
+test("a_click_on_the_board_and_enter_both_press_it_and_the_board_is_a_button_with_aria_pressed", async ({ page }) => {
+  // Catches a board that can be pressed only one way, or a pressed state the list never says.
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await showsBoard(page);
+  await pressed(page, false);
+  const at = onScreen(page, kingsView, BARE);
+  await page.waitForTimeout(800); // the camera is at its place after the first frame
+  await page.mouse.click(at.x, at.y);
+  await pressed(page, true);
+  await page.keyboard.press("Escape");
+  await pressed(page, false);
+  await inClassroom(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await boardButton(page).click();
+  await pressed(page, false);
+});
+
+test("enter_with_a_pr_pane_open_does_not_press_the_board", async ({ page }) => {
+  // Catches an Enter meant for a pane (or a card) that also walks the king up to the board.
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await showsBoard(page);
+  await item(page, /4217/).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 4217" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await pressed(page, false);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+});
+
+test("escape_closes_a_pane_then_the_press_then_the_room_and_a_second_click_on_the_board_closes_the_press", async ({ page }) => {
+  // Catches a press that is not its own layer: Esc leaving the room at once, or the press left up after the pane closes.
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await showsBoard(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await item(page, /4217/).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 4217" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await pressed(page, true);
+  await page.keyboard.press("Escape");
+  await pressed(page, false);
+  await inClassroom(page);
+  await page.keyboard.press("Escape");
+  await inTown(page);
+
+  await building(page, "demo-app").click();
+  await inClassroom(page);
+  await showsBoard(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await page.waitForTimeout(ARRIVED);
+  const at = onScreen(page, boardView, BARE);
+  await page.mouse.click(at.x, at.y);
+  await pressed(page, false);
+});
+
+test("leaving_the_room_closes_the_press", async ({ page }) => {
+  // Catches a press that is still up when the room is entered again.
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await showsBoard(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await page.getByRole("button", { name: /back to town/i }).click();
+  await inTown(page);
+  await building(page, "demo-app").click();
+  await inClassroom(page);
+  await showsBoard(page);
+  await pressed(page, false);
+});
+
+test("coins_stay_pickable_while_the_board_is_pressed", async ({ page }) => {
+  // Catches a coin whose pick target stays where the unshrunk picture had it.
+  const t = withBoard(2, 3);
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`, t);
+  await showsBoard(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await page.waitForTimeout(ARRIVED);
+  const [house] = (t as unknown as { houses: Parameters<typeof boardOf>[0][] }).houses;
+  const coin = boardOf(house, false, Date.now()).coins[0];
+  const { width, height } = page.viewportSize()!;
+  const v = new Vector3(...coinAt(coin, true)).project(boardView(width / height).camera);
+  await page.mouse.click(((v.x + 1) / 2) * width, ((1 - v.y) / 2) * height);
+  await expect(page.getByRole("dialog", { name: `Pull request ${coin.number}` })).toBeVisible();
+  await pressed(page, true);
+});
+
+test("a_pressed_room_draws_at_the_slow_pace_once_the_walk_and_the_camera_are_done", async ({ page }) => {
+  // Catches a press that keeps the room at the fast pace after the walk and the camera are done.
+  await watchFrames(page);
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await showsBoard(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await page.waitForTimeout(ARRIVED + 1500);
+  const before = await frameCount(page);
+  await page.waitForTimeout(2000);
+  const rate = ((await frameCount(page)) - before) / 2;
+  expect(rate).toBeGreaterThan(20);
+  expect(rate).toBeLessThan(40);
 });

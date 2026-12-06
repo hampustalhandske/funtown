@@ -226,6 +226,10 @@ export function TownPage() {
     setInCwd(cwd);
   }, []);
   const classroom = inCwd === null ? undefined : index.houses.get(inCwd);
+  // The room's board is pressed: the king stands at it and the words show. Leaving the room, or entering another, steps back.
+  const [pressed, setPressed] = useState(false);
+  useEffect(() => setPressed(false), [classroom?.cwd]);
+  const togglePress = useCallback(() => setPressed((on) => !on), []);
   useEffect(() => {
     if (town && inCwd !== null && !classroom) go(null, true);
   }, [town, inCwd, classroom, go]);
@@ -238,6 +242,7 @@ export function TownPage() {
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openAndMark, workHref);
   useNeedLink(town, waiting, openAndMark);
   const shown = lead && house && selected;
+  useLayer("press", showing && pressed, () => setPressed(false));
   useLayer("classroom", showing, () => go(null));
 
   // The arrows and Enter are the town's alone: not in a classroom, with a pane open (a panel, Settings, a pull request's, the key sheet).
@@ -257,6 +262,8 @@ export function TownPage() {
   useKey("ArrowUp", () => move("up"), keysOn);
   useKey("ArrowDown", () => move("down"), keysOn);
   useKey("Enter", () => marked !== null && go(marked), keysOn && hasMark);
+  // In a classroom Enter presses the board, unless a pane (and so a card) or the key sheet has it.
+  useKey("Enter", () => setPressed(true), showing && !shown && !settings && !pr && !sheet);
 
   /** Opens parcel `number` of `cwd`: the Queen's review when it is ready, else the PR pane (never GitHub). */
   const openParcel = useCallback(
@@ -289,8 +296,8 @@ export function TownPage() {
   const minute = useNow(60_000);
   const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
   const inside = useMemo(
-    () => (classroom ? { house: classroom, placed: interior(classroom), board: boardOf(classroom, carded, minute), name, onPick: pick } : undefined),
-    [classroom, carded, minute, name, pick],
+    () => (classroom ? { house: classroom, placed: interior(classroom), board: boardOf(classroom, carded, minute), pressed, onPress: togglePress, name, onPick: pick } : undefined),
+    [classroom, carded, minute, pressed, togglePress, name, pick],
   );
 
   return (
@@ -306,6 +313,7 @@ export function TownPage() {
                   {p.kind === "observer" ? <span>{labelOf(p, index, now)}</span> : <button type="button" onClick={() => pick(p)}>{labelOf(p, index, now)}</button>}
                 </li>
               )),
+              <li key="board"><button type="button" aria-pressed={pressed} onClick={togglePress}>{`${inside.house.project} board`}</button></li>,
               ...boardLines(inside.board.words).map((line, i) => <li key={`board:${i}`}><span>{line}</span></li>),
             ]
           : placed.map((p) => (

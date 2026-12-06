@@ -4,8 +4,9 @@ import type { Avatar } from "./kit/avatars.ts";
 import type { HatKind } from "./kit/palette.ts";
 import { Figure } from "./kit/parts.tsx";
 import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
-import { BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, FRONT, LEAVE_MS, drawn, type Drawn, type InPlaced } from "./interior.ts";
+import { AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, FRONT, LEAVE_MS, OBSERVER, PRESSED, PRESS_MS, drawn, type Drawn, type InPlaced } from "./interior.ts";
 import { paintBoard } from "./board-paint.ts";
+import { FONT } from "./board-press-paint.ts";
 import { coinAt, piecesOf } from "./board-pieces.ts";
 import { FACE, type Board } from "./trail.ts";
 import { keyOf, type Pose } from "./layout.ts";
@@ -14,11 +15,16 @@ import type { House } from "../../../server/types.ts";
 import { WALK_SPEED } from "./folk.ts";
 import { Bob, Body, Dizzy, Mover, Pick } from "./kit/actors.tsx";
 
-/** What the classroom shows: the house's places, the whiteboard's trail, the words for hover plates and what a click does. */
+/** The hover key of the board itself, which a click presses. */
+export const BOARD_KEY = "board";
+
+/** What the classroom shows: the house's places, the whiteboard's trail (`pressed`: close up, with its words), the words for hover plates and what a click does (`onPress` presses the board, or steps back from it). */
 export type ClassroomProps = {
   house: House;
   placed: InPlaced[];
   board: Board;
+  pressed: boolean;
+  onPress: () => void;
   name: (p: InPlaced) => string;
   onPick: (p: InPlaced) => void;
 };
@@ -46,6 +52,8 @@ export function roomBounds(placed: InPlaced[]): Bounds {
 
 /** The face is unlit: a touch darker than its paint keeps it from glaring beside the lit room. */
 const FACE_TINT = "#f3f0ea";
+/** How fast the king walks the press: the whole way, up the aisle and then the step right, takes `PRESS_MS`. */
+const KING_SPEED = (Math.hypot(OBSERVER.x - AISLE_END.x, OBSERVER.z - AISLE_END.z) + Math.hypot(AISLE_END.x - PRESSED.x, AISLE_END.z - PRESSED.z)) / (PRESS_MS / 1000);
 /** How much taller than a student a lead stands. */
 const LEAD_SCALE = 1.25;
 /** A leaver walks fast enough to cover the longest walk to the door in this share of `LEAVE_MS`, the rest being slack for turning and slow frames. */
@@ -70,8 +78,12 @@ function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind
   );
 }
 
-/** The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white backing, repainted only when `board` changes by value. */
-function BoardFace({ board }: { board: Board }) {
+/**
+ * The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white
+ * backing, repainted only when `board` or `pressed` changes by value. A pressed face's words are in the bundled font, so it
+ * is painted at once (the shapes) and again when the font has loaded. A click on it presses the board.
+ */
+function BoardFace({ board, pressed, onPress, onHover }: { board: Board; pressed: boolean; onPress: () => void; onHover: (key: string | null) => void }) {
   const [canvas, texture] = useMemo(() => {
     const face = document.createElement("canvas");
     [face.width, face.height] = [FACE.width, FACE.height];
@@ -81,20 +93,51 @@ function BoardFace({ board }: { board: Board }) {
     return [face, map] as const;
   }, []);
   useEffect(() => () => texture.dispose(), [texture]);
+  const [fontReady, setFontReady] = useState(false);
+  const facts = JSON.stringify(board);
+  useEffect(() => {
+    if (!pressed || fontReady) return;
+    let waiting = true;
+    void document.fonts.load(`700 24px ${FONT}`, facts).then(() => waiting && setFontReady(true));
+    return () => {
+      waiting = false;
+    };
+  }, [pressed, fontReady, facts]);
   const painted = useRef("");
-  const key = JSON.stringify(board);
+  const key = `${facts}|${pressed}|${pressed && fontReady}`;
   useLayoutEffect(() => {
     if (key === painted.current) return;
     painted.current = key;
-    paintBoard(canvas.getContext("2d")!, board);
+    paintBoard(canvas.getContext("2d")!, board, pressed);
     texture.needsUpdate = true;
-  }, [key, board, canvas, texture]);
+  }, [key, board, pressed, canvas, texture]);
   return (
-    <mesh position={[BOARD.x, BOARD_HEIGHT, BOARD.z + FACE_Z]}>
-      <planeGeometry args={[BOARD_SIZE.width, BOARD_SIZE.height]} />
-      <meshBasicMaterial map={texture} color={FACE_TINT} toneMapped={false} />
-    </mesh>
+    <Pick id={BOARD_KEY} height={0} plate={null} onPick={onPress} onHover={onHover}>
+      <mesh position={[BOARD.x, BOARD_HEIGHT, BOARD.z + FACE_Z]}>
+        <planeGeometry args={[BOARD_SIZE.width, BOARD_SIZE.height]} />
+        <meshBasicMaterial map={texture} color={FACE_TINT} toneMapped={false} />
+      </mesh>
+    </Pick>
   );
+}
+
+/**
+ * The king, you: at the back of the aisle facing the board, or at the board after the press. The walk goes by way of the
+ * aisle's end (which keeps clear of the desks) and takes `PRESS_MS` whichever way it goes, in the existing walking code's gait.
+ */
+function King({ look, pressed }: { look: Avatar; pressed: boolean }) {
+  const [onAisle, setOnAisle] = useState(false);
+  const was = useRef(pressed);
+  useLayoutEffect(() => {
+    if (was.current === pressed) return;
+    const from = was.current ? PRESSED : OBSERVER;
+    was.current = pressed;
+    setOnAisle(true);
+    const timer = setTimeout(() => setOnAisle(false), (Math.hypot(from.x - AISLE_END.x, from.z - AISLE_END.z) / KING_SPEED) * 1000);
+    return () => clearTimeout(timer);
+  }, [pressed]);
+  const to = onAisle ? AISLE_END : pressed ? PRESSED : OBSERVER;
+  return <Mover to={to} speed={KING_SPEED} facing={Math.PI}><Bob speed={1.2}><Figure colour={look.coat} hat={look.hat} skin={look.skin} /></Bob></Mover>;
 }
 
 /** `value`, held as the same object while it stays the same by value (its JSON), so what is built from it is built only when it truly changes. */
@@ -110,11 +153,11 @@ function useByValue<T>(value: T): T {
  * Whoever is there when the room first shows stands at their place; a lead or subagent that comes later walks in from the door,
  * and one that goes walks to the door, out of reach of the pointer, and is dropped `LEAVE_MS` after it went. Desks stay at their seats; only the figures walk.
  */
-export function Classroom({ house, placed, board: given, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
+export function Classroom({ house, placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const room = useMemo(() => roomOf(placed), [placed]);
   const [width, depth] = [room.maxX - room.minX, room.maxZ - room.minZ];
   const board = useByValue(given);
-  const pieces = useMemo(() => Object.values(piecesOf(board)).flat(), [board]);
+  const pieces = useMemo(() => Object.values(piecesOf(board, pressed)).flat(), [board, pressed]);
 
   const before = useRef<Drawn[]>([]);
   const shown = drawn(before.current, placed, Date.now());
@@ -143,7 +186,7 @@ export function Classroom({ house, placed, board: given, name, onPick, look, hov
   const thing = (p: Drawn) => {
     switch (p.kind) {
       case "observer":
-        return <group position={[p.at.x, 0, p.at.z]} rotation-y={Math.PI}><Bob speed={1.2}><Figure colour={look.coat} hat={look.hat} skin={look.skin} /></Bob></group>;
+        return <King look={look} pressed={pressed} />;
       case "parcel":
         return null; // an open PR is a coin on the board, drawn and picked below
       case "lead":
@@ -168,7 +211,7 @@ export function Classroom({ house, placed, board: given, name, onPick, look, hov
       <Whiteboard at={[BOARD.x, BOARD_HEIGHT, BOARD.z]} pieces={pieces} />
       {board.coins.map((coin) => {
         const p: InPlaced = { kind: "parcel", cwd: house.cwd, number: coin.number };
-        const [x, y, z] = coinAt(coin);
+        const [x, y, z] = coinAt(coin, pressed);
         return (
           <group key={keyOf(p)} position={[x, y, z]}>
             <Pick id={keyOf(p)} height={COIN_PLATE} plate={keyOf(p) === hover ? name(p) : null} onPick={() => onPick(p)} onHover={onHover}>
@@ -177,7 +220,7 @@ export function Classroom({ house, placed, board: given, name, onPick, look, hov
           </group>
         );
       })}
-      <BoardFace board={board} />
+      <BoardFace board={board} pressed={pressed} onPress={onPress} onHover={onHover} />
       {placed.map((p) => p.kind === "lead" && p.at.z === FRONT.z && (
         <group key={`desk:${p.id}`} position={[p.at.x, 0, p.at.z - 0.9]}><TeacherDesk width={1.6} /></group>
       ))}

@@ -146,3 +146,34 @@ describe("the chest", () => {
     }
   });
 });
+
+describe("the pressed board's pieces", () => {
+  const height = (parts: Part[]) => {
+    const ys = parts.map((p) => where(p).y);
+    return Math.max(...ys) - Math.min(...ys);
+  };
+
+  test("the_cap_the_crown_and_the_coins_on_the_face_move_with_the_shrunk_picture_and_shrink", async () => {
+    // Catches pieces left where the unshrunk picture had them, floating off the stops they mark.
+    const { piecesOf, faceToWorld, coinAt, CROWN_LIFT } = await load();
+    const { pressAt, PIECE_SCALE } = await import("../../web/src/town/board-press.ts");
+    const board = boardOf(filed({ parcels: [pr(1), pr(2)] }), true, NOW);
+    const [rest, pressed] = [piecesOf(board), piecesOf(board, true)];
+    const stop = board.stops.find((s) => s.state === "now")!;
+    const [x, y] = faceToWorld(pressAt(stop));
+    expect(near(where(pressed.cap[0]), [x, y, 0], 0.5), "the cap is on the shrunk stop").toBe(true);
+    expect(near(where(pressed.cap[0]), faceToWorld(stop), 0.2), "and no longer on the old one").toBe(false);
+    expect(above(pressed.crown, faceToWorld(pressAt(board.crown!)), CROWN_LIFT * PIECE_SCALE)).toBe(true);
+    for (const c of board.coins) expect(coinAt(c, true)).toEqual(faceToWorld(pressAt(c as { x: number; y: number })));
+    expect(height(pressed.cap)).toBeCloseTo(height(rest.cap) * PIECE_SCALE, 2);
+  });
+
+  test("the_chest_the_heap_and_a_parked_cap_stay_on_the_ledge_when_pressed", async () => {
+    // Catches ledge pieces dragged along with the picture, off the ledge.
+    const { piecesOf } = await load();
+    const board = boardOf(filed({ merged: 12 }, { at: NOW - 5 * DAY }), false, NOW);
+    expect(board.cap.on).toBe("ledge");
+    const [rest, pressed] = [piecesOf(board), piecesOf(board, true)];
+    for (const key of ["chest", "heap", "cap"] as const) expect(pressed[key].map((p) => p.matrix.elements), key).toEqual(rest[key].map((p) => p.matrix.elements));
+  });
+});

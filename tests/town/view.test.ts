@@ -3,8 +3,11 @@ import { Vector3 } from "three";
 import { house, lead, of, town } from "./fixtures.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { groundHeight } from "../../web/src/town/island.ts";
-import { boundsOf, FOCUS, groundDistance, hazeFor, kingsView, viewOf } from "../../web/src/town/view.ts";
+import { boardView, boundsOf, FOCUS, groundDistance, hazeFor, kingsView, viewOf } from "../../web/src/town/view.ts";
 import { BOARD, BOARD_HEIGHT, BOARD_SIZE } from "../../web/src/town/interior.ts";
+import { faceToWorld } from "../../web/src/town/board-pieces.ts";
+import { FACE } from "../../web/src/town/trail.ts";
+import { SMALLEST_WORD } from "../../web/src/town/board-press.ts";
 
 const twelve = layout(town(Array.from({ length: 12 }, (_, i) => house(`p${i}`, [lead(`l${i}`)]))), [], 0, false);
 /** The camera on the twelve-house town in a `width` by `height` window, and how far from it the ground in its middle is. */
@@ -66,6 +69,42 @@ describe("the king's place", () => {
       expect(all.right, `${w} by ${h}`).toBeLessThan(0.98 * w);
       expect(all.top, `${w} by ${h}`).toBeGreaterThan(0.02 * h);
       expect(all.bottom, `${w} by ${h}`).toBeLessThan(0.98 * h);
+    }
+  });
+});
+
+describe("the board view", () => {
+  /** A face point (the trail model's pixels) in a `width` by `height` window seen from the board view, in pixels from its left and top. */
+  const screen = (width: number, height: number, x: number, y: number) => {
+    const { camera } = boardView(width / height);
+    const [wx, wy, wz] = faceToWorld({ x, y });
+    const v = new Vector3(wx, wy, wz).project(camera);
+    return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
+  };
+
+  test("the_board_is_about_1280_px_wide_in_a_1440_by_900_window", () => {
+    // Catches a close-up as far as the prototype's (about 1,100 px), where a 24 px canvas word is under 15 px on screen.
+    const width = screen(1440, 900, FACE.width, FACE.height / 2).x - screen(1440, 900, 0, FACE.height / 2).x;
+    expect(width).toBeGreaterThan(1280 * 0.97);
+    expect(width).toBeLessThan(1280 * 1.1);
+  });
+
+  test("the_smallest_pressed_word_is_at_least_15_px_tall_anywhere_in_the_words_area_at_1440_by_900", () => {
+    // Catches a view too far back or too slanted to read the smallest words (24 canvas px) comfortably.
+    for (const [x, y] of [[70, 600], [70, 920], [1000, 760], [1978, 600], [1978, 920]]) {
+      const [top, bottom] = [screen(1440, 900, x, y), screen(1440, 900, x, y + SMALLEST_WORD)];
+      expect(bottom.y - top.y, `at ${x}, ${y}`).toBeGreaterThanOrEqual(15);
+    }
+  });
+
+  test("a_narrow_window_steps_back_until_the_board_and_its_ledge_fit", () => {
+    // Catches a close-up that cuts the board off in a narrow or a tall window.
+    for (const [w, h] of [[900, 900], [600, 800], [390, 844]]) {
+      const [a, b] = [screen(w, h, 0, 0), screen(w, h, FACE.width, FACE.height)];
+      expect(a.x, `${w} by ${h}`).toBeGreaterThan(0);
+      expect(b.x, `${w} by ${h}`).toBeLessThan(w);
+      expect(a.y, `${w} by ${h}`).toBeGreaterThan(0);
+      expect(b.y, `${w} by ${h}`).toBeLessThan(h);
     }
   });
 });

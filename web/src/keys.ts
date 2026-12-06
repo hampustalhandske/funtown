@@ -3,10 +3,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 /**
  * The layers Esc closes, topmost first: the undo window, a text box (made by the module itself, from the
  * focused element), the key sheet, a pane (the character panel, Settings, a pull request panel, the
- * "I had to switch" box), the classroom, the mark. One press closes one layer.
+ * "I had to switch" box), the press (a classroom's pressed board), the classroom, the mark. One press closes one layer.
  */
-export type LayerKind = "undo" | "text" | "sheet" | "pane" | "classroom" | "mark";
-const RANK: Record<LayerKind, number> = { undo: 0, text: 1, sheet: 2, pane: 3, classroom: 4, mark: 5 };
+export type LayerKind = "undo" | "text" | "sheet" | "pane" | "press" | "classroom" | "mark";
+const RANK: Record<LayerKind, number> = { undo: 0, text: 1, sheet: 2, pane: 3, press: 4, classroom: 5, mark: 6 };
 
 /** A layer a page registers; the text box layer is never registered, the module finds it in the focused element. */
 type Layer = { kind: Exclude<LayerKind, "text">; close: () => void };

@@ -53,27 +53,26 @@ export function viewOf(b: Bounds, aspect: number): { camera: PerspectiveCamera; 
   return { camera, target };
 }
 
-/** The king's eye, from the board's foot-line on the floor: a little right of its middle, 3.7 up and 13.9 in front of it, looking at the point just under its middle. */
-const KING_EYE = new Vector3(0.8, 3.7, 13.9);
-const KING_AIM = new Vector3(0, 1.95, 0.6);
-/** How much of the window the board's frame and ledge may fill, across and up. */
-const KING_MARGIN = [0.94, 0.92];
-
-/**
- * The camera at the king's place, just behind and above the king at the back of the aisle, fixed relative to the board
- * (about 624 px of it across a 1440 by 900 window); in a narrower window it steps back along its line of sight until the
- * board's frame and ledge fit with a margin.
- */
-export function kingsView(aspect: number): { camera: PerspectiveCamera; target: Vector3 } {
-  const camera = new PerspectiveCamera(FOV, aspect);
-  const base = new Vector3(BOARD.x, 0, BOARD.z);
-  const target = base.clone().add(KING_AIM);
-  const back = base.clone().add(KING_EYE).sub(target);
+/** The board's frame and ledge, as the corners a camera at the board must keep in view: the frame's top corners and the ledge's foot corners. */
+function boardCorners(): Vector3[] {
   const [halfW, halfH] = [BOARD_SIZE.width / 2 + 0.13, BOARD_SIZE.height / 2 + 0.13];
   const ledgeY = BOARD_HEIGHT - BOARD_SIZE.height / 2 - LEDGE.drop - 0.2;
-  const corners = [
+  return [
     [-1, BOARD_HEIGHT + halfH, 0], [1, BOARD_HEIGHT + halfH, 0], [-1, ledgeY, LEDGE.depth], [1, ledgeY, LEDGE.depth],
   ].map(([sx, y, depth]) => new Vector3(BOARD.x + sx * halfW, y, BOARD.z + depth));
+}
+
+/**
+ * A camera looking at `aim` (a point relative to the board's foot-line on the floor) from `eye` (the same), which steps back
+ * along its line of sight, never nearer, until the board's frame and ledge are inside `margin` (shares of the window's half
+ * width and half height).
+ */
+function fitBoard(aspect: number, eye: Vector3, aim: Vector3, margin: [number, number]): { camera: PerspectiveCamera; target: Vector3 } {
+  const camera = new PerspectiveCamera(FOV, aspect);
+  const base = new Vector3(BOARD.x, 0, BOARD.z);
+  const target = base.clone().add(aim);
+  const back = base.clone().add(eye).sub(target);
+  const corners = boardCorners();
   const standAt = (scale: number) => {
     camera.position.copy(back).multiplyScalar(scale).add(target);
     camera.lookAt(target);
@@ -85,7 +84,7 @@ export function kingsView(aspect: number): { camera: PerspectiveCamera; target: 
     standAt(mid);
     const inside = corners.every((c) => {
       const v = c.clone().project(camera);
-      return Math.abs(v.x) <= KING_MARGIN[0] && Math.abs(v.y) <= KING_MARGIN[1];
+      return Math.abs(v.x) <= margin[0] && Math.abs(v.y) <= margin[1];
     });
     if (inside) far = mid;
     else near = mid;
@@ -93,6 +92,32 @@ export function kingsView(aspect: number): { camera: PerspectiveCamera; target: 
   standAt(far);
   return { camera, target };
 }
+
+/** The king's eye, from the board's foot-line on the floor: a little right of its middle, 3.7 up and 13.9 in front of it, looking at the point just under its middle. */
+const KING_EYE = new Vector3(0.8, 3.7, 13.9);
+const KING_AIM = new Vector3(0, 1.95, 0.6);
+/** How much of the window the board's frame and ledge may fill, across and up. */
+const KING_MARGIN: [number, number] = [0.94, 0.92];
+
+/**
+ * The camera at the king's place, just behind and above the king at the back of the aisle, fixed relative to the board
+ * (about 624 px of it across a 1440 by 900 window); in a narrower window it steps back along its line of sight until the
+ * board's frame and ledge fit with a margin.
+ */
+export const kingsView = (aspect: number) => fitBoard(aspect, KING_EYE, KING_AIM, KING_MARGIN);
+
+/** The pressed board's eye, close in front of the board a little right of its middle (the king stands to its right), and what it looks at. */
+const BOARD_EYE = new Vector3(0.15, 2.6, 5.8);
+const BOARD_AIM = new Vector3(0, 2.4, 0);
+/** The ledge juts toward the camera, so its tips are the widest thing on screen: they may touch the window's edge, which keeps the face wide enough to read. */
+const BOARD_MARGIN: [number, number] = [1.02, 0.94];
+
+/**
+ * The camera after the press, close at the board: the board's face about 1,280 px wide in a 1440 by 900 window, so the
+ * smallest pressed word (24 canvas px) is at least 15 px on screen; in a narrower window it steps back until the board's
+ * frame and ledge fit.
+ */
+export const boardView = (aspect: number) => fitBoard(aspect, BOARD_EYE, BOARD_AIM, BOARD_MARGIN);
 
 /** How far a camera `height` up is from the ground it looks at, its view falling by `fall` (negative) for each unit along it. */
 export const groundDistance = (height: number, fall: number) => (height - AIM) / Math.max(0.05, -fall);

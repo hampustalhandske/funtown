@@ -27,6 +27,13 @@ export const LEDGE_TOP = BOARD_HEIGHT - BOARD_SIZE.height / 2 - LEDGE.drop + LED
 export const LEDGE_Z = BOARD.z + LEDGE.z;
 /** Where the user, the king, stands: the back centre, in the aisle between the desk columns. */
 export const OBSERVER: Spot = { x: 0, z: 3.4 };
+/**
+ * The press's walk: the king goes up the aisle to its end, clear of the desks, then a step right to its place by the board (to
+ * the right of the board's middle, so it never stands in front of it); the whole walk takes `PRESS_MS`.
+ */
+export const AISLE_END: Spot = { x: 0, z: -1.55 };
+export const PRESSED: Spot = { x: 1.25, z: -1.55 };
+export const PRESS_MS = 1800;
 /** How long a figure that has left is still drawn, walking off: to the door in a classroom, down the lane in the town. */
 export const LEAVE_MS = 2500;
 /** Just inside the room's door, on the right wall near the back: where figures come in and leave. */
