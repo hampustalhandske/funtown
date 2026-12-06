@@ -31,7 +31,7 @@ move between them as their work changes, and the town stops showing anyone at wo
   any other file back to the bench.
 - **It moves calmly:** a worker stays at least 20 s at a station; a change in between waits, and
   only the newest counts. Each keeps its stool in a crowd; a full station's next comer stands
-  behind its stools.
+  in a row past one end of its furniture.
 - **Workers walk:** they come in by the door, walk to their station without crossing furniture,
   and leave by the door holding their letter.
 - **Asking and stuck:** an asking worker keeps its stool (the crown on the board says it); a stuck
@@ -87,7 +87,7 @@ move between them as their work changes, and the town stops showing anyone at wo
     shuffles along when a neighbour leaves.
 20. As a user, I want a newcomer to take the first free stool at its station, so that a gap is
     filled before anyone stands.
-21. As a user, I want the next comer at a full station to stand behind its stools, so that a crowd
+21. As a user, I want the next comer at a full station to stand in a row past one end of its furniture, so that a crowd
     shows as a crowd without blocking the aisle.
 22. As a user, I want a worker to come in by the door and walk to its station, so that I see help
     arriving.
@@ -345,7 +345,7 @@ move between them as their work changes, and the town stops showing anyone at wo
 - **Seam 2, the pure page modules** (Vitest): the role table against the real agent names below;
   the wanted station with and without `station` and `edit`; `seatsAfter` for arriving, leaving,
   a move before and after 20 s, only the newest change counting, asking and stuck never moving,
-  each keeping its stool, a gap filled by the next comer, standing behind a full station; every
+  each keeping its stool, a gap filled by the next comer, standing in a row past a full station's furniture; every
   place in view from the king's camera at 1440 by 900 and none covering the board; `roomRoute`
   clear of every footprint; the town's layout with no working folk outside, the outside places
   dry and on their own lot for every lot, the thrower's place, the walks from and to the door,

@@ -88,7 +88,7 @@ const DOORWAY = {
     { at: [DOOR.across + 2.0, DOOR.forward + 0.88], again: [-0.4, 0] },
     { at: [DOOR.across + 1.95, DOOR.forward + 0.3], again: [-0.4, 0] },
     { at: [DOOR.across - 0.92, DOOR.forward + 0.44], again: [0.4, 0] },
-    { at: [DOOR.across + 2.36, DOOR.forward + 0.07], again: [-0.28, 0.28] },
+    { at: [DOOR.across + 2.4, DOOR.forward + 0.04], again: [-0.28, 0.28] },
   ],
   parcel: { across: DOOR.across - 1.0, forward: DOOR.forward - 0.1, step: 0.55 },
 } as const;

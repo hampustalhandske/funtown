@@ -218,7 +218,7 @@ _Avoid_: classroom (its earlier look), workshop
 Where a worker works inside a house: the bench, the test bench, the bookshelf, inspection or the
 planning table, each with three stools. Its agent type picks it (a phase file's `stations` may name
 another); the implementer goes to the test bench after a test edit and back to the bench after any
-other. A full station's next comers stand behind its stools.
+other. A full station's next comers stand in a row past one end of its furniture.
 _Avoid_: job, desk
 
 **Minimum stay**:

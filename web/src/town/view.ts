@@ -119,7 +119,7 @@ const KING_FITS: Fit[] = [{ points: boardCorners(), margin: KING_MARGIN }, { poi
 
 /**
  * The camera at the king's place, just behind and above the king at the back of the aisle, fixed relative to the board
- * (about 620 px of it across a 1440 by 900 window, where every station is in view); in a narrower window it steps back along
+ * (about 630 px of it across a 1440 by 900 window, where every station is in view); in a narrower window it steps back along
  * its line of sight until the board's frame and ledge fit with a margin, and the first leads and every station's stools and
  * first standing places are in view.
  */

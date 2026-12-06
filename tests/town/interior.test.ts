@@ -253,7 +253,7 @@ describe("interior", () => {
     expect(all.length).toBe(1 + 6 + 45 + 8);
     const standing = all.filter((p): p is Exclude<InPlaced, { kind: "parcel" }> => p.kind !== "parcel");
     for (const [i, a] of standing.entries()) {
-      for (const b of standing.slice(i + 1)) expect(dist(a.at, b.at), `${keyOf(a)} and ${keyOf(b)} stand apart`).toBeGreaterThan(0.1);
+      for (const b of standing.slice(i + 1)) expect(dist(a.at, b.at), `${keyOf(a)} and ${keyOf(b)} stand apart`).toBeGreaterThan(0.3);
     }
   });
 
@@ -354,7 +354,7 @@ describe("seatsAfter", () => {
     expect(seatsAfter(after, room(b0, b2, comer), T + 2).get("new")).toEqual({ station: "bench", index: 1, since: T + 2 });
   });
 
-  test("the_next_comer_at_a_full_station_stands_behind_its_stools", async () => {
+  test("the_next_comer_at_a_full_station_stands_in_a_row_past_its_furniture", async () => {
     const { seatsAfter, STOOLS } = await load();
     const crowd = at("Explore", STOOLS + 2);
     const seats = seatsAfter(new Map(), room(...crowd), T);

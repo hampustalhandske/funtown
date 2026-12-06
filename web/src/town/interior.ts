@@ -121,13 +121,13 @@ export const STOOL_GAP = 0.5;
 
 /**
  * A crowd larger than its places stands again from the first of them, each time a little off: half a step (`HALF`) toward its
- * wall on every other round, and a share of `ROUND` toward the room that grows with each round but never reaches it, so no
- * two places ever meet and none walks into the next station.
+ * wall on every other round, and `ROUND` further toward the room with each round. A round is then more than 0.3 from the
+ * one before it (half a step across, `ROUND` along) and from the one two before it (two `ROUND`s along), so no two places meet.
  */
 const HALF = 0.275;
-const ROUND = 0.3;
+const ROUND = 0.16;
 const again = (at: Spot, wall: -1 | 1, round: number): Spot =>
-  round === 0 ? at : { x: at.x + wall * HALF * (round % 2), z: at.z + (ROUND * round) / (round + 1) };
+  round === 0 ? at : { x: at.x + wall * HALF * (round % 2), z: at.z + ROUND * round };
 
 /** A station's row of standing places across the room at depth `z`, in the order its crowd takes them. */
 const row = (z: number, xs: number[]): Spot[] => xs.map((x) => ({ x, z }));

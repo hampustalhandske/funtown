@@ -186,7 +186,7 @@ describe("layout", () => {
     }
   });
 
-  test("at_every_lot_of_the_ring_five_stuck_six_resting_and_a_thrower_each_have_a_place_of_their_own_at_least_0_45_apart", async () => {
+  test("at_every_lot_of_the_ring_five_stuck_six_resting_and_a_thrower_each_have_a_place_of_their_own_at_least_0_5_apart", async () => {
     // Catches a doorway whose rows hold two places, so the stuck and the resting past the step and the porch stand on each other.
     const handled = { parcels: [parcel(1, "red")], parcelsAt: 999_000 };
     const houses = Array.from({ length: 12 }, (_, i) => houseOf(`p${i}`, [
@@ -197,7 +197,7 @@ describe("layout", () => {
     const all = layout(town(houses, { listedAt: 1_000_000 }), [], 1_000_000, false);
     const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
     expect(outside).toHaveLength(12 * 12);
-    for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(0.45);
+    for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(0.5 - 1e-9);
   });
 
   test("past_the_doorways_places_a_crowd_stands_again_a_little_off_never_on_the_same_spot", async () => {
