@@ -1,9 +1,12 @@
 import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Notification, shell, Tray, type MenuItemConstructorOptions } from "electron";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { alertsOf, alertWords, type AlertWords, type Heard } from "./alerts.ts";
 import { iconStateOf, type IconState } from "./loud.ts";
 import { menuOf, type MenuLine } from "./menu.ts";
+import { loudOf, opensFrom, opensStep, type Act, type OpenEvent } from "./opens.ts";
 import { watchTown, type Seen } from "./stream.ts";
 import { navigationOf, serverUrlOf } from "./window-rules.ts";
 import { townFog } from "../web/src/glance.ts";
@@ -52,7 +55,7 @@ const native:
       icon: "calm",
       inFront: false,
       summon: true,
-      click: () => showWindow(),
+      click: () => showWindow("icon"),
       press: () => toggleWindow(),
       get menu() {
         return menuLines();
@@ -65,7 +68,7 @@ const native:
       alerts: [],
       clickAlert(key) {
         if (!native?.alerts.some((a) => a.key === key)) return false;
-        openFromAlert(key);
+        openFromAlert(key, "alert");
         return true;
       },
     }
@@ -117,9 +120,9 @@ const shown = new Map<string, Notification>();
 /** True once a `failed` alert has been logged: it is logged once per start. */
 let failedLogged = false;
 
-/** What a click on an alert, or on a loud menu line, does: brings the window forward and opens the entry `key` on its page. */
-function openFromAlert(key: string) {
-  showWindow();
+/** What a click on an alert (`how` "alert"), or on a loud menu line ("entry"), does: brings the window forward and opens the entry `key` on its page. */
+function openFromAlert(key: string, how: "alert" | "entry") {
+  showWindow(how);
   openEntry(key);
 }
 
@@ -141,7 +144,7 @@ function postAlerts({ town, lostAt }: Seen) {
     }
     shown.get(entry.key)?.close();
     const alert = new Notification({ ...words, silent: true });
-    alert.on("click", () => openFromAlert(entry.key));
+    alert.on("click", () => openFromAlert(entry.key, "alert"));
     alert.on("failed", (_event, error) => {
       if (failedLogged) return;
       failedLogged = true;
@@ -166,7 +169,7 @@ let summonTaken = false;
 
 /** Registers the summon key, once the app is ready, and keeps the result. Never called in hidden mode, which has the stand-in's. */
 function registerSummonKey() {
-  summonTaken = !globalShortcut.register(SUMMON_KEY, toggleWindow);
+  summonTaken = !globalShortcut.register(SUMMON_KEY, () => toggleWindow());
   if (summonTaken) process.stderr.write(`funtown app: ${SUMMON_KEY} is taken: the summon key is off\n`);
 }
 
@@ -208,14 +211,14 @@ function openWorkView() {
 function runLine(line: MenuLine) {
   switch (line.kind) {
     case "open":
-      showWindow();
+      showWindow("menu");
       break;
     case "entry":
-      if (line.key !== undefined) openFromAlert(line.key);
-      else showWindow();
+      if (line.key !== undefined) openFromAlert(line.key, "entry");
+      else showWindow("menu");
       break;
     case "work":
-      showWindow();
+      showWindow("menu");
       openWorkView();
       break;
     case "login":
@@ -250,10 +253,53 @@ let mainWindow: BrowserWindow | undefined;
 
 /** True once the app is quitting (Cmd+Q, `app.quit()`): from then on a window may really close. */
 let quitting = false;
-app.on("before-quit", () => (quitting = true));
+app.on("before-quit", () => {
+  quitting = true;
+  feed({ kind: "quit", at: Date.now() });
+});
 
-/** Brings the window forward. Hidden mode (the tests) never shows it, whatever asks: its stand-in only notes the ask. */
-function showWindow() {
+/**
+ * The opens log's file: `FUNTOWN_OPENS`, else `~/.funtown/opens.jsonl`. A hidden run (a test) with no `FUNTOWN_OPENS`
+ * has none, so no test can write the user's real log.
+ */
+const OPENS_FILE = process.env.FUNTOWN_OPENS || (hidden ? null : join(homedir(), ".funtown", "opens.jsonl"));
+
+/** The opens state machine (`opens.ts`), started when the app did. */
+let opens = opensFrom(Date.now());
+
+/**
+ * Tells the opens state machine `event` and appends the lines it gives to the opens log, making its folder. The write is
+ * synchronous, so a line written as the app quits still lands. A write that fails is logged and the app goes on.
+ */
+function feed(event: OpenEvent) {
+  const step = opensStep(opens, event);
+  opens = step.state;
+  if (!OPENS_FILE) return;
+  for (const line of step.lines) {
+    try {
+      mkdirSync(dirname(OPENS_FILE), { recursive: true });
+      appendFileSync(OPENS_FILE, `${JSON.stringify(line)}\n`);
+    } catch (error) {
+      process.stderr.write(`funtown app: can't write the opens log ${OPENS_FILE}: ${error}\n`);
+    }
+  }
+}
+
+/** The loud thing now, for an open that begins now. */
+const loudNow = () => loudOf(seen?.town ?? null, seen?.lostAt ?? null, Date.now());
+
+/** The window went away: hidden, or closed (which hides it). Ends the open that runs. */
+function windowHidden() {
+  if (native) native.inFront = false;
+  feed({ kind: "hide", at: Date.now() });
+}
+
+/**
+ * Brings the window forward. `how` is the act that asks, which the opens log records; none for a second launch, which is
+ * no act of its own. Hidden mode (the tests) never shows the window, whatever asks: its stand-in only notes the ask.
+ */
+function showWindow(how?: Act) {
+  if (how) feed({ kind: "act", how, at: Date.now(), loud: loudNow() });
   if (native) native.inFront = true;
   if (hidden || !mainWindow) return;
   mainWindow.show();
@@ -267,8 +313,8 @@ function showWindow() {
  */
 function toggleWindow() {
   const front = native ? native.inFront : (mainWindow?.isVisible() && mainWindow.isFocused()) === true;
-  if (!front) return showWindow();
-  if (native) native.inFront = false;
+  if (!front) return showWindow("key");
+  if (native) windowHidden();
   else app.hide();
 }
 
@@ -349,7 +395,10 @@ function openWindow() {
     if (quitting) return;
     event.preventDefault();
     win.hide();
+    // A window that was never shown (hidden mode) has no `hide` event to say it went away.
+    if (native) windowHidden();
   });
+  win.on("hide", windowHidden);
 
   mainWindow = win;
   void loadTown();
@@ -362,14 +411,17 @@ function openWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("activate", showWindow);
-  app.on("second-instance", showWindow);
+  app.on("activate", () => showWindow("dock"));
+  app.on("second-instance", () => showWindow());
+  // Cmd-Tab, or macOS handing the app focus, is an open only when no act just brought the window forward (`front`).
+  app.on("did-become-active", () => feed({ kind: "active", at: Date.now(), loud: loudNow() }));
+  app.on("did-resign-active", () => feed({ kind: "resign", at: Date.now() }));
   void app.whenReady().then(() => {
     openWindow();
     // A left click on the icon shows the window, a right click pops up the menu. No menu is set on the item: a set menu would take the left click.
     if (!hidden) {
       tray = new Tray(imageOf(trayIcon));
-      tray.on("click", showWindow);
+      tray.on("click", () => showWindow("icon"));
       tray.on("right-click", popUpMenu);
     }
     if (!hidden) registerSummonKey();

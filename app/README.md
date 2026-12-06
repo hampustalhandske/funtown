@@ -24,6 +24,14 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   silent `Notification`, closes an entry's earlier alert first, opens the entry on a click and logs a
   `failed` alert once per start. In hidden mode no `Notification` is built: the stand-in holds `alerts`
   (key, title, subtitle, body) and `clickAlert(key)`.
+- `opens.ts`: the opens log's pure state machine, no Electron and no files. `opensStep` takes timed
+  events (an act with its `how`: key, icon, menu, entry, alert, dock; the app became active or
+  resigned; the window hid; quit) and the loud thing then (`loudOf`: the head of tiers 1 to 3, none
+  under a lost server), and gives the line of an open when it ends: `{ at, how, loud?, new, until }`.
+  An activation with no act before it is `front`; the first one after launch is no open. The main
+  file feeds it and appends each line to `FUNTOWN_OPENS` (default `~/.funtown/opens.jsonl`, folder
+  made); a failed write is logged and ignored, and a hidden run with no `FUNTOWN_OPENS` writes no log.
+  In hidden mode the stand-in's acts feed it, and `did-become-active` / `did-resign-active` can be emitted.
 - `window-rules.ts`: the pure rules, no Electron: `serverUrlOf` says which address the window
   loads and refuses anything but `http://127.0.0.1:<port>`; `navigationOf` says what the window
   does with any other address (a click, `window.open` or a redirect): `stay` for the server's own

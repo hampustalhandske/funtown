@@ -1,9 +1,9 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { readFrames } from "../../app/stream.ts";
 import { E2E_FAKE_DIR, E2E_URL, FakeClaude, listed } from "../fake-claude.ts";
@@ -22,15 +22,31 @@ let dataDir = "";
  * What starts the app hidden: no window on screen, no Dock icon, no focus, and an app data folder of its own in the
  * run's temp folder, so it never shares the real app's data or its single-instance lock. `env` adds to or replaces the
  * defaults (the e2e server's address); `dir` is that folder, a new one unless given. It also becomes `dataDir`, which
- * `afterEach` deletes.
+ * `afterEach` deletes. The opens log goes to `opens.jsonl` in that folder (`opensLog` reads it); a launch whose env
+ * names an opens file outside the temp folder is refused, so no test can write the user's real `~/.funtown/opens.jsonl`.
  */
 function hiddenApp(env: Record<string, string>, dir = mkdtempSync(join(tmpdir(), "funtown-app-"))) {
   dataDir = dir;
-  return {
-    args: [APP_DIR, `--user-data-dir=${dir}`],
-    env: { ...process.env, FUNTOWN_APP_HIDDEN: "1", FUNTOWN_URL: E2E_URL, ...env } as Record<string, string>,
-  };
+  const appEnv = { ...process.env, FUNTOWN_APP_HIDDEN: "1", FUNTOWN_URL: E2E_URL, FUNTOWN_OPENS: join(dir, "opens.jsonl"), ...env } as Record<string, string>;
+  if (!appEnv.FUNTOWN_OPENS?.startsWith(tmpdir())) throw new Error("a test's app must log its opens to a file in the temp folder");
+  return { args: [APP_DIR, `--user-data-dir=${dir}`], env: appEnv };
 }
+
+/** The opens log of the app launched into `dataDir`, each line parsed; none when the file isn't there. */
+const opensLog = (): Record<string, unknown>[] => {
+  const file = join(dataDir, "opens.jsonl");
+  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+};
+
+/** The user's real opens log: its size and mtime now (null when there is none). The file's content is never read. */
+const realOpens = () => {
+  const file = join(homedir(), ".funtown", "opens.jsonl");
+  const stats = existsSync(file) ? statSync(file) : null;
+  return stats && { size: stats.size, mtimeMs: stats.mtimeMs };
+};
+let realOpensBefore: ReturnType<typeof realOpens>;
+test.beforeAll(() => void (realOpensBefore = realOpens()));
+test.afterAll(() => expect(realOpens(), "no test wrote the real ~/.funtown/opens.jsonl").toEqual(realOpensBefore));
 
 /** Starts the unpacked app hidden and drives it. */
 async function launch(env: Record<string, string> = {}) {
@@ -731,5 +747,100 @@ test.describe("alerts with the e2e server and its fake claude", () => {
     ask();
     await expect.poll(() => alertsOf(electronApp), { timeout: 10_000 }).toHaveLength(1);
     expect(await electronApp.evaluate(() => (globalThis as unknown as { built: number }).built)).toBe(0);
+  });
+});
+
+test("the opens log: the key act, then the key act again, writes one line with how key and until", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  expect(await press(electronApp)).toBe(true);
+  expect(opensLog()).toEqual([]); // written when the open ends
+  expect(await press(electronApp)).toBe(false);
+  const lines = opensLog();
+  expect(lines).toEqual([{ at: expect.any(Number), how: "key", new: false, until: expect.any(Number) }]);
+  expect(lines[0].until as number).toBeGreaterThanOrEqual(lines[0].at as number);
+});
+
+test("the opens log: an open running when the app quits is written", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  await press(electronApp);
+  const ended = new Promise((done) => electronApp.process().on("exit", done));
+  await electronApp.evaluate(({ app: electronApp }) => electronApp.quit());
+  await ended;
+  expect(opensLog().map((l) => [l.how, l.new])).toEqual([["key", false]]);
+});
+
+test("the opens log: the first activation is no open, the next with no act before it is front", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  const emit = (name: string) => electronApp.evaluate(({ app: electronApp }, event) => void electronApp.emit(event), name);
+  await emit("did-become-active");
+  await emit("did-resign-active");
+  expect(opensLog()).toEqual([]);
+  await emit("did-become-active");
+  await emit("did-resign-active");
+  expect(opensLog().map((l) => l.how)).toEqual(["front"]);
+});
+
+test("the opens log: the icon's click, a menu line and a Dock click each write their how", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  await expect.poll(() => labelsOf(electronApp).then((labels) => labels.length)).toBeGreaterThan(0);
+  const close = () => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  await electronApp.evaluate(() => (globalThis as unknown as { funtownNative: { click(): void } }).funtownNative.click());
+  await close();
+  await clickLine(electronApp, "Open Funtown");
+  await close();
+  await electronApp.evaluate(({ app: electronApp }) => void electronApp.emit("activate"));
+  await close();
+  expect(opensLog().map((l) => l.how)).toEqual(["icon", "menu", "dock"]);
+});
+
+test.describe("the opens log with the e2e server and its fake claude", () => {
+  const fake = FakeClaude.at(E2E_FAKE_DIR);
+  let cwd = "";
+  let project = "";
+  let sid = "";
+  let runs = 0;
+  let asked = new AbortController();
+
+  test.beforeEach(async () => {
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-opens-")));
+    project = basename(cwd);
+    sid = `a1b2c3d4-0000-4000-8000-0000000004${String(++runs).padStart(2, "0")}`;
+    asked = new AbortController();
+    fake.reset();
+    await addProjectFolder(cwd);
+    fake.list([listed(sid, cwd, { name: "alpha" })]);
+  });
+  test.afterEach(async () => {
+    asked.abort();
+    await removeProjectFolder(cwd);
+  });
+
+  test("an entry act writes how entry with the loud entry and new true", async () => {
+    const electronApp = await launch();
+    const page = await electronApp.firstWindow();
+    await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
+    await expect.poll(() => iconOf(electronApp)).toBe("calm");
+
+    fetch(`${E2E_URL}/hold`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        hook_event_name: "PermissionRequest", session_id: sid, cwd, tool_name: "Bash", tool_input: { command: "ls" },
+        funtown: { tty: null, term_program: null, at: Date.now() },
+      }),
+      signal: asked.signal,
+    }).catch(() => {});
+    await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toContain(`alpha asks in ${project}`);
+
+    expect(await clickLine(electronApp, `alpha asks in ${project}`)).toBe(true);
+    await expect(page.getByRole("dialog", { name: "alpha details" })).toBeVisible();
+    await press(electronApp); // in front: the key hides the window, which ends the open
+    expect(opensLog()).toEqual([
+      { at: expect.any(Number), how: "entry", loud: { key: `${sid}/${sid}`, tier: 1 }, new: true, until: expect.any(Number) },
+    ]);
   });
 });
