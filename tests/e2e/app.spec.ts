@@ -589,3 +589,40 @@ test("on the waiting page a menu line only shows the window and the page stays t
   expect(page.url()).toBe(waitingUrl);
   await expect(page.locator("pre code")).toHaveText("npm run install-server");
 });
+
+/** The stand-in's summon key: its register result (settable) and the key press as an act. */
+type Summon = { inFront: boolean; summon: boolean; press(): void };
+
+/** Presses the summon key through the stand-in and gives whether the window is in front afterwards. */
+const press = (electronApp: ElectronApplication) =>
+  electronApp.evaluate(() => {
+    const native = (globalThis as unknown as { funtownNative: Summon }).funtownNative;
+    native.press();
+    return native.inFront;
+  });
+
+test("the summon key toggles: in front after the first press, not after the second", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  expect(await inFront(electronApp)).toBe(false);
+  expect(await press(electronApp)).toBe(true);
+  expect(await press(electronApp)).toBe(false);
+  expect(await press(electronApp)).toBe(true);
+  expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
+});
+
+test("the summon key's menu line shows when its register result is false, and never touches the real global key", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  const taken = "Ctrl+Option+F is taken: the summon key is off";
+  await expect.poll(() => labelsOf(electronApp).then((labels) => labels.length)).toBeGreaterThan(0);
+  expect(await labelsOf(electronApp)).not.toContain(taken);
+
+  await electronApp.evaluate(() => void ((globalThis as unknown as { funtownNative: Summon }).funtownNative.summon = false));
+  const lines = await menuOf(electronApp);
+  expect(lines.find((l) => l.label === taken)).toMatchObject({ kind: "text", enabled: false });
+
+  await electronApp.evaluate(() => void ((globalThis as unknown as { funtownNative: Summon }).funtownNative.summon = true));
+  expect(await labelsOf(electronApp)).not.toContain(taken);
+  expect(await electronApp.evaluate(({ globalShortcut }) => globalShortcut.isRegistered("Control+Alt+F"))).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, Menu, nativeImage, shell, Tray, type MenuItemConstructorOptions } from "electron";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { iconStateOf, type IconState } from "./loud.ts";
@@ -26,15 +26,27 @@ if (hidden) app.setActivationPolicy("accessory");
  * the main process's `globalThis` as `funtownNative`. `icon`: the menu bar icon's state. `inFront`: true once the window
  * has been asked to show and come to the front (it never really shows). `click()`: a left click on the icon. `menu`:
  * the right-click menu's lines as they would be built now. `clickLine(label)`: a click on the enabled line with that
- * label, as the user's; gives whether there was one. No menu bar icon exists in hidden mode. Absent outside hidden mode.
+ * label, as the user's; gives whether there was one. `summon`: what registering the summon key gave (true unless a test
+ * sets it false before asking the menu). `press()`: the summon key pressed. No menu bar icon and no global key exist in
+ * hidden mode. Absent outside hidden mode.
  */
 const native:
-  | { icon: IconState; inFront: boolean; click(): void; readonly menu: MenuLine[]; clickLine(label: string): boolean }
+  | {
+      icon: IconState;
+      inFront: boolean;
+      summon: boolean;
+      click(): void;
+      press(): void;
+      readonly menu: MenuLine[];
+      clickLine(label: string): boolean;
+    }
   | undefined = hidden
   ? {
       icon: "calm",
       inFront: false,
+      summon: true,
       click: () => showWindow(),
+      press: () => toggleWindow(),
       get menu() {
         return menuLines();
       },
@@ -83,8 +95,17 @@ function watchIcon() {
   setInterval(() => showIcon(known), TICK_MS);
 }
 
-/** True when the summon key couldn't be registered: the menu then says so. */
-const summonTaken = false;
+/** The summon key, in Electron's words: shown beside Open Funtown, and the one registered. */
+const SUMMON_KEY = "Control+Alt+F";
+
+/** True when registering the summon key gave false (another app has it): the menu then says so. */
+let summonTaken = false;
+
+/** Registers the summon key, once the app is ready, and keeps the result. Never called in hidden mode, which has the stand-in's. */
+function registerSummonKey() {
+  summonTaken = !globalShortcut.register(SUMMON_KEY, toggleWindow);
+  if (summonTaken) process.stderr.write(`funtown app: ${SUMMON_KEY} is taken: the summon key is off\n`);
+}
 
 /** Start at login is offered only by the packed app: the unpacked one would register Electron itself, and a hidden run never touches the login item. */
 const loginOffered = app.isPackaged && !hidden;
@@ -92,7 +113,7 @@ const loginOffered = app.isPackaged && !hidden;
 /** The right-click menu's lines for the town as the app knows it now, built fresh each time. */
 function menuLines(): MenuLine[] {
   const login = loginOffered ? app.getLoginItemSettings().openAtLogin : null;
-  return menuOf({ town: seen?.town ?? null, lostAt: seen?.lostAt ?? null, now: Date.now(), login, summonTaken });
+  return menuOf({ town: seen?.town ?? null, lostAt: seen?.lostAt ?? null, now: Date.now(), login, summonTaken: native ? !native.summon : summonTaken });
 }
 
 /** The address of the page the window holds, when it is one of the server's own (not the waiting page). */
@@ -174,6 +195,18 @@ function showWindow() {
   if (hidden || !mainWindow) return;
   mainWindow.show();
   mainWindow.focus();
+}
+
+/**
+ * What the summon key does: with the window in front (visible and focused) the app hides, so the app the user was in gets
+ * the keyboard back; shown but behind, or hidden, the window shows and comes to the front. Hidden mode has the stand-in's
+ * `inFront` for the window's state and never hides the real app.
+ */
+function toggleWindow() {
+  const front = native ? native.inFront : (mainWindow?.isVisible() && mainWindow.isFocused()) === true;
+  if (!front) return showWindow();
+  if (native) native.inFront = false;
+  else app.hide();
 }
 
 /** How long the waiting page waits between two tries of the server, in milliseconds. */
@@ -276,6 +309,8 @@ if (!app.requestSingleInstanceLock()) {
       tray.on("click", showWindow);
       tray.on("right-click", popUpMenu);
     }
+    if (!hidden) registerSummonKey();
     watchIcon();
   });
+  app.on("will-quit", () => globalShortcut.unregister(SUMMON_KEY));
 }
