@@ -306,6 +306,23 @@ test("a_new_age_changes_the_words_but_never_repaints_the_resting_board_which_sho
   expect(await uploads()).toBe(painted);
 });
 
+test("a_pressed_board_still_paints_its_words_when_the_bundled_font_fails_to_load", async ({ page }) => {
+  // Catches a press that waits for the font for ever: the words would never be painted, with nothing said.
+  await page.addInitScript(() => {
+    // Late, as a real failed download is, so the picture's paint and the words' paint reach the GPU in separate frames.
+    document.fonts.load = () => new Promise((_, reject) => setTimeout(() => reject(new Error("no font")), 500));
+  });
+  const uploads = await watchUploads(page);
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await expect.poll(uploads).toBeGreaterThan(0);
+  await page.waitForTimeout(1500);
+  const resting = await uploads();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "demo-app board" })).toHaveAttribute("aria-pressed", "true");
+  // One paint for the shrunk picture alone, one more with the words.
+  await expect.poll(uploads).toBeGreaterThanOrEqual(resting + 2);
+});
+
 /** The demo house with `prs` open PRs and `merged` merged ones, the file fresh; `cards` are held. */
 const withBoard = (prs: number, merged: number, cards: unknown[] = []) => {
   const s = state();

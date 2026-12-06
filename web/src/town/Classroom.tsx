@@ -83,7 +83,8 @@ function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind
  * The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white
  * backing. `picture` and `words` are each held as one object while they stay the same by value, so the face is repainted
  * only when what it shows changes: at rest the picture, pressed the words too. A pressed face's words are in the bundled
- * font: it is painted at once with its shrunk picture alone, and again with the words once the font has loaded. A click on
+ * font: it is painted at once with its shrunk picture alone, and again with the words once the font has loaded (or failed
+ * to, when they use the fallback font). A click on
  * it presses the board.
  */
 function BoardFace({ picture, words, pressed, onPress, onHover }: { picture: Picture; words: Words; pressed: boolean; onPress: () => void; onHover: (key: string | null) => void }) {
@@ -100,7 +101,14 @@ function BoardFace({ picture, words, pressed, onPress, onHover }: { picture: Pic
   useEffect(() => {
     if (!pressed || fontReady) return;
     let waiting = true;
-    void document.fonts.load(`700 24px ${FONT}`, linesOf(words).join(" ")).then(() => waiting && setFontReady(true));
+    // A font that fails to load still lets the words paint, in the canvas's fallback font, and says why on the console.
+    document.fonts.load(`700 24px ${FONT}`, linesOf(words).join(" ")).then(
+      () => waiting && setFontReady(true),
+      (err: unknown) => {
+        console.warn("the board's font did not load; its words use the fallback font", err);
+        if (waiting) setFontReady(true);
+      },
+    );
     return () => {
       waiting = false;
     };

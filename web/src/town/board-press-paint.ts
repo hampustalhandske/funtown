@@ -106,10 +106,11 @@ const overlaps = (a: Box, b: Box, pad = 0) => a.left - pad < b.right && b.left -
 
 /**
  * Where each stop's name goes on the pressed face, one per stop in the stops' order, by `measure`: the current one first,
- * larger and in the project's colour, then the rest along the road. Each goes in the first of eight places round its stop
- * (under, over, left, right, then the four corners) that runs into no name already placed, the cap or the crown, and stays
- * on the picture, choosing among those the one that covers least of the road, the stones, the gate and the other stops. A
- * name with no such place at its whole width is cut shorter with "…" and tried again. Pure.
+ * larger and in the project's colour, then outward from it along the road. Each has twelve places round its stop (under,
+ * over, left, right, the four corners, then the four sides again a line further out); of those that run into no name
+ * already placed, the cap or the crown, and stay on the picture, it takes the one that covers least of the road, the
+ * stones, the gate and the other stops. When any name finds no such place, every name is cut shorter with "…" together
+ * and the whole layout is tried again; at the shortest cut a name with no clean place takes its least crowded one. Pure.
  */
 export function stopNamePlaces(board: Picture, measure: Measure): NamePlace[] {
   const crowded = board.stops.length > 10;

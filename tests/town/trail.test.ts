@@ -127,17 +127,17 @@ describe("the ticket stones and the gate", () => {
   });
 
   test("every_plan_at_every_step_lays_every_stone_clear_of_the_whole_road_and_of_each_other_and_on_the_face", { timeout: 60_000 }, async () => {
-    // Catches a leg with no room for its stones, which threw (and took the room down) or left stones out, and stones crowding
-    // on the inside of a bend or landing on another part of a winding road. Where stones go
-    // depends on how many there are (a total over 30 draws 30, see above) and the coins, never on their states, so this walks
-    // every step count, every current step (and none), every stone count, and the coins from 0 to 6 in turn.
+    // Catches a leg with no room for its stones, which leaves stones out or throws, and stones crowding on the inside of a
+    // bend or landing on another part of a winding road. Where stones go depends on how many there are (a total over 30 draws
+    // 30, see above) and the coins, never on their states, so this walks every step count, every current step (and none),
+    // every stone count, each with no coins and with all six.
     const { boardOf, ROAD, FACE } = await load();
     for (let n = 1; n <= 24; n++) {
       const steps = Array.from({ length: n }, (_, i) => `Step ${i + 1}`);
       for (const phase of ["Polish", ...steps]) {
-        for (let count = 0; count <= 30; count++) {
+        for (let count = 0; count <= 30; count++) for (const coins of [0, 6]) {
           const blocked = Math.min(count, count % 4);
-          const parcels = Array.from({ length: count % 7 }, (_, i) => pr(100 - i));
+          const parcels = Array.from({ length: coins }, (_, i) => pr(100 - i));
           const board = boardOf(filed({ phase, steps, tickets: { done: count - blocked, blocked } }, { parcels }), false, NOW);
           const what = `${n} steps at ${phase}, ${count} stones, ${parcels.length} coins`;
           expect(board.stones, what).toHaveLength(count);
