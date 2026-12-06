@@ -21,6 +21,9 @@ export const CARRIED = [
   "stream.ts",
   "menu.ts",
   "opens.ts",
+  "opens-log.ts",
+  "stand-in.ts",
+  "window.ts",
   // the menu bar icon's images, made by `draw-icons.ts` (itself left out): each state at 1x and @2x
   ...["calm", "ask", "stuck", "burning", "fog"].flatMap((state) => [`castle-${state}Template.png`, `castle-${state}Template@2x.png`]),
 ];

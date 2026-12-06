@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { connect, connectPage, CWD, evAt as ev, held, hold, jsonLines, leadsOf, listed, listedBg, post, postPage, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
+import { connect, connectPage, CWD, evAt as ev, fakeClaude, held, hold, jsonLines, leadsOf, listed, listedBg, post, postPage, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
 
 /**
  * The answer log (`answers.jsonl`): one line per closed ask of a listed lead, saying where it
@@ -38,8 +38,8 @@ const questionRan = (session = BG) => ev("PostToolUse", 300, { tool_name: "AskUs
 async function room(opts: Parameters<typeof start>[0] & { page?: boolean } = {}) {
   const { page = true, ...rest } = opts;
   const log = join(mkdtempSync(join(tmpdir(), "funtown-answers-")), "answers.jsonl");
-  const s = await start({ pollMs: 60_000, answerLog: log, ...rest });
-  s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listedBg(OTHER_BG, CWD, { status: "busy" })]);
+  const fake = fakeClaude().list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listedBg(OTHER_BG, CWD, { status: "busy" })]);
+  const s = await start({ fake, pollMs: 60_000, answerLog: log, ...rest });
   await townWhere(s.url, (t) => leadsOf(t).length === 3);
   const token = await tokenOf(s.url);
   if (page) {

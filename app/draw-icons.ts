@@ -13,15 +13,11 @@ const CASTLE = "M1 15V3.5H2.3V5H3.7V3.5H5V8H11V3.5H12.3V5H13.7V3.5H15V15ZM6.6 15
 /** The castle's solid shape, with `opacity` for a greyed one. */
 const castle = (opacity: number) => `<path fill-rule="evenodd" fill="#000" opacity="${opacity}" d="${CASTLE}"/>`;
 
-/** A regular octagon with flat top and bottom, centred on (x, y), `across` points from flat side to flat side, as a path. */
-function octagon(x: number, y: number, across: number): string {
-  const radius = across / 2 / Math.cos(Math.PI / 8);
-  const corners = Array.from({ length: 8 }, (_, i) => {
-    const angle = Math.PI / 8 + (i * Math.PI) / 4;
-    return `${(x + radius * Math.cos(angle)).toFixed(2)} ${(y + radius * Math.sin(angle)).toFixed(2)}`;
-  });
-  return `M${corners.join("L")}Z`;
-}
+/**
+ * The stop sign's octagon, 8 points across from (16, 4) to (24, 12), its corners cut 2 points. Its four flat sides are
+ * long and lie on whole pixels at 1x and @2x, so they stay straight and the shape doesn't blur into a circle.
+ */
+const OCTAGON = "M18 4H22L24 6V10L22 12H18L16 10V6Z";
 
 /** Each state's shapes (an SVG fragment) and its width in points; the height is always 16. */
 const STATES = {
@@ -36,7 +32,7 @@ const STATES = {
   stuck: {
     width: 24,
     // a stop sign: an octagon with a bar across it that is cut out, so the menu bar shows through
-    shapes: `${castle(1)}<path fill-rule="evenodd" fill="#000" d="${octagon(20, 8.2, 7.6)}M17.2 7.2H22.8V9.2H17.2Z"/>`,
+    shapes: `${castle(1)}<path fill-rule="evenodd" fill="#000" d="${OCTAGON}M17 7H23V9H17Z"/>`,
   },
   burning: {
     width: 24,

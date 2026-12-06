@@ -1,6 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { iconStateOf } from "../app/loud.ts";
-import { readFrames } from "../app/stream.ts";
+import { readFrames, watchTown } from "../app/stream.ts";
+import { until } from "./helpers.ts";
 import { house, lead, needs, parcel, town } from "./town/fixtures.ts";
 
 /** Feeds `chunks` to the parser one after another; gives every state it read, in order, and what it kept for later. */
@@ -76,5 +79,63 @@ describe("iconStateOf", () => {
   test("no_town_yet_is_calm_until_the_server_is_lost", () => {
     expect(iconStateOf(null, null, NOW)).toBe("calm");
     expect(iconStateOf(null, NOW - 4_000, NOW)).toBe("fog");
+  });
+});
+
+describe("watchTown", () => {
+  /** A stand-in server: its first connection gets `frames`, 30 ms apart, and stays open; later ones get nothing. */
+  async function streamServer(frames: string[]) {
+    let connections = 0;
+    const server = createServer((_req, res) => {
+      connections++;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (connections > 1) return;
+      void (async () => {
+        for (const frame of frames) {
+          res.write(frame);
+          await new Promise((r) => setTimeout(r, 30));
+        }
+      })();
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const stop = new AbortController();
+    onTestFinished(() => {
+      stop.abort();
+      server.closeAllConnections();
+      server.close();
+    });
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, connections: () => connections, signal: stop.signal };
+  }
+
+  /** The app's log lines, kept off the test's output. */
+  function logLines(): () => string[] {
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    onTestFinished(() => spy.mockRestore());
+    return () => spy.mock.calls.map(([line]) => String(line));
+  }
+
+  const state = (n: number) => `event: state\ndata: {"n":${n}}\n\n`;
+  const numberOf = (seen: { town: unknown }) => (seen.town as { n: number } | null)?.n;
+
+  test("a_frame_that_does_not_parse_is_skipped_logged_once_and_the_connection_kept", async () => {
+    const log = logLines();
+    const s = await streamServer([state(1), "event: state\ndata: {not json\n\n", state(2), "event: state\ndata: [\n\n"]);
+    const seen = watchTown(s.url, () => {}, s.signal);
+    await until(() => numberOf(seen) === 2);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(s.connections()).toBe(1);
+    expect(seen.lostAt).toBeNull();
+    expect(log().filter((line) => line.includes("doesn't parse"))).toHaveLength(1);
+  });
+
+  test("a_throw_from_the_listener_is_logged_and_the_connection_kept", async () => {
+    const log = logLines();
+    const s = await streamServer([state(1), state(2)]);
+    const seen = watchTown(s.url, () => {
+      if (numberOf(seen) === 1) throw new Error("tray gone");
+    }, s.signal);
+    await until(() => numberOf(seen) === 2);
+    expect(s.connections()).toBe(1);
+    expect(log().some((line) => line.includes("tray gone"))).toBe(true);
   });
 });

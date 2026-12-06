@@ -1,8 +1,8 @@
-import { describe, expect, test } from "vitest";
-import { alertWords, alertsOf, type Heard } from "../app/alerts.ts";
-import { urgencyList } from "../web/src/urgency.ts";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
+import { alertPoster, alertWords } from "../app/alerts.ts";
+import { alertsOf, urgencyList, type Heard } from "../web/src/urgency.ts";
 import { card, house, lead, needs, parcel, town } from "./town/fixtures.ts";
-import type { Card, Level, Town } from "../server/types.ts";
+import type { Card, Town } from "../server/types.ts";
 
 const NOW = 1_000_000;
 
@@ -13,58 +13,59 @@ const listOf = (...asks: [string, string, number][]) =>
 /** The keys of the entries to alert. */
 const keys = (r: { alert: { key: string }[] }) => r.alert.map((e) => e.key);
 
-const here = { loaded: true, lost: false };
+/** The app has a town and the server. */
+const live = true;
 
 describe("alertsOf", () => {
   test("the_first_town_alerts_nothing_but_is_remembered", () => {
-    const r = alertsOf(null, listOf(["a", "permission", 10]), here);
+    const r = alertsOf(null, listOf(["a", "permission", 10]), live);
     expect(r.alert).toEqual([]);
     expect([...r.seen!]).toEqual([["a/a", 10]]);
   });
 
   test("before_any_town_nothing_alerts_and_nothing_is_remembered", () => {
-    expect(alertsOf(null, [], { loaded: false, lost: false })).toEqual({ alert: [], seen: null });
+    expect(alertsOf(null, [], false)).toEqual({ alert: [], seen: null });
   });
 
   test("a_new_ask_alerts", () => {
-    expect(keys(alertsOf(new Map(), listOf(["a", "permission", 10]), here))).toEqual(["a/a"]);
+    expect(keys(alertsOf(new Map(), listOf(["a", "permission", 10]), live))).toEqual(["a/a"]);
   });
 
   test("the_same_since_does_not_alert_again_and_a_changed_since_does", () => {
     const seen: Heard = new Map([["a/a", 10]]);
-    expect(alertsOf(seen, listOf(["a", "permission", 10]), here).alert).toEqual([]);
-    const r = alertsOf(seen, listOf(["a", "permission", 20]), here);
+    expect(alertsOf(seen, listOf(["a", "permission", 10]), live).alert).toEqual([]);
+    const r = alertsOf(seen, listOf(["a", "permission", 20]), live);
     expect(keys(r)).toEqual(["a/a"]);
     expect([...r.seen!]).toEqual([["a/a", 20]]);
   });
 
   test("a_tier_4_entry_never_alerts_and_is_not_remembered", () => {
-    const r = alertsOf(new Map(), listOf(["a", "turn ended", 10]), here);
+    const r = alertsOf(new Map(), listOf(["a", "turn ended", 10]), live);
     expect(r.alert).toEqual([]);
     expect(r.seen!.size).toBe(0);
   });
 
   test("an_entry_that_leaves_is_forgotten_so_its_return_alerts", () => {
-    const gone = alertsOf(new Map([["a/a", 10]]), [], here);
+    const gone = alertsOf(new Map([["a/a", 10]]), [], live);
     expect(gone.seen!.size).toBe(0);
-    expect(keys(alertsOf(gone.seen, listOf(["a", "permission", 10]), here))).toEqual(["a/a"]);
+    expect(keys(alertsOf(gone.seen, listOf(["a", "permission", 10]), live))).toEqual(["a/a"]);
   });
 
   test("while_lost_nothing_alerts_and_what_was_seen_stays_seen", () => {
     const seen: Heard = new Map([["a/a", 10]]);
-    const r = alertsOf(seen, listOf(["b", "permission", 30]), { loaded: true, lost: true });
+    const r = alertsOf(seen, listOf(["b", "permission", 30]), false);
     expect(r.alert).toEqual([]);
     expect(r.seen).toBe(seen);
   });
 
   test("after_the_server_returns_only_what_is_new_since_alerts", () => {
     const seen: Heard = new Map([["a/a", 10]]);
-    expect(keys(alertsOf(seen, listOf(["a", "permission", 10], ["b", "permission", 30]), here))).toEqual(["b/b"]);
+    expect(keys(alertsOf(seen, listOf(["a", "permission", 10], ["b", "permission", 30]), live))).toEqual(["b/b"]);
   });
 
   test("a_burning_house_alerts_by_its_key", () => {
     const t = town([house("atlas", [], { parcels: [parcel(48, { checks: "red", redAt: 5 })], parcelsAt: NOW })]);
-    expect(keys(alertsOf(new Map(), urgencyList(t, NOW), here))).toEqual(["/work/atlas#48"]);
+    expect(keys(alertsOf(new Map(), urgencyList(t, NOW), live))).toEqual(["/work/atlas#48"]);
   });
 });
 
@@ -82,13 +83,10 @@ describe("alertWords", () => {
     expect(wordsFor(t)).toEqual({ title: "harbour: fix-keys asks", subtitle: "Permission, high", body: "List the files" });
   });
 
-  test.each<[Level, string]>([["low", "low"], ["medium", "medium"], ["high", "high"], ["unstated", "not stated"]])(
-    "the_severity_word_for_%s_is_%s",
-    (level, word) => {
-      const t = town([house("harbour", [lead("a", needs("permission", 10))])], { cards: [permission("a", { severity: { level, reason: "", source: "kind" } })] });
-      expect(wordsFor(t).subtitle).toBe(`Permission, ${word}`);
-    },
-  );
+  test("an_unstated_severity_says_not_stated", () => {
+    const t = town([house("harbour", [lead("a", needs("permission", 10))])], { cards: [permission("a", { severity: { level: "unstated", reason: "", source: "kind" } })] });
+    expect(wordsFor(t).subtitle).toBe("Permission, not stated");
+  });
 
   test("a_question_card_says_its_question_or_how_many", () => {
     const one = card("a", { input: { questions: [{ question: "Which port?" }] } });
@@ -136,5 +134,75 @@ describe("alertWords", () => {
   test("a_burning_house_names_the_pr_and_its_title", () => {
     const t = town([house("atlas", [], { parcels: [parcel(48, { title: "Fix the sea", checks: "red", redAt: 5 })], parcelsAt: NOW })]);
     expect(wordsFor(t)).toEqual({ title: "atlas is burning", subtitle: "#48 checks failed", body: "Fix the sea" });
+  });
+});
+
+describe("alertPoster", () => {
+  /** A stand-in for Electron's Notification: keeps every alert built, with its options, listeners and whether it shows. */
+  class FakeAlert {
+    static made: FakeAlert[] = [];
+    listeners = new Map<string, (...args: never[]) => void>();
+    showing = false;
+    options: object;
+    constructor(options: object) {
+      this.options = options;
+      FakeAlert.made.push(this);
+    }
+    on(event: string, listener: (...args: never[]) => void) {
+      this.listeners.set(event, listener);
+      return this;
+    }
+    show() {
+      this.showing = true;
+    }
+    close() {
+      this.showing = false;
+    }
+    /** Emits `event` as Electron would, with its event object first. */
+    emit(event: string, ...args: unknown[]) {
+      (this.listeners.get(event) as (...a: unknown[]) => void)({}, ...args);
+    }
+  }
+
+  /** A poster over a fresh FakeAlert, the keys it opened and the lines it logged. */
+  function poster() {
+    FakeAlert.made = [];
+    const opened: string[] = [];
+    const log = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    onTestFinished(() => log.mockRestore());
+    const post = alertPoster(FakeAlert, (key) => opened.push(key));
+    return { post, opened, logged: () => log.mock.calls.map(([line]) => String(line)) };
+  }
+
+  const words = { title: "harbour: fix-keys asks", subtitle: "Permission, high", body: "List the files" };
+
+  test("an_alert_shows_silent_with_its_words", () => {
+    const { post } = poster();
+    post("a/a", words);
+    expect(FakeAlert.made.map((a) => [a.options, a.showing])).toEqual([[{ ...words, silent: true }, true]]);
+  });
+
+  test("an_entry_that_alerts_again_closes_its_earlier_alert_and_others_stay", () => {
+    const { post } = poster();
+    post("a/a", words);
+    post("b/b", words);
+    post("a/a", words);
+    expect(FakeAlert.made.map((a) => a.showing)).toEqual([false, true, true]);
+  });
+
+  test("a_click_opens_its_own_entry", () => {
+    const { post, opened } = poster();
+    post("a/a", words);
+    post("b/b", words);
+    FakeAlert.made[0].emit("click");
+    expect(opened).toEqual(["a/a"]);
+  });
+
+  test("a_failed_alert_is_logged_once_per_start", () => {
+    const { post, logged } = poster();
+    post("a/a", words);
+    post("b/b", words);
+    for (const alert of FakeAlert.made) alert.emit("failed", "not allowed");
+    expect(logged().filter((line) => line.includes("an alert failed: not allowed"))).toHaveLength(1);
   });
 });

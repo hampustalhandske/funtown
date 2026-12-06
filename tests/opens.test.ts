@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { loudOf, opensFrom, opensStep, type Loud, type OpenEvent, type OpenLine } from "../app/opens.ts";
+import { loudOf, type Loud } from "../app/loud.ts";
+import { opensFrom, opensStep, type OpenEvent, type OpenLine } from "../app/opens.ts";
 import { house, lead, needs, town } from "./town/fixtures.ts";
 
 const START = 1_000;
@@ -23,9 +24,9 @@ const first: OpenEvent = { kind: "active", at: 2_000, loud: null };
 const away: OpenEvent = { kind: "resign", at: 2_500 };
 
 describe("opensStep", () => {
-  test.each(["key", "icon", "menu", "entry", "alert", "dock"] as const)("a_%s_act_while_not_in_front_is_an_open_written_when_it_ends", (how) => {
-    const events: OpenEvent[] = [{ kind: "act", how, at: 3_000, loud: null }, { kind: "hide", at: 4_000 }];
-    expect(lines(events)).toEqual([{ at: 3_000, how, new: false, until: 4_000 }]);
+  test("an_act_while_not_in_front_is_an_open_written_when_it_ends", () => {
+    const events: OpenEvent[] = [{ kind: "act", how: "dock", at: 3_000, loud: null }, { kind: "hide", at: 4_000 }];
+    expect(lines(events)).toEqual([{ at: 3_000, how: "dock", new: false, until: 4_000 }]);
   });
 
   test("an_open_is_written_only_when_it_ends", () => {
@@ -141,6 +142,28 @@ describe("opensStep", () => {
   test("a_loud_thing_with_no_known_since_is_not_new", () => {
     const [line] = lines([{ kind: "act", how: "key", at: 3_000, loud: { ...ask, since: Infinity } }, { kind: "hide", at: 4_000 }]);
     expect(line.new).toBe(false);
+  });
+
+  test("an_act_within_1_s_after_an_activation_opened_retags_it_keeping_its_loud_and_new", () => {
+    // macOS may make the app active before Electron reports the Dock click or the alert's click
+    const events: OpenEvent[] = [
+      first,
+      away,
+      { kind: "active", at: 6_000, loud: ask },
+      { kind: "act", how: "alert", at: 7_000, loud: { key: "b/b", tier: 2, since: 6_500 } },
+      { kind: "resign", at: 8_000 },
+    ];
+    expect(lines(events)).toEqual([{ at: 6_000, how: "alert", loud: { key: "a/a", tier: 1 }, new: true, until: 8_000 }]);
+  });
+
+  test("an_act_over_1_s_after_an_activation_opened_leaves_it_front", () => {
+    const events: OpenEvent[] = [first, away, { kind: "active", at: 6_000, loud: null }, { kind: "act", how: "dock", at: 7_001, loud: null }, { kind: "resign", at: 8_000 }];
+    expect(lines(events)).toEqual([{ at: 6_000, how: "front", new: false, until: 8_000 }]);
+  });
+
+  test("an_act_within_1_s_after_an_act_opened_keeps_the_first_act", () => {
+    const events: OpenEvent[] = [{ kind: "act", how: "dock", at: 3_000, loud: null }, { kind: "act", how: "alert", at: 3_100, loud: null }, { kind: "hide", at: 4_000 }];
+    expect(lines(events)).toEqual([{ at: 3_000, how: "dock", new: false, until: 4_000 }]);
   });
 
   test("an_activation_takes_the_loud_thing_it_is_given", () => {

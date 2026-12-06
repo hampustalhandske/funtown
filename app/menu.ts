@@ -1,6 +1,7 @@
 import type { Town } from "../server/types.ts";
 import { clock, townFog } from "../web/src/glance.ts";
-import { urgencyList, type Entry } from "../web/src/urgency.ts";
+import type { Entry } from "../web/src/urgency.ts";
+import { loudEntries } from "./loud.ts";
 
 /**
  * One line of the menu bar icon's right-click menu. `kind` says what the line does: `open` (Open Funtown), `entry` (a
@@ -8,14 +9,10 @@ import { urgencyList, type Entry } from "../web/src/urgency.ts";
  * (a disabled line that only says something) or `separator`. `accelerator` is the key shown beside a line, in Electron's
  * words ("Control+Alt+F" shows as Ctrl+Option+F on a Mac); it is only shown, the line never registers it.
  */
-export type MenuLine = {
-  kind: "open" | "entry" | "work" | "login" | "quit" | "text" | "separator";
-  label: string;
-  enabled: boolean;
-  checked: boolean;
-  accelerator?: string;
-  key?: string;
-};
+export type MenuLine = { label: string; enabled: boolean; checked: boolean; accelerator?: string } & (
+  | { kind: "open" | "work" | "login" | "quit" | "text" | "separator" }
+  | { kind: "entry"; key: string }
+);
 
 /** What the menu is built from. `login` is whether Start at login is on, or null when the menu doesn't offer it (only the packed app does). */
 export type MenuInput = {
@@ -31,7 +28,14 @@ export type MenuInput = {
 /** The most loud lines the menu lists, so it fits the screen. */
 const MAX_LOUD = 10;
 
-const line = (kind: MenuLine["kind"], label: string, over: Partial<MenuLine> = {}): MenuLine => ({ kind, label, enabled: true, checked: false, ...over });
+/** The summon key, in Electron's words: the main file registers it, and Open Funtown shows it (as Ctrl+Option+F on a Mac). */
+export const SUMMON_KEY = "Control+Alt+F";
+
+/** What the menu and the app's log say when the summon key couldn't be registered. */
+export const SUMMON_TAKEN = "Ctrl+Option+F is taken: the summon key is off";
+
+const line = (kind: Exclude<MenuLine["kind"], "entry">, label: string, over: Partial<Pick<MenuLine, "enabled" | "checked" | "accelerator">> = {}): MenuLine =>
+  ({ kind, label, enabled: true, checked: false, ...over });
 const separator = (): MenuLine => line("separator", "", { enabled: false });
 const text = (label: string): MenuLine => line("text", label, { enabled: false });
 
@@ -49,14 +53,14 @@ function wordsOf(entry: Entry): string {
  */
 export function menuOf(input: MenuInput): MenuLine[] {
   const fog = townFog(input.town, input.lostAt, input.now);
-  const loud = fog?.why === "lost" ? [] : urgencyList(input.town, input.now).filter((entry) => entry.tier !== 4);
-  const middle: MenuLine[] = loud.slice(0, MAX_LOUD).map((entry) => line("entry", wordsOf(entry), { key: entry.key }));
+  const loud = loudEntries(input.town, input.lostAt, input.now);
+  const middle: MenuLine[] = loud.slice(0, MAX_LOUD).map((entry): MenuLine => ({ kind: "entry", label: wordsOf(entry), enabled: true, checked: false, key: entry.key }));
   if (loud.length > MAX_LOUD) middle.push(text(`and ${loud.length - MAX_LOUD} more`));
   if (fog?.why === "lost") middle.push(text(`Can't see: lost the server at ${clock(fog.at)}`));
   else if (loud.length === 0) middle.push(text("Nothing needs you"));
-  if (input.summonTaken) middle.push(text("Ctrl+Option+F is taken: the summon key is off"));
+  if (input.summonTaken) middle.push(text(SUMMON_TAKEN));
   return [
-    line("open", "Open Funtown", { accelerator: "Control+Alt+F" }),
+    line("open", "Open Funtown", { accelerator: SUMMON_KEY }),
     separator(),
     ...middle,
     separator(),

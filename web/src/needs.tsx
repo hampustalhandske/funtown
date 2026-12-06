@@ -2,9 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Town } from "../../server/types.ts";
 import { inApp } from "./app-query.ts";
 import { useKey } from "./keys.ts";
-import { characters, type Entry, type Waiting } from "./urgency.ts";
-
-export { characterEntries, needOf, urgencyList, type Entry, type PrEntry, type Tier, type Waiting } from "./urgency.ts";
+import { alertsOf, characters, type Entry, type Heard, type Waiting } from "./urgency.ts";
 
 const MUTE_KEY = "funtown-muted";
 const TOAST_MS = 8000;
@@ -100,23 +98,17 @@ export function useMute(): [boolean, () => void] {
 }
 
 /**
- * Calls the sound, toast and system notification for each loud entry (tier 1, 2 or 3) that joins the
- * urgency list (new, or with a changed `since`) after the first town arrives. `loaded` is false before it
- * and while the page has lost the server: then nothing alerts and what was seen stays. Quiet entries (tier 4)
- * never alert, and one that turns loud later joins then. Never moves focus.
- * Gives the toasts to show and a way to drop one.
+ * Calls the sound, toast and system notification for each entry `alertsOf` gives (the app's rule too). `loaded` is
+ * false before the first town and while the page has lost the server. Never moves focus. Gives the toasts to show and
+ * a way to drop one.
  */
 export function useAlerts(waiting: Entry[], loaded: boolean, muted: boolean, open: (w: Entry) => void) {
-  const seen = useRef<Map<string, number> | null>(null);
+  const heard = useRef<Heard | null>(null);
   const [toasts, setToasts] = useState<Entry[]>([]);
   useEffect(() => {
-    if (!loaded) return;
-    const before = seen.current;
-    const loud = waiting.filter((w) => w.tier < 4);
-    seen.current = new Map(loud.map((w) => [w.key, w.since]));
-    if (!before) return;
-    for (const w of loud) {
-      if (before.get(w.key) === w.since) continue;
+    const { alert, seen } = alertsOf(heard.current, waiting, loaded);
+    heard.current = seen;
+    for (const w of alert) {
       if (!muted) chime(w.project);
       setToasts((all) => [...all.filter((t) => t.key !== w.key), w]);
       setTimeout(() => setToasts((all) => all.filter((t) => t !== w)), TOAST_MS);

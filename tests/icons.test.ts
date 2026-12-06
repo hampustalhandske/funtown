@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { CARRIED } from "../app/forge.config.js";
@@ -30,11 +30,8 @@ describe.each(STATES)("the $state icon", ({ state, width }) => {
     { file: `castle-${state}Template.png`, scale: 1 },
     { file: `castle-${state}Template@2x.png`, scale: 2 },
   ])("$file is a PNG with an alpha channel, $scale x the icon's size, and is carried", ({ file, scale }) => {
-    expect(existsSync(join(APP, file))).toBe(true);
     // PNG signature, and colour type 6: red, green, blue and alpha
     expect(pngHeader(join(APP, file))).toEqual({ signature: "89504e470d0a1a0a", width: width * scale, height: 16 * scale, colourType: 6 });
-    // macOS recolours a template image only when its name ends in Template (or Template@2x)
-    expect(file).toMatch(/Template(@2x)?\.png$/);
     expect(CARRIED).toContain(file);
   });
 });

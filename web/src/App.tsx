@@ -5,7 +5,8 @@ import { keepApp } from "./app-query.ts";
 import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
-import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, urgencyList, useNow, waited, type Entry, type Lettered } from "./needs.tsx";
+import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
+import { urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk } from "./keys.ts";
 import { FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
@@ -675,6 +676,7 @@ function hashedNeed(): string | null {
   try {
     return decodeURIComponent(match[1]);
   } catch {
+    // A malformed link opens nothing: "" is no entry's key, and the hash is still taken off.
     return "";
   }
 }

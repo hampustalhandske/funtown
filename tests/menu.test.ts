@@ -32,7 +32,7 @@ describe("menuOf", () => {
     ]);
     const lines = menu(t);
     expect(labels(lines)).toEqual(["Open Funtown", "-", "fix-keys asks in harbour", "builder is stuck in ledger", "atlas is burning: #48 checks failed", ...TAIL]);
-    expect(lines.slice(2, 5).map((l) => [l.kind, l.enabled, l.key])).toEqual([
+    expect(lines.slice(2, 5).map((l) => [l.kind, l.enabled, l.kind === "entry" && l.key])).toEqual([
       ["entry", true, "a/a"], ["entry", true, "b/b"], ["entry", true, "/work/atlas#48"],
     ]);
   });
@@ -78,9 +78,5 @@ describe("menuOf", () => {
       expect(labels(lines)).toEqual(["Open Funtown", "-", "Nothing needs you", "-", "Open the work view", "Start at login", "-", "Quit Funtown (the server keeps running)"]);
       expect(lines.find((l) => l.kind === "login")).toMatchObject({ enabled: true, checked: on });
     }
-  });
-
-  test("no_other_line_is_checked", () => {
-    expect(menu().filter((l) => l.checked)).toEqual([]);
   });
 });

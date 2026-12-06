@@ -80,3 +80,19 @@ export function urgencyList(town: Town | null, now: number): Entry[] {
   const older = (a: number, b: number) => (a === b ? 0 : a - b);
   return list.sort((a, b) => a.w.tier - b.w.tier || a.rank - b.rank || older(a.w.since, b.w.since)).map((x) => x.w);
 }
+
+/** What has been alerted for: each loud entry's key and the `since` it had then. */
+export type Heard = Map<string, number>;
+
+/**
+ * The alert rule of the page and the app: the loud entries (tiers 1 to 3) of `list` whose key is new to `heard` or whose
+ * `since` changed, and what is heard now (an entry that left is forgotten, so its return alerts). `live` is false before
+ * the first town and while the server is lost: nothing alerts and `heard` stays. The first live call, with `heard`
+ * null, alerts nothing and only remembers.
+ */
+export function alertsOf(heard: Heard | null, list: Entry[], live: boolean): { alert: Entry[]; seen: Heard | null } {
+  if (!live) return { alert: [], seen: heard };
+  const loud = list.filter((entry) => entry.tier < 4);
+  const seen: Heard = new Map(loud.map((entry) => [entry.key, entry.since]));
+  return { alert: heard ? loud.filter((entry) => heard.get(entry.key) !== entry.since) : [], seen };
+}

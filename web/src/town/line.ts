@@ -1,4 +1,4 @@
-import type { Entry } from "../needs.tsx";
+import type { Entry } from "../urgency.ts";
 import { HEAD_AT } from "./court.ts";
 import { castleSpot, CASTLE_TURN, HILL, TREAD } from "./hill.ts";
 import type { Spot } from "./layout.ts";

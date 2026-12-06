@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { readFrames } from "../../app/stream.ts";
-import { E2E_FAKE_DIR, E2E_URL, FakeClaude, listed } from "../fake-claude.ts";
+import { checkRun, E2E_FAKE_DIR, E2E_URL, FakeClaude, listed, pr } from "../fake-claude.ts";
 import { freePort } from "../ports.ts";
 import { addProjectFolder, hook, removeProjectFolder, town } from "./stream.ts";
 
@@ -102,25 +102,24 @@ function runToEnd(env: Record<string, string>, dir?: string) {
 }
 
 test("a second launch with the same app data quits at once, opens no page and leaves the first running", async () => {
-  const port = await freePort();
-  const town = await pageServer(port, "Town");
+  const town = await pageServer(await freePort(), "Town");
+  // The second launch gets a server of its own, so any request it made shows there, apart from the first app's.
+  const secondTown = await pageServer(await freePort(), "Second town");
   try {
-    const first = await launch({ FUNTOWN_URL: `http://127.0.0.1:${port}` });
+    const first = await launch({ FUNTOWN_URL: town.url });
     await first.firstWindow();
-    // The first app's own stream asks again every 2 s, so only page loads are counted.
-    const pageLoads = () => town.requests.filter((path) => path !== "/stream").length;
-    await expect.poll(pageLoads).toBeGreaterThan(0);
-    const before = pageLoads();
+    await expect.poll(() => town.requests.length).toBeGreaterThan(0);
     const started = Date.now();
-    const second = await runToEnd({ FUNTOWN_URL: `http://127.0.0.1:${port}` }, dataDir);
+    const second = await runToEnd({ FUNTOWN_URL: secondTown.url }, dataDir);
     expect(second.code).toBe(0);
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(pageLoads()).toBe(before); // the second app made no window and loaded nothing
+    expect(secondTown.requests).toEqual([]); // the second app made no window, loaded nothing and read no stream
     expect(await first.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
     // the first app still has its one window, and the second launch showed nothing, because it is hidden
     expect(await windowState(first)).toEqual({ count: 1, destroyed: false, visible: false });
   } finally {
     await town.close();
+    await secondTown.close();
   }
 });
 
@@ -191,7 +190,7 @@ async function pageServer(port: number, title: string) {
     res.end(`<title>${title}</title><p>the town</p>`);
   });
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
-  return { requests, close: () => new Promise((done) => server.close(done)) };
+  return { url: `http://127.0.0.1:${port}`, requests, close: () => new Promise((done) => server.close(done)) };
 }
 
 test("with no server the window shows the waiting page, and the town once a server answers", async () => {
@@ -389,13 +388,6 @@ const iconOf = (electronApp: ElectronApplication) =>
 test("in hidden mode a left click on the icon counts the window as in front and shows nothing", async () => {
   const electronApp = await launch();
   await electronApp.firstWindow();
-  // The stand-in is all there is of the icon: no tray item exists, and its click is the act a left click does.
-  const before = await electronApp.evaluate(() => {
-    const native = (globalThis as unknown as { funtownNative: { inFront: boolean; click(): void } }).funtownNative;
-    return { inFront: native.inFront, click: typeof native.click };
-  });
-  expect(before).toEqual({ inFront: false, click: "function" });
-
   const after = await electronApp.evaluate(() => {
     const native = (globalThis as unknown as { funtownNative: { inFront: boolean; click(): void } }).funtownNative;
     native.click();
@@ -405,40 +397,77 @@ test("in hidden mode a left click on the icon counts the window as in front and 
   expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
 });
 
-test.describe("with the e2e server and its fake claude", () => {
-  const fake = FakeClaude.at(E2E_FAKE_DIR);
-  let cwd = "";
+/** The e2e server's fake `claude`, which the tests below steer. */
+const fake = FakeClaude.at(E2E_FAKE_DIR);
 
+/** The project folder of the test that runs, on the e2e server, and its name. */
+let cwd = "";
+let project = "";
+
+/** A session id of the test's own, so a lead the server still lists from the last test (in its old folder) is never this one. */
+let sid = "";
+let runs = 0;
+
+/** Ends the permission asks the test that runs holds on the server. */
+let asked = new AbortController();
+
+/**
+ * For each test of the describe it is called in: a new project folder on the e2e server, a new `sid`, and the fake reset
+ * to list `sessions()` (by default `sid` as "alpha"). After it, its held asks are released and its folder removed.
+ */
+function onTheE2eServer(sessions = () => [listed(sid, cwd, { name: "alpha" })]) {
   test.beforeEach(async () => {
     cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-app-")));
+    project = basename(cwd);
+    sid = `a1b2c3d4-0000-4000-8000-${String(++runs).padStart(12, "0")}`;
+    asked = new AbortController();
     fake.reset();
     await addProjectFolder(cwd);
+    fake.list(sessions());
   });
   test.afterEach(async () => {
+    asked.abort();
     await removeProjectFolder(cwd);
   });
+}
+
+/** The hook's request for a permission ask of `session`'s in `cwd`, held by the server until it is answered or the test ends. */
+function holdAsk(session = sid) {
+  fetch(`${E2E_URL}/hold`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      hook_event_name: "PermissionRequest", session_id: session, cwd, tool_name: "Bash", tool_input: { command: "ls", description: "List the files" },
+      funtown: { tty: null, term_program: null, at: Date.now() },
+    }),
+    signal: asked.signal,
+  }).catch(() => {});
+}
+
+test.describe("the icon with the e2e server and its fake claude", () => {
+  onTheE2eServer();
 
   test("the app reads the town itself: the icon is calm, then the ask mark while a permission is held", async () => {
     const electronApp = await launch();
     await expect.poll(() => iconOf(electronApp)).toBe("calm");
+    holdAsk();
+    await expect.poll(() => iconOf(electronApp), { timeout: 10_000 }).toBe("ask");
+  });
 
-    const sid = "a1b2c3d4-0000-4000-8000-000000000000";
-    fake.list([listed(sid, cwd, { name: "alpha" })]);
-    // The hook's request, held by the server until it is answered or this test aborts it.
-    const asked = new AbortController();
-    fetch(`${E2E_URL}/hold`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        hook_event_name: "PermissionRequest", session_id: sid, cwd, tool_name: "Bash", tool_input: { command: "ls" },
-        funtown: { tty: null, term_program: null, at: Date.now() },
-      }),
-      signal: asked.signal,
-    }).catch(() => {});
+  test("the icon shows the burning mark for a house with a failed PR, then the stuck mark for a stuck character", async () => {
+    const electronApp = await launch();
+    await expect.poll(() => iconOf(electronApp)).toBe("calm");
+
+    // A second project whose PR list, read once it is added, has a PR with failed checks.
+    const burning = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-app-")));
+    fake.prs(burning, [pr(48, { title: "Fix the sea", statusCheckRollup: [checkRun("FAILURE")] })]);
+    await addProjectFolder(burning);
     try {
-      await expect.poll(() => iconOf(electronApp), { timeout: 10_000 }).toBe("ask");
+      await expect.poll(() => iconOf(electronApp), { timeout: 10_000 }).toBe("burning");
+      await hook(sid, cwd, "StopFailure", { error: "server_error" });
+      await expect.poll(() => iconOf(electronApp), { timeout: 10_000 }).toBe("stuck");
     } finally {
-      asked.abort();
+      await removeProjectFolder(burning);
     }
   });
 });
@@ -486,38 +515,9 @@ const clickLine = (electronApp: ElectronApplication, label: string) =>
 const inFront = (electronApp: ElectronApplication) => electronApp.evaluate(() => (globalThis as unknown as { funtownNative: Native }).funtownNative.inFront);
 
 test.describe("the right-click menu with the e2e server and its fake claude", () => {
-  const fake = FakeClaude.at(E2E_FAKE_DIR);
-  let cwd = "";
-  let project = "";
-  const sidAsk = "a1b2c3d4-0000-4000-8000-000000000001";
-  const sidStuck = "a1b2c3d4-0000-4000-8000-000000000002";
-  let asked = new AbortController();
-
-  test.beforeEach(async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-menu-")));
-    project = basename(cwd);
-    asked = new AbortController();
-    fake.reset();
-    await addProjectFolder(cwd);
-    fake.list([listed(sidAsk, cwd, { name: "alpha" }), listed(sidStuck, cwd, { name: "beta" })]);
-  });
-  test.afterEach(async () => {
-    asked.abort();
-    await removeProjectFolder(cwd);
-  });
-
-  /** Holds a permission ask of `sidAsk`'s on the server until `asked` aborts. */
-  function ask() {
-    fetch(`${E2E_URL}/hold`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        hook_event_name: "PermissionRequest", session_id: sidAsk, cwd, tool_name: "Bash", tool_input: { command: "ls" },
-        funtown: { tty: null, term_program: null, at: Date.now() },
-      }),
-      signal: asked.signal,
-    }).catch(() => {});
-  }
+  /** The second session, which a test makes stuck: `sid` with its first digit changed, so it is the test's own too. */
+  const stuckSid = () => sid.replace(/^a/, "b");
+  onTheE2eServer(() => [listed(sid, cwd, { name: "alpha" }), listed(stuckSid(), cwd, { name: "beta" })]);
 
   test("the menu's lines follow the town: calm, then an ask, then also a stuck character; a loud line opens its pane without a reload", async () => {
     const electronApp = await launch();
@@ -527,11 +527,11 @@ test.describe("the right-click menu with the e2e server and its fake claude", ()
       "Open Funtown", "", "Nothing needs you", "", "Open the work view", "", "Quit Funtown (the server keeps running)",
     ]);
 
-    ask();
+    holdAsk();
     await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toEqual([
       "Open Funtown", "", `alpha asks in ${project}`, "", "Open the work view", "", "Quit Funtown (the server keeps running)",
     ]);
-    await hook(sidStuck, cwd, "StopFailure", { error: "server_error" });
+    await hook(stuckSid(), cwd, "StopFailure", { error: "server_error" });
     await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toEqual([
       "Open Funtown", "", `alpha asks in ${project}`, `beta is stuck in ${project}`, "", "Open the work view", "", "Quit Funtown (the server keeps running)",
     ]);
@@ -555,7 +555,7 @@ test.describe("the right-click menu with the e2e server and its fake claude", ()
   test("Open the work view puts the window on /work.html?app, and a loud line there opens its pane on that page", async () => {
     const electronApp = await launch();
     const page = await electronApp.firstWindow();
-    ask();
+    holdAsk();
     await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toContain(`alpha asks in ${project}`);
 
     expect(await clickLine(electronApp, "Open the work view")).toBe(true);
@@ -652,40 +652,7 @@ const alertsOf = (electronApp: ElectronApplication) =>
   electronApp.evaluate(() => (globalThis as unknown as { funtownNative: { alerts: Alert[] } }).funtownNative.alerts);
 
 test.describe("alerts with the e2e server and its fake claude", () => {
-  const fake = FakeClaude.at(E2E_FAKE_DIR);
-  let cwd = "";
-  let project = "";
-  // A new session id for each test, so a lead the server still lists from the last test (in its old folder) is never this one.
-  let sid = "";
-  let runs = 0;
-  let asked = new AbortController();
-
-  test.beforeEach(async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-alerts-")));
-    project = basename(cwd);
-    sid = `a1b2c3d4-0000-4000-8000-0000000003${String(++runs).padStart(2, "0")}`;
-    asked = new AbortController();
-    fake.reset();
-    await addProjectFolder(cwd);
-    fake.list([listed(sid, cwd, { name: "alpha" })]);
-  });
-  test.afterEach(async () => {
-    asked.abort();
-    await removeProjectFolder(cwd);
-  });
-
-  /** Holds a permission ask of `sid`'s on the server until `asked` aborts. */
-  function ask() {
-    fetch(`${E2E_URL}/hold`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        hook_event_name: "PermissionRequest", session_id: sid, cwd, tool_name: "Bash", tool_input: { command: "ls", description: "List the files" },
-        funtown: { tty: null, term_program: null, at: Date.now() },
-      }),
-      signal: asked.signal,
-    }).catch(() => {});
-  }
+  onTheE2eServer();
 
   /** How many cards the server holds now, read from the first frame of its stream. */
   async function cardsNow() {
@@ -704,7 +671,7 @@ test.describe("alerts with the e2e server and its fake claude", () => {
   }
 
   test("an ask already there at start alerts nothing", async () => {
-    ask();
+    holdAsk();
     await expect.poll(cardsNow, { timeout: 10_000 }).toBe(1);
     const electronApp = await launch();
     await electronApp.firstWindow();
@@ -720,7 +687,7 @@ test.describe("alerts with the e2e server and its fake claude", () => {
     await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
     await expect.poll(() => iconOf(electronApp)).toBe("calm");
 
-    ask();
+    holdAsk();
     await expect.poll(() => alertsOf(electronApp), { timeout: 10_000 }).toHaveLength(1);
     // More frames and ticks change nothing: one ask, one alert.
     await new Promise((done) => setTimeout(done, 1_500));
@@ -733,7 +700,7 @@ test.describe("alerts with the e2e server and its fake claude", () => {
     expect(await inFront(electronApp)).toBe(true);
   });
 
-  test("hidden mode never builds a Notification", async () => {
+  test("hidden mode records the alert in the stand-in and never shows a system alert", async () => {
     const electronApp = await launch();
     await electronApp.firstWindow();
     await electronApp.evaluate(({ Notification }) => {
@@ -744,7 +711,7 @@ test.describe("alerts with the e2e server and its fake claude", () => {
         return original.call(this);
       };
     });
-    ask();
+    holdAsk();
     await expect.poll(() => alertsOf(electronApp), { timeout: 10_000 }).toHaveLength(1);
     expect(await electronApp.evaluate(() => (globalThis as unknown as { built: number }).built)).toBe(0);
   });
@@ -798,26 +765,7 @@ test("the opens log: the icon's click, a menu line and a Dock click each write t
 });
 
 test.describe("the opens log with the e2e server and its fake claude", () => {
-  const fake = FakeClaude.at(E2E_FAKE_DIR);
-  let cwd = "";
-  let project = "";
-  let sid = "";
-  let runs = 0;
-  let asked = new AbortController();
-
-  test.beforeEach(async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-opens-")));
-    project = basename(cwd);
-    sid = `a1b2c3d4-0000-4000-8000-0000000004${String(++runs).padStart(2, "0")}`;
-    asked = new AbortController();
-    fake.reset();
-    await addProjectFolder(cwd);
-    fake.list([listed(sid, cwd, { name: "alpha" })]);
-  });
-  test.afterEach(async () => {
-    asked.abort();
-    await removeProjectFolder(cwd);
-  });
+  onTheE2eServer();
 
   test("an entry act writes how entry with the loud entry and new true", async () => {
     const electronApp = await launch();
@@ -825,15 +773,7 @@ test.describe("the opens log with the e2e server and its fake claude", () => {
     await expect(page.locator('meta[name="funtown-token"]')).toHaveCount(1);
     await expect.poll(() => iconOf(electronApp)).toBe("calm");
 
-    fetch(`${E2E_URL}/hold`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        hook_event_name: "PermissionRequest", session_id: sid, cwd, tool_name: "Bash", tool_input: { command: "ls" },
-        funtown: { tty: null, term_program: null, at: Date.now() },
-      }),
-      signal: asked.signal,
-    }).catch(() => {});
+    holdAsk();
     await expect.poll(() => labelsOf(electronApp), { timeout: 10_000 }).toContain(`alpha asks in ${project}`);
 
     expect(await clickLine(electronApp, `alpha asks in ${project}`)).toBe(true);

@@ -2,25 +2,39 @@ import type { Card, Town } from "../server/types.ts";
 import { askOf, SEVERITY } from "../web/src/brief.ts";
 import type { Entry, Waiting } from "../web/src/urgency.ts";
 
-/** What the app has already alerted for: each loud entry's key and the `since` it had then. Null before the first town. */
-export type Heard = Map<string, number>;
-
-/**
- * The page's alert rule (`useAlerts`), for the main file. Takes what was heard, the town's urgency `list` and whether
- * the app has a town (`loaded`) and has lost the server (`lost`). Gives the entries to alert, and what is heard now.
- * Nothing alerts before the first town (that town is only remembered) and nothing alerts while the server is lost,
- * when what was heard stays as it was. Otherwise a loud entry (tiers 1 to 3) alerts when its key is new or its `since`
- * changed; a quiet one (tier 4) never does, and an entry that left the list is forgotten, so its return alerts.
- */
-export function alertsOf(heard: Heard | null, list: Entry[], { loaded, lost }: { loaded: boolean; lost: boolean }): { alert: Entry[]; seen: Heard | null } {
-  if (!loaded || lost) return { alert: [], seen: heard };
-  const loud = list.filter((entry) => entry.tier < 4);
-  const seen: Heard = new Map(loud.map((entry) => [entry.key, entry.since]));
-  return { alert: heard ? loud.filter((entry) => heard.get(entry.key) !== entry.since) : [], seen };
-}
-
 /** What one alert says: a title, an optional subtitle and a body. */
 export type AlertWords = { title: string; subtitle?: string; body: string };
+
+/** The part of Electron's `Notification` the app uses. */
+export interface SystemAlert {
+  on(event: "click", listener: () => void): unknown;
+  on(event: "failed", listener: (event: unknown, error: string) => void): unknown;
+  show(): void;
+  close(): void;
+}
+
+/**
+ * Gives the function that posts one silent system alert for an entry `key`, made with `Alert` (Electron's
+ * `Notification`). An entry has one alert: a new one closes its earlier one first. A click calls `open(key)`; the
+ * first `failed` of the run is logged.
+ */
+export function alertPoster(Alert: new (options: AlertWords & { silent: true }) => SystemAlert, open: (key: string) => void): (key: string, words: AlertWords) => void {
+  // Each entry's alert on screen, held so it isn't collected and so a new one can close it.
+  const shown = new Map<string, SystemAlert>();
+  let failedLogged = false;
+  return (key, words) => {
+    shown.get(key)?.close();
+    const alert = new Alert({ ...words, silent: true });
+    alert.on("click", () => open(key));
+    alert.on("failed", (_event, error) => {
+      if (failedLogged) return;
+      failedLogged = true;
+      process.stderr.write(`funtown app: an alert failed: ${error}\n`);
+    });
+    shown.set(key, alert);
+    alert.show();
+  };
+}
 
 /** The card a character `entry` is asking with: the oldest whose lead is the entry's lead and whose asker (its agent, else its lead) is the entry's character. */
 const cardOf = (entry: Waiting, town: Town): Card | undefined =>

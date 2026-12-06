@@ -363,6 +363,9 @@ An open starts when the window comes to the front by one of those acts while it 
 an act while it already is in front writes nothing (the summon key then hides). An open ends
 when the window hides or closes, the app stops being the active app, or the app quits; the line
 is written then. The first activation after launch (the window showing itself) is no open.
+An act that arrives within 1 s after an open began as `front` retags that open with the act's
+`how`, its `loud` and `new` staying those taken at the open's start: on a Dock click or an alert's
+click macOS may make the app active before Electron reports the act (from the end review).
 `entry` and `alert` opens are needed by definition; the count script (not tracked code) decides
 "wanted" from `how` and `new`. The rule is a pure state machine fed timed events (an act, the app
 active or not, the window hidden, quit), which gives the lines to write; the main file feeds it

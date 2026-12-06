@@ -3,7 +3,7 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { leadWhere, leadsOf, listed, post, start, townWhere, until } from "./helpers.ts";
+import { fakeClaude, leadWhere, leadsOf, listed, post, start, townWhere, until } from "./helpers.ts";
 
 const tempDirs: string[] = [];
 const tempDir = (): string => {
@@ -42,8 +42,7 @@ const evAt = (at: number, name: string, extra: Record<string, unknown> = {}) => 
 
 /** A server whose list already shows interactive sessions `ids` in /work/demo-app, with the page's town in sync. */
 async function withListed(...ids: string[]) {
-  const s = await start({ pollMs: 60_000 });
-  s.fake.list(ids.map((id) => listed(id, "/work/demo-app")));
+  const s = await start({ fake: fakeClaude().list(ids.map((id) => listed(id, "/work/demo-app"))), pollMs: 60_000 });
   await townWhere(s.url, (t) => leadsOf(t).length === ids.length);
   return s;
 }
@@ -84,8 +83,7 @@ describe("POST /events -> GET /stream", () => {
   });
 
   it("a_second_unnamed_session_in_one_project_is_lead_2", async () => {
-    const s = await start({ pollMs: 60_000 });
-    s.fake.list([listed("s1", "/work/demo-app", { name: undefined }), listed("s2", "/work/demo-app", { name: undefined })]);
+    const s = await start({ fake: fakeClaude().list([listed("s1", "/work/demo-app", { name: undefined }), listed("s2", "/work/demo-app", { name: undefined })]), pollMs: 60_000 });
     const town = await townWhere(s.url, (t) => leadsOf(t).length === 2);
     expect(leadsOf(town).map((l) => l.name).sort()).toEqual(["lead-1", "lead-2"]);
   });
