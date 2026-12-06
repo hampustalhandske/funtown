@@ -132,6 +132,15 @@ describe("the recorder", () => {
     expect(r.lines().map((l) => [l.session, l.agent])).toEqual([[1, undefined], [2, undefined], [2, 1], [1, 2], [2, 1], [1, undefined]]);
   });
 
+  it("sessions_and_agents_heard_while_off_take_no_number_so_the_first_recorded_is_1", async () => {
+    // Catches numbering before the file is opened, which also keeps ids in memory while the recorder is off.
+    const r = await recording(false);
+    await post(r.url, ev("SubagentStart", { agent_id: "early", agent_type: "Explore" }, "before"));
+    writeFileSync(r.file, "");
+    await post(r.url, ev("SubagentStart", { agent_id: "late", agent_type: "Explore" }, "after"));
+    expect(r.lines().map((l) => [l.session, l.agent])).toEqual([[1, 1]]);
+  });
+
   it("moving_the_file_away_stops_the_recording_and_later_events_do_not_recreate_it", async () => {
     const r = await recording();
     await post(r.url, ev("SessionStart"));
