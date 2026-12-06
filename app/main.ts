@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, nativeImage, shell, Tray } from "electron";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { iconStateOf, type IconState } from "./loud.ts";
@@ -22,10 +22,28 @@ if (hidden) app.setActivationPolicy("accessory");
 
 /**
  * Hidden mode's stand-in for the native parts, which never reach the Mac in a test: it holds what each would show, on
- * the main process's `globalThis` as `funtownNative`. `{ icon }`: the menu bar icon's state. Absent outside hidden mode.
+ * the main process's `globalThis` as `funtownNative`. `icon`: the menu bar icon's state. `inFront`: true once the window
+ * has been asked to show and come to the front (it never really shows). `click()`: a left click on the icon. No menu
+ * bar icon exists in hidden mode. Absent outside hidden mode.
  */
-const native: { icon: IconState } | undefined = hidden ? { icon: "calm" } : undefined;
+const native: { icon: IconState; inFront: boolean; click(): void } | undefined = hidden
+  ? { icon: "calm", inFront: false, click: () => showWindow() }
+  : undefined;
 if (native) Object.assign(globalThis, { funtownNative: native });
+
+/** The menu bar icon (a hidden run has none). Kept in a variable so it is not collected, which would remove it from the menu bar. */
+let tray: Tray | undefined;
+
+/** The state the tray item shows now. */
+let trayIcon: IconState = "calm";
+
+/**
+ * The template image of `icon`: black on transparent, so macOS recolours it for a light or a dark menu bar. Electron
+ * reads the 1x file and takes its `@2x` sibling by name for a sharp screen; the name's `Template` ending marks it a template.
+ */
+function imageOf(icon: IconState) {
+  return nativeImage.createFromPath(join(import.meta.dirname, `castle-${icon}Template.png`));
+}
 
 /** How often the icon is worked out again without a new frame, so a session list going stale shows, in milliseconds. */
 const TICK_MS = 5_000;
@@ -34,6 +52,10 @@ const TICK_MS = 5_000;
 function showIcon(seen: Seen) {
   const icon = iconStateOf(seen.town, seen.lostAt, Date.now());
   if (native) native.icon = icon;
+  if (tray && icon !== trayIcon) {
+    tray.setImage(imageOf(icon));
+    trayIcon = icon;
+  }
 }
 
 /** Reads the server's stream for as long as the app runs, and shows the icon on every frame and every tick. */
@@ -49,8 +71,9 @@ let mainWindow: BrowserWindow | undefined;
 let quitting = false;
 app.on("before-quit", () => (quitting = true));
 
-/** Brings the window forward. Hidden mode (the tests) never shows it, whatever asks. */
+/** Brings the window forward. Hidden mode (the tests) never shows it, whatever asks: its stand-in only notes the ask. */
 function showWindow() {
+  if (native) native.inFront = true;
   if (hidden || !mainWindow) return;
   mainWindow.show();
   mainWindow.focus();
@@ -150,6 +173,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", showWindow);
   void app.whenReady().then(() => {
     openWindow();
+    // A left click on the icon shows the window. No menu is set on the item: a set menu would take the left click.
+    if (!hidden) {
+      tray = new Tray(imageOf(trayIcon));
+      tray.on("click", showWindow);
+    }
     watchIcon();
   });
 }

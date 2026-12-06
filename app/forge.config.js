@@ -18,6 +18,8 @@ export const CARRIED = [
   "package.json",
   "loud.ts",
   "stream.ts",
+  // the menu bar icon's images, made by `draw-icons.ts` (itself left out): each state at 1x and @2x
+  ...["calm", "ask", "stuck", "burning", "fog"].flatMap((state) => [`castle-${state}Template.png`, `castle-${state}Template@2x.png`]),
 ];
 
 // The page modules the main file imports, by path from the checkout's root (the folder above

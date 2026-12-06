@@ -369,6 +369,25 @@ test("the window is named Funtown on every page, the work view included", async 
 const iconOf = (electronApp: ElectronApplication) =>
   electronApp.evaluate(() => (globalThis as unknown as { funtownNative: { icon: string } }).funtownNative.icon);
 
+test("in hidden mode a left click on the icon counts the window as in front and shows nothing", async () => {
+  const electronApp = await launch();
+  await electronApp.firstWindow();
+  // The stand-in is all there is of the icon: no tray item exists, and its click is the act a left click does.
+  const before = await electronApp.evaluate(() => {
+    const native = (globalThis as unknown as { funtownNative: { inFront: boolean; click(): void } }).funtownNative;
+    return { inFront: native.inFront, click: typeof native.click };
+  });
+  expect(before).toEqual({ inFront: false, click: "function" });
+
+  const after = await electronApp.evaluate(() => {
+    const native = (globalThis as unknown as { funtownNative: { inFront: boolean; click(): void } }).funtownNative;
+    native.click();
+    return native.inFront;
+  });
+  expect(after).toBe(true);
+  expect(await windowState(electronApp)).toEqual({ count: 1, destroyed: false, visible: false });
+});
+
 test.describe("with the e2e server and its fake claude", () => {
   const fake = FakeClaude.at(E2E_FAKE_DIR);
   let cwd = "";
