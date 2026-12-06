@@ -39,9 +39,10 @@ describe("the merged PR call", () => {
     const gh = FakeClaude.install(join(realDir(), "gh dir 'x' \"y\""));
     const s = await serve({ cwds: [cwd], fake: gh, mergedMs: 60_000 });
     await withNumbers(s.url);
+    // The open-list gh process starts beside the merged one and can record its call after the merged one is broadcast.
+    await until(() => gh.prCalls().length > 0);
     expect(gh.mergedCalls()).toEqual([{ cwd, argv: GH_ARGS }]);
     expect(gh.prCalls().filter((c) => c.argv.includes("merged"))).toEqual([]);
-    expect(gh.prCalls().length).toBeGreaterThan(0);
   });
 
   it("asks_a_house_once_when_it_first_sees_it_and_again_only_after_the_interval_a_server_option", async () => {
