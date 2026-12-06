@@ -1,7 +1,8 @@
 # app
 
 The part of Funtown that runs on the Mac outside the page: the background server and the Mac app's
-window. The app is only a window over the server; it never starts or stops it. The server modules
+window, its menu bar icon, its summon key and its alerts. The app is only a window and a watcher over
+the server; it never starts or stops it. The server modules
 are plain Node modules run by the root's Node.
 `package.json` here belongs to the Mac app alone: Electron and its build tools are dev
 dependencies installed with `npm ci --prefix app` (`npm test` does it); the root has none.
@@ -12,6 +13,35 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   button, Cmd+W) hides it, so the page keeps its state; Cmd+Q quits, and the server keeps
   running. The Dock icon and a second launch bring the window back (a second launch quits at
   once). `FUNTOWN_APP_HIDDEN=1` (tests) never shows the window or a Dock icon.
+  It also owns the native parts, all in this file: the menu bar icon (a left click shows the window
+  and brings it to the front, a right click pops up the menu), the summon key (Ctrl+Option+F,
+  registered as `Control+Alt+F` once the app is ready: it shows and fronts the window, or hides the
+  app when the window is in front, so the app you were in gets the keyboard back; if another app has
+  the key, a line goes to stderr and the menu says so), the alerts, Start at login (a checkbox in the
+  menu, only in the packed app, read from macOS each time the menu opens) and the opens log. The
+  window loads `<server>/?app`, which tells the page it is inside the app. The icon, the menu and
+  the alerts are worked out again on every frame of the stream and every 5 seconds.
+  In hidden mode (a test) none of them reaches the Mac: the main file puts a stand-in,
+  `funtownNative`, on its `globalThis`. It holds the icon's state, the menu's lines, the alerts and
+  the summon key's register result, and offers the acts a user would do (`click`, `press`,
+  `clickLine`, `clickAlert`); the stream, the rules and the opens log run for real.
+- `stream.ts`: the main file's own reading of the server's `/stream`. `readFrames` is the pure
+  parser of the stream's text into `state` frames; `watchTown` is the one client, with the I/O: it
+  keeps the newest town, opens the stream again every 2 s after an error or an end, and counts the
+  server as lost once the stream has been down `LOST_MS` (3 s, as on the page). While the app runs,
+  its stream counts as an open page for held asks.
+- `loud.ts`: `iconStateOf`, the pure rule of the icon's state: a lost server is `fog`; else the
+  head of tiers 1 to 3 of the urgency list gives `ask`, `stuck` or `burning`; else a failing session
+  list is `fog`; else `calm`. The urgency list is the page's own module, `web/src/urgency.ts`,
+  which the main file imports (with the glance and brief modules) instead of a copy.
+- `castle-<state>Template.png` and `castle-<state>Template@2x.png` for `calm`, `ask`, `stuck`,
+  `burning` and `fog`: the icon's images, black on transparent, so that macOS recolours them for a
+  light or a dark menu bar (the name ending `Template` says so). Calm and fog are 16 by 16 points,
+  a state with a mark 24 by 16. `draw-icons.ts` makes them: it draws each shape as SVG and renders
+  it with Playwright's headless Chromium at both sizes. To redraw, change a shape there and run
+  `node app/draw-icons.ts` from the root (give it a path, such as `node app/draw-icons.ts
+  /tmp/icons.png`, to also write a contact sheet of each image on a light and a dark strip, for
+  looking at); commit the PNGs. It runs by hand, never in `npm test`, and is not packed.
 - `menu.ts`: the pure model of the menu bar icon's right-click menu (`menuOf`: Open Funtown, the loud
   entries head first, at most 10 and then "and N more", or the lost-server line or "Nothing needs
   you", the summon key's taken line, Open the work view, Start at login only when given, Quit). The
@@ -43,7 +73,7 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   the town when it answers.
 - `forge.config.js`: how Forge packs the app (and exports the bundle id and fuse list
   `check-pack.ts` checks): name Funtown, bundle id `local.funtown.app`, only the files in its
-  `CARRIED` list (add a file's name there when the window needs it), the page modules the main
+  `CARRIED` list (add a file's name there when the window needs it; the icon's images are on it), the page modules the main
   file imports (its `PAGE_MODULES` list, copied beside the packed `app` folder as `web/` sits
   beside `app/`, so one import path works unpacked and packed; `tests/carry.test.ts` fails when
   the main file loads a file on neither list), a free ad-hoc signature

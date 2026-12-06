@@ -20,6 +20,37 @@ What the app's window shows while the server doesn't answer: the address it wait
 seconds and opens the town when the server answers.
 _Avoid_: error page, splash
 
+**Menu bar icon**:
+The castle in the Mac's menu bar while the app runs, with its mark for the loud thing: the ask flag, a
+stop sign or a flame; greyed under two wavy lines in fog. A left click shows the window, a right
+click opens its menu.
+_Avoid_: tray, status item (Electron's and Apple's words, for the code)
+
+**Summon key**:
+The global key (Ctrl+Option+F) that shows the app's window from any app, or hides it when it is in
+front.
+_Avoid_: hotkey, shortcut (the page's keys are shortcuts)
+
+**Alert**:
+A macOS notification the app posts for an entry in tiers 1 to 3 of the urgency list. A click on it
+opens that entry.
+_Avoid_: notification (the code's word), pop-up, toast (a toast is the page's own corner card)
+
+**Open**:
+A deliberate act that brings the app's window to the front: the summon key, the menu bar icon, its
+Open Funtown item or the Dock (a loud line in its menu or an alert's click is an open too). The app
+writes one line per open to the opens log.
+_Avoid_: visit, session (a session is Claude's), launch
+
+**Wanted open**:
+An open that no alert, menu entry or newly loud thing called for.
+_Avoid_: organic open, voluntary open
+
+**Working day (of a test)**:
+A local calendar day with at least one ask in the answer log (the five-day test sets its own bar
+of five).
+_Avoid_: workday, active day
+
 **Open time**:
 The time from the click or key that shows a session's terminal to its text being visible in it.
 _Avoid_: load time, attach time
