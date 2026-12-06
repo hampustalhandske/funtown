@@ -5,10 +5,6 @@ import type { HatKind } from "./palette.ts";
 import { BOARD_SIZE, LEDGE } from "../interior.ts";
 import { PartList, Parts, type Part, type Vec } from "../parts.tsx";
 
-/** How tall the front wall behind the whiteboard is, and the side walls, which stay low so the room can be seen into. */
-export const WALL_HEIGHT = 4.6;
-export const SIDE_WALL_HEIGHT = 1.6;
-
 /** A floor slab `width` by `depth`, its top at y = 0, centred on the origin. */
 export function Floor({ width, depth }: { width: number; depth: number }) {
   return (
@@ -34,8 +30,8 @@ export function Door() {
   );
 }
 
-/** The whiteboard's pieces, its face's middle at `at`. */
-function boardParts([x, y, z]: Vec): Part[] {
+/** The whiteboard's pieces, its face's middle at `at`: a wooden frame round a white face, facing +z, and the ledge along its foot. */
+export function boardParts([x, y, z]: Vec): Part[] {
   const { width, height } = BOARD_SIZE;
   const list = new PartList().at(x, y, z);
   const ledgeY = -height / 2 - LEDGE.drop;

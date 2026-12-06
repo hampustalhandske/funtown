@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Color, CylinderGeometry, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3, type Group, type Object3D } from "three";
-import { pose, propsFor, restAngles, walkLegs, type Act } from "./acts.ts";
+import { pose, propsFor, restAngles, sitOn, walkLegs, type Act } from "./acts.ts";
 import { departed, type Costume, type Drawn } from "./folk.ts";
 import { LEAVE_MS } from "./interior.ts";
 import { FOLK_SCALE, geometryOf, inked, KINDS, materialOf, OUTLINE, type FolkKind, type Joint, type Rig } from "./folk-parts.ts";
@@ -10,10 +10,11 @@ import { hatRig, hitOf, rigOf } from "./rig.ts";
 import { hullOf } from "./shaders.ts";
 
 /**
- * One folk the layer draws: the group that places it, its parts and act, its own phase in time, where it stood last frame,
- * and the group that follows its right hand (inside `group`) when it holds something drawn apart.
+ * One folk the layer draws: the group that places it, its parts and act, its own phase in time, how high the seat it sits on
+ * is (0 for none), where it stood last frame, and the group that follows its right hand (inside `group`) when it holds
+ * something drawn apart.
  */
-type Entry = { group: Object3D; rig: Rig; act: Act; phase: number; last: Vector3 | null; hand: Object3D | null };
+type Entry = { group: Object3D; rig: Rig; act: Act; phase: number; seat: number; last: Vector3 | null; hand: Object3D | null };
 /** A part kind's instanced mesh and, for an inked kind, its outline sharing the same instance matrices. */
 type Mesh = { clay: InstancedMesh; ink: InstancedMesh | null; capacity: number };
 
@@ -92,6 +93,8 @@ export function FolkLayer({ children }: { children: ReactNode }) {
       const t = clock.elapsedTime + e.phase;
       pose(posture, e.act, t, e.rig.sitDrop);
       if (walking && e.act !== "walk" && e.act !== "track") walkLegs(posture, t);
+      // It sits once it has got to its seat; on its way there it walks on its feet.
+      else if (!walking && e.seat > 0) sitOn(posture, e.seat / FOLK_SCALE, e.rig.sitDrop);
 
       root.copy(e.group.matrixWorld).scale(scratch.at.set(FOLK_SCALE, FOLK_SCALE, FOLK_SCALE));
       root.multiply(scratch.turn.makeRotationFromEuler(scratch.euler.set(posture.lean, posture.yaw, 0, "YXZ")).setPosition(posture.x, posture.y, posture.z));
@@ -135,18 +138,18 @@ export function FolkLayer({ children }: { children: ReactNode }) {
  * Adds the folk `rig` showing `act` to the layer for as long as it is mounted; gives the group that places it and the group
  * that follows its right hand, which the layer moves when `holds` says it is drawn.
  */
-function useEntry(rig: Rig, act: Act, phase: number, holds = false) {
+function useEntry(rig: Rig, act: Act, phase: number, holds = false, seat = 0) {
   const layer = useContext(Layer);
   if (!layer) throw new Error("a folk must be drawn inside a FolkLayer");
   const group = useRef<Group>(null);
   const hand = useRef<Group>(null);
   useLayoutEffect(() => {
-    const entry: Entry = { group: group.current!, rig, act, phase, last: null, hand: hand.current };
+    const entry: Entry = { group: group.current!, rig, act, phase, seat, last: null, hand: hand.current };
     layer.add(entry);
     return () => {
       layer.delete(entry);
     };
-  }, [layer, rig, act, phase, holds]);
+  }, [layer, rig, act, phase, holds, seat]);
   return [group, hand] as const;
 }
 
@@ -169,21 +172,23 @@ type AnimalProps = {
   laid?: boolean;
   /** Drawn in its right hand, moving with the arm: a flag. */
   held?: ReactNode;
+  /** How high the stool it sits on is, in world units: it sits there working its act with its arms, without what stands on the ground. */
+  seat?: number;
 };
 
 /** One of the animal folk in `costume` (the lead's clothes in `colour`) acting `act`, at its parent's place; drawn by the layer. */
-export function Animal({ costume, colour, act, seed, note = false, laid = false, held }: AnimalProps) {
+export function Animal({ costume, colour, act, seed, note = false, laid = false, held, seat = 0 }: AnimalProps) {
   const { animal, hat, clothes } = costume;
   // The clothes come as a fresh list with each layout, so the rig is rebuilt only when what they name changes.
   const wear = clothes.join();
   const rig = useMemo(
-    () => rigOf({ animal, hat, clothes: wear === "" ? [] : (wear.split(",") as Costume["clothes"]) }, colour, seed, propsFor(act, note, laid)),
-    [animal, hat, wear, colour, seed, act, note, laid],
+    () => rigOf({ animal, hat, clothes: wear === "" ? [] : (wear.split(",") as Costume["clothes"]) }, colour, seed, propsFor(act, note, laid, seat > 0)),
+    [animal, hat, wear, colour, seed, act, note, laid, seat],
   );
-  const [group, hand] = useEntry(rig, act, (seed % 1000) / 100, held !== undefined);
+  const [group, hand] = useEntry(rig, act, (seed % 1000) / 100, held !== undefined, seat);
   return (
     <group ref={group}>
-      <mesh visible={false} geometry={hitBody(animal)} material={UNSEEN} />
+      <mesh visible={false} position-y={seat} geometry={hitBody(animal)} material={UNSEEN} />
       {held !== undefined && <group ref={hand} matrixAutoUpdate={false}>{held}</group>}
     </group>
   );

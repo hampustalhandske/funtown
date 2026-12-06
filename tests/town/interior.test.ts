@@ -327,7 +327,7 @@ describe("nextMoveAt", () => {
 
 describe("drawn", () => {
   const leadAt = (id: string, x: number): InPlaced => ({ kind: "lead", id, colour: "#abc", pose: "work", at: { x, z: -3 } });
-  const hatAt = (id: string, x: number): InPlaced => ({ kind: "hat", id, lead: "a1", colour: "#abc", hat: "cap", pose: "work", at: { x, z: 1 }, station: "bench", standing: false });
+  const hatAt = (id: string, x: number): InPlaced => ({ kind: "hat", id, lead: "a1", colour: "#abc", animal: "beaver", hat: "cap", clothes: [], pose: "work", at: { x, z: 1 }, station: "bench", standing: false });
   const parcelAt = (number: number): InPlaced => ({ kind: "parcel", cwd: "/work/alpha", number });
   const observer: InPlaced = { kind: "observer", at: { x: 0, z: 5.2 } };
   const idsOf = (all: InPlaced[]) => all.map((p) => (p.kind === "lead" || p.kind === "hat" ? p.id : p.kind)).sort();

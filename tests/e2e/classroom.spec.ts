@@ -282,27 +282,29 @@ test("the_classroom_fetches_nothing_from_another_origin", async ({ page }) => {
   expect(outside).toEqual([]);
 });
 
-/** The fewest draw calls in any frame over the next 2 s: figures that bob move in and out of the camera's view, so one frame alone varies by a few. */
-async function fewestDraws(page: Page) {
+/** The fewest draw calls, or instances drawn, in any frame over the next 2 s: one frame alone can vary by a few. */
+async function fewest(page: Page, measure: "draws" | "instances" = "draws") {
   const from = await frameCount(page);
   await page.waitForTimeout(2000);
-  return Math.min(...(await framesFrom(page, from)).map((f) => f.draws));
+  return Math.min(...(await framesFrom(page, from)).map((f) => f[measure]));
 }
 
 test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", async ({ page }) => {
-  // Catches a raised slip in the room: each adds meshes (draw calls) that the same house working does not have. The crown on the board is the one sign.
+  // Catches a raised slip in the room: each adds parts (instances) that the same pair resting, standing and sitting still
+  // with nothing in their paws, does not have. The crown on the board is the one sign.
   await watchFrames(page);
   const room = (over: Record<string, unknown>) => {
     const s = state();
     s.houses[0].leads = [lead("s1", "lead-1", over, [sub("x1", "Explore-1", "implementer", over)])];
     return s;
   };
-  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({}));
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({ stage: "needs_you", needs: "turn ended", since: 5 }));
   await expect(item(page, /Explore-1/)).toHaveCount(1);
-  const working = await fewestDraws(page);
+  await expect(item(page, /lead-1/)).toHaveAccessibleName(/turn ended/i);
+  const resting = await fewest(page, "instances");
   stream.send(room({ stage: "needs_you", needs: "waiting", since: 5 }));
-  await expect(item(page, /lead-1/)).toHaveAccessibleName(/waiting|needs/i);
-  expect(await fewestDraws(page)).toBeLessThanOrEqual(working + 4);
+  for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/turn ended/i);
+  expect(await fewest(page, "instances")).toBe(resting);
 });
 
 /** Counts, from the page's start, each upload of a board face's canvas (2048 by 936) to the GPU; gives the count's reader. */
@@ -383,13 +385,13 @@ test("the_rooms_draw_calls_are_the_same_with_one_and_with_six_open_prs_and_with_
   await watchFrames(page);
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withBoard(1, 0));
   await showsBoard(page);
-  const one = await fewestDraws(page);
+  const one = await fewest(page);
   stream.send(withBoard(6, 0));
   await expect(item(page, /#4305 /)).toHaveCount(1, { timeout: 5000 });
-  expect(await fewestDraws(page), "six PRs").toBe(one);
+  expect(await fewest(page), "six PRs").toBe(one);
   stream.send(withBoard(6, 140));
   await expect.poll(() => boardLines(page), { timeout: 5000 }).toContain("140 merged");
-  expect(await fewestDraws(page), "140 merged").toBe(one);
+  expect(await fewest(page), "140 merged").toBe(one);
 });
 
 test("a_house_with_a_card_shows_the_crown_on_its_current_stop_and_draws_it", async ({ page }) => {
@@ -397,14 +399,50 @@ test("a_house_with_a_card_shows_the_crown_on_its_current_stop_and_draws_it", asy
   await watchFrames(page);
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withBoard(1, 0));
   await showsBoard(page);
-  const calm = await fewestDraws(page);
+  const calm = await fewest(page, "instances");
   const [house] = (withBoard(1, 0) as unknown as { houses: Parameters<typeof boardOf>[0][] }).houses;
   expect(boardOf(house, false, Date.now()).crown, "nothing waits on you").toBeNull();
   const carded = boardOf(house, true, Date.now());
   const current = carded.stops.find((stop) => stop.state === "now")!;
   expect(carded.crown).toEqual({ on: "stop", x: current.x, y: current.y });
   stream.send(withBoard(1, 0, [askCard("s1", "demo-app")]));
-  await expect.poll(() => fewestDraws(page), { timeout: 10_000 }).toBeGreaterThan(calm);
+  // Its parts join the board's instanced meshes: it adds instances, not draw calls.
+  await expect.poll(() => fewest(page, "instances"), { timeout: 10_000 }).toBeGreaterThan(calm);
+});
+
+test.describe("the room's cost", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  /** The draw calls of main's room at f43a643 (desks, clay figures with drei outlines) for `yard()`, at 1440 by 900, pixel ratio 1. */
+  const MAIN_ROOM_DRAWS = 369;
+  const ROLES = ["implementer", "test-writer", "Explore", "Plan", "ui-reviewer", "general-purpose"];
+  /** The demo house as the ceiling was measured: lead-1 with `workers`, six of mixed types unless given, and two open PRs. */
+  const yard = (workers = ROLES.map((role, i) => sub(`w${i}`, `Worker-${i}`, role))) => {
+    const s = withWorkers(...workers);
+    Object.assign(s.houses[0], { parcels: [pr(4217), pr(4218)] });
+    return s;
+  };
+  const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"];
+  /** `n` test-writers spread over the five stations: one type, so they share their part kinds (a kind with no instances draws nothing). */
+  const testers = (n: number) => Array.from({ length: n }, (_, i) => sub(`t${i}`, `Tester-${i}`, "test-writer", { station: STATIONS[i % STATIONS.length] }));
+
+  test("the_rooms_draw_calls_are_the_same_with_one_and_with_twelve_workers_and_below_mains_room", async ({ page }) => {
+    // Catches a figure, a stool or a station that is a mesh of its own (its draw calls grow with the crowd), and a room that
+    // draws no fewer calls than main's clay room.
+    await watchFrames(page);
+    const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, yard());
+    await expect(item(page, /Worker-5/)).toHaveCount(1);
+    await page.waitForTimeout(1000);
+    expect(await fewest(page), "main's room drew this many for the same house").toBeLessThan(MAIN_ROOM_DRAWS);
+    stream.send(yard(testers(1)));
+    await expect(item(page, /Worker-5/)).toHaveCount(0, { timeout: 5000 });
+    await page.waitForTimeout(3000);
+    const one = await fewest(page);
+    stream.send(yard(testers(12)));
+    await expect(item(page, /Tester-11/)).toHaveCount(1, { timeout: 5000 });
+    // Long enough for the newcomers to walk in from the door.
+    await page.waitForTimeout(5000);
+    expect(await fewest(page), "twelve workers").toBe(one);
+  });
 });
 
 test("a_coin_names_its_pr_on_hover_and_a_click_opens_the_pr_pane_and_prs_past_the_sixth_stay_buttons", async ({ page }) => {

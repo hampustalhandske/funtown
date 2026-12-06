@@ -2,11 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { Group } from "three";
-import { Clay, INK, TONES } from "./clay.tsx";
-import { Hat } from "./hats.tsx";
-import type { HatKind } from "./palette.ts";
-import { Figure } from "./parts.tsx";
-import type { Pose, Spot } from "../layout.ts";
+import { Clay, TONES } from "./clay.tsx";
+import type { Spot } from "../layout.ts";
 import { WALK_SPEED } from "../folk.ts";
 import { motion } from "../Pace.tsx";
 
@@ -68,38 +65,6 @@ export function Dizzy() {
       ))}
     </group>
   );
-}
-
-/** A character sitting on the ground, slumped, eyes shut and hat askew: stuck. */
-export function Sitting({ colour, hat }: { colour: string; hat: HatKind }) {
-  return (
-    <group>
-      <Clay colour={colour} position={[0, 0.3, -0.08]} rotation={[-0.35, 0, 0]}><capsuleGeometry args={[0.25, 0.15, 8, 16]} /></Clay>
-      {[-0.45, 0.45].map((a) => (
-        <group key={a} rotation-y={a}>
-          <Clay colour={colour} position={[0, 0.09, 0.3]} rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.09, 0.28, 6, 12]} /></Clay>
-        </group>
-      ))}
-      <group position={[0, 0.78, -0.18]} rotation={[-0.15, 0, 0.3]}>
-        <Clay colour={TONES.skin}><sphereGeometry args={[0.28, 24, 16]} /></Clay>
-        {[-0.1, 0.1].map((x) => (
-          <mesh key={x} position={[x, 0.02, 0.265]}>
-            <boxGeometry args={[0.09, 0.02, 0.02]} />
-            <meshBasicMaterial color={INK} />
-          </mesh>
-        ))}
-        <group position={[0.12, 0.15, 0]} rotation={[0.2, 0, -0.6]}><Hat kind={hat} colour={colour} /></group>
-      </group>
-      <Dizzy />
-    </group>
-  );
-}
-
-/** A character in `pose`: standing and busy (bobbing faster while it asks; the crown on the board is the sign), standing still, or sitting stuck. */
-export function Body({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind }) {
-  if (pose === "stuck") return <Sitting colour={colour} hat={hat} />;
-  if (pose === "idle") return <Figure colour={colour} hat={hat} />;
-  return <Bob speed={pose === "queue" ? 3 : 2}><Figure colour={colour} hat={hat} /></Bob>;
 }
 
 type PickProps = { id: string; height: number; plate: string | null; /** Where the plate floats instead of `height` above the middle: [across, up, forward]. */ offset?: [number, number, number]; disabled?: boolean; onPick: () => void; onHover: (id: string | null) => void; children: ReactNode };

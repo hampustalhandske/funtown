@@ -1,11 +1,12 @@
 import type { Character, House, Station } from "../../../server/types.ts";
 import { keyOf, poseOf, type Placed, type Pose, type Spot } from "./layout.ts";
-import { colourFor, hatFor, type HatKind } from "./kit/palette.ts";
+import { colourFor } from "./kit/palette.ts";
+import { costumeOf, type Costume } from "./folk.ts";
 
 /** A place in a classroom; +z faces the camera, the front of the room (leads, whiteboard) is at -z. */
 export type InPlaced =
   | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot }
-  | { kind: "hat"; id: string; lead: string; colour: string; hat: HatKind; pose: Pose; at: Spot; station: Station; standing: boolean }
+  | ({ kind: "hat"; id: string; lead: string; colour: string; pose: Pose; at: Spot; station: Station; standing: boolean } & Costume)
   | { kind: "parcel"; cwd: string; number: number }
   | { kind: "observer"; at: Spot };
 /** A place as drawn: a figure that has left carries the time it started to (`leftAt`). */
@@ -38,6 +39,8 @@ export const PRESS_MS = 1800;
 export const LEAVE_MS = 2500;
 /** Just inside the room's door, on the right wall near the back: where figures come in and leave. */
 export const DOOR: Spot = { x: 5.1, z: 3.4 };
+/** The room's floor, whoever is in it: from the front wall's face, just behind the board, to the open back, and wide enough for the bookshelf's crowd in the front right corner. */
+export const ROOM = { minX: -5.6, maxX: 5.6, minZ: BOARD.z - 0.05, maxZ: 5.4 };
 
 /** The stations whose agent types are named exactly, by the last part of the type after any `:`, as Claude Code sends it. */
 const BY_NAME = new Map<string, Station>([
@@ -173,7 +176,7 @@ export function interior(house: House, seats: Seats): InPlaced[] {
     for (const sub of lead.subagents) {
       const seat = seats[sub.id];
       if (sub.stage === "done" || !seat) continue;
-      placed.push({ kind: "hat", id: sub.id, lead: lead.id, colour, hat: hatFor(sub.role), pose: poseOf(sub), station: seat.station, ...placeOf(seat.station, seat.index) });
+      placed.push({ kind: "hat", id: sub.id, lead: lead.id, colour, ...costumeOf(sub.role, false), pose: poseOf(sub), station: seat.station, ...placeOf(seat.station, seat.index) });
     }
   }
   (house.parcels ?? []).forEach((parcel) => placed.push({ kind: "parcel", cwd: house.cwd, number: parcel.number }));

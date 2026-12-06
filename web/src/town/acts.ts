@@ -1,6 +1,6 @@
 import type { Animal } from "./folk.ts";
 import type { Prop } from "./folk-dress.ts";
-import type { FolkPose } from "./layout.ts";
+import type { FolkPose, Pose } from "./layout.ts";
 import type { InLine } from "./line.ts";
 import type { Gait } from "./walk.ts";
 
@@ -22,6 +22,14 @@ const WORK: Record<Animal, Act> = { cat: "plane", beaver: "hammer", hedgehog: "c
 export const actOf = ({ pose, animal, line }: { pose: FolkPose; animal: Animal; line?: InLine }, gait?: Gait): Act =>
   gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" || pose === "inside" ? "walk" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
 
+/**
+ * The act a figure in a house's room draws: a working worker its animal's work, a working lead its clipboard, a stuck one
+ * slumped, and any other (asking, or resting) standing or sitting still with nothing raised: the crown on the board is the
+ * room's one "your move" sign.
+ */
+export const roomActOf = ({ pose, animal, lead }: { pose: Pose; animal: Animal; lead: boolean }): Act =>
+  pose === "stuck" ? "stuck" : pose !== "work" ? "stand" : lead ? "clipboard" : WORK[animal];
+
 /** What each act holds or works at. */
 const PROPS: Record<Act, Prop[]> = {
   plane: ["bench", "plane"], hammer: ["hammer", "crate"], clipboard: ["clipboard"], track: ["stick"], glass: ["glass"],
@@ -31,12 +39,16 @@ const PROPS: Record<Act, Prop[]> = {
 /** Whether a folk going `gait` has its slip laid on the table: the head of the line once it is there, not on its way. */
 export const atTable = (p: { line?: InLine }, gait?: Gait): boolean => p.line?.place === 0 && gait === undefined;
 
+/** The props that stand on the ground before a folk rather than in its paws. */
+const ON_GROUND: Prop[] = ["bench", "crate"];
+
 /**
  * What `act` holds or works at, with the Queen's note when she has one for it: on the slip a folk holds, or on the parcel it
- * carries. With `laid` its slip lies on the table (see `atTable`), out of its paws, and her note with it.
+ * carries. With `laid` its slip lies on the table (see `atTable`), out of its paws, and her note with it. A `seated` folk
+ * works at its station's furniture, so it has none of the props that stand on the ground.
  */
-export function propsFor(act: Act, note: boolean, laid = false): Prop[] {
-  const props = laid ? PROPS[act].filter((p) => p !== "slip") : PROPS[act];
+export function propsFor(act: Act, note: boolean, laid = false, seated = false): Prop[] {
+  const props = PROPS[act].filter((p) => !(laid && p === "slip") && !(seated && ON_GROUND.includes(p)));
   return note && props.includes("slip") ? [...props, "note"] : note && props.includes("parcel") ? [...props, "parcel-note"] : props;
 }
 
@@ -72,6 +84,17 @@ export function walkLegs(p: Angles, t: number) {
   p.y = Math.abs(w) * 0.03;
 }
 
+/**
+ * Sits `p` on something `seat` high (0 the ground; in the folk's own units): its legs bent forward and its body dropped by
+ * `sitDrop`, kept on its spot facing ahead, whatever its act's arms do.
+ */
+export function sitOn(p: Angles, seat: number, sitDrop: number) {
+  p.legL = p.legR = -1.45;
+  p.y = seat - sitDrop;
+  p.x = 0;
+  p.yaw = 0;
+}
+
 /** Sets `p` to `act` at time `t` (seconds, already offset by the folk's own phase); `sitDrop` is how far the body drops to sit. */
 export function pose(p: Angles, act: Act, t: number, sitDrop: number) {
   Object.assign(p, restAngles());
@@ -95,16 +118,14 @@ export function pose(p: Angles, act: Act, t: number, sitDrop: number) {
       p.armR = { ...FLAG_ARM };
       if (act === "tap") p.legR = -Math.max(0, Math.sin(t * 9)) * 0.3;
       if (act === "sit" || act === "asleep") {
-        p.legL = p.legR = -1.45;
-        p.y = -sitDrop;
+        sitOn(p, 0, sitDrop);
         p.lean = act === "asleep" ? 0.12 : -0.1;
       }
       if (act === "asleep") p.nod = 0.5;
       return;
     case "stuck":
       // Sits slumped on the step, head in its paws.
-      p.legL = p.legR = -1.45;
-      p.y = -sitDrop;
+      sitOn(p, 0, sitDrop);
       p.armL = p.armR = { up: -2, out: -0.5 };
       p.nod = 0.35;
       return;

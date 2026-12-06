@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Character, Town } from "../../server/types.ts";
 import { urgencyList } from "../../web/src/urgency.ts";
 import { costumeOf, departed } from "../../web/src/town/folk.ts";
+import { propsFor, roomActOf } from "../../web/src/town/acts.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { SQUARE } from "../../web/src/town/island.ts";
 
@@ -75,5 +76,22 @@ describe("costumeOf", () => {
   test("an_unknown_or_untyped_subagent_is_a_beaver_in_the_cap", () => {
     expect(costumeOf("statusline-setup", false)).toEqual({ animal: "beaver", hat: "cap", clothes: [] });
     expect(costumeOf(undefined, false)).toEqual({ animal: "beaver", hat: "cap", clothes: [] });
+  });
+});
+
+describe("the room's acts", () => {
+  test("a_working_worker_does_its_animals_work_and_an_asking_one_holds_no_slip_while_a_stuck_one_slumps", () => {
+    // Catches a room where the asking worker raises a slip (the crown on the board is the one sign) or every worker does the same thing.
+    expect(roomActOf({ pose: "work", animal: "beaver", lead: false })).toBe("hammer");
+    expect(roomActOf({ pose: "work", animal: "owl", lead: false })).toBe("glass");
+    expect(propsFor(roomActOf({ pose: "queue", animal: "beaver", lead: false }), false)).toEqual([]);
+    expect(propsFor(roomActOf({ pose: "queue", animal: "cat", lead: true }), false)).toEqual([]);
+    expect(roomActOf({ pose: "stuck", animal: "hedgehog", lead: false })).toBe("stuck");
+  });
+
+  test("a_seated_worker_keeps_what_it_holds_but_not_what_stands_on_the_ground_where_its_station_is", () => {
+    // Catches a seated beaver's crate floating inside the bench it faces.
+    expect(propsFor("hammer", false)).toContain("crate");
+    expect(propsFor("hammer", false, false, true)).toEqual(["hammer"]);
   });
 });
