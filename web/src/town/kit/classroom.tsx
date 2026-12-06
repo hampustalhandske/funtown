@@ -2,14 +2,12 @@ import type { ReactNode } from "react";
 import { Clay, TONES } from "./clay.tsx";
 import { Figure } from "./parts.tsx";
 import type { HatKind } from "./palette.ts";
+import { BOARD_SIZE, LEDGE } from "../interior.ts";
+import { PartList, Parts } from "../parts.tsx";
 
 /** How tall the front wall behind the whiteboard is, and the side walls, which stay low so the room can be seen into. */
 export const WALL_HEIGHT = 4.6;
 export const SIDE_WALL_HEIGHT = 1.6;
-/** The whiteboard's face, in world units. */
-export const BOARD_SIZE = { width: 6, height: 3.2 };
-/** How high the whiteboard's middle is above the floor. */
-export const BOARD_HEIGHT = 2.9;
 
 /** A floor slab `width` by `depth`, its top at y = 0, centred on the origin. */
 export function Floor({ width, depth }: { width: number; depth: number }) {
@@ -36,17 +34,23 @@ export function Door() {
   );
 }
 
-/** The whiteboard: a wooden frame round a white face with a tray at its foot, facing +z, centred on the origin. */
-export function Whiteboard() {
+/** The whiteboard's pieces, centred on the face's middle (see `Whiteboard`). */
+const BOARD_PARTS = (() => {
   const { width, height } = BOARD_SIZE;
-  return (
-    <group>
-      <Clay colour={TONES.wood} position={[0, 0, 0]}><boxGeometry args={[width + 0.24, height + 0.24, 0.1]} /></Clay>
-      <Clay colour={TONES.white} position={[0, 0, 0.04]}><boxGeometry args={[width, height, 0.04]} /></Clay>
-      <Clay colour={TONES.wood} position={[0, -height / 2 - 0.1, 0.1]}><boxGeometry args={[width * 0.6, 0.06, 0.16]} /></Clay>
-    </group>
-  );
-}
+  const list = new PartList();
+  const ledgeY = -height / 2 - LEDGE.drop;
+  list.put("box", [0, 0, 0], { s: [width + 0.26, height + 0.26, 0.1], c: TONES.wood });
+  list.put("box", [0, 0, 0.04], { s: [width, height, 0.04], c: TONES.white });
+  list.put("box", [0, ledgeY, 0.2], { s: [width + 0.1, 0.07, LEDGE.depth], c: TONES.wood });
+  list.put("box", [0, ledgeY - 0.1, 0.05], { s: [width * 0.96, 0.14, 0.08], c: TONES.charcoal });
+  return list.parts;
+})();
+
+/**
+ * The whiteboard: a wooden frame round a white face, facing +z, centred on the origin, with a ledge along its foot deep
+ * enough for a small chest and a cap. Drawn as instanced parts, not clay meshes.
+ */
+export const Whiteboard = () => <Parts parts={BOARD_PARTS} />;
 
 /** The teacher's desk, `width` wide with its top at y = 0.6: a desk with a paper on it, the front facing +z. */
 export function TeacherDesk({ width }: { width: number }) {

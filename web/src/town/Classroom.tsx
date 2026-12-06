@@ -3,13 +3,13 @@ import { Html } from "@react-three/drei";
 import type { Avatar } from "./kit/avatars.ts";
 import type { HatKind } from "./kit/palette.ts";
 import { Figure, Parcel } from "./kit/parts.tsx";
-import { BOARD_HEIGHT, BOARD_SIZE, Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
-import { BOARD, DOOR, FRONT, LEAVE_MS, PARCEL_GAP, PARCELS_PER_ROW, TABLE, drawn, type Board, type Drawn, type InPlaced } from "./interior.ts";
+import { Door, Floor, SIDE_WALL_HEIGHT, SeatedFigure, StudentDesk, Table, TeacherDesk, Wall, WALL_HEIGHT, Whiteboard } from "./kit/classroom.tsx";
+import { BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FRONT, LEAVE_MS, PARCEL_GAP, PARCELS_PER_ROW, TABLE, drawn, type Board, type Drawn, type InPlaced } from "./interior.ts";
 import { keyOf, type Pose } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
 import { WALK_SPEED } from "./folk.ts";
-import { Bob, Body, Dizzy, Mover, Pennant, Pick, Slip, plates } from "./kit/actors.tsx";
+import { Bob, Body, Dizzy, Mover, Pennant, Pick, plates } from "./kit/actors.tsx";
 
 /** What the classroom shows: the house's places, the whiteboard's text, the words for hover plates and what a click does. */
 export type ClassroomProps = {
@@ -25,7 +25,7 @@ type SceneProps = { look: Avatar; hover: string | null; onHover: (key: string | 
 
 /** The floor's extent: symmetric about the aisle, wide and deep enough for everything in `placed`, with a margin. */
 export function roomOf(placed: InPlaced[]) {
-  let [half, maxZ] = [5.2, 0];
+  let [half, maxZ] = [5.6, 0];
   for (const p of placed) {
     half = Math.max(half, Math.abs(p.at.x) + 0.8);
     maxZ = Math.max(maxZ, p.at.z + 1);
@@ -57,14 +57,14 @@ const LEAVE_SHARE = 0.75;
 const plateHeight = (p: InPlaced) =>
   p.kind === "parcel" ? 0.9 : p.kind === "hat" ? (p.pose === "queue" ? 2.2 : 1.7) : p.kind === "lead" ? (p.pose === "queue" ? 2.7 : 2.3) : 1.8;
 
-/** A subagent at its desk: nodding when working, with its slip up when it needs you, askew with stars when stuck. */
+/** A subagent at its desk: nodding when working or asking (the crown on the board is the one sign), askew with stars when stuck. */
 function Pupil({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind }) {
   if (pose === "stuck") {
     return <group rotation={[0, 0, 0.3]}><SeatedFigure colour={colour} hat={hat}><Dizzy /></SeatedFigure></group>;
   }
   return (
     <Bob speed={pose === "queue" ? 3 : 2} height={0.015}>
-      <SeatedFigure colour={colour} hat={hat}>{pose === "queue" && <Slip />}</SeatedFigure>
+      <SeatedFigure colour={colour} hat={hat} />
     </Bob>
   );
 }
@@ -115,7 +115,6 @@ function BoardText({ board }: { board: Board }) {
 export function Classroom({ house, placed, board, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const room = useMemo(() => roomOf(placed), [placed]);
   const [width, depth] = [room.maxX - room.minX, room.maxZ - room.minZ];
-  const leads = placed.filter((p) => p.kind === "lead").length;
   const parcels = placed.filter((p) => p.kind === "parcel").length;
   const rows = Math.max(1, Math.ceil(parcels / PARCELS_PER_ROW));
   const tableDepth = 0.8 + PARCEL_GAP * (rows - 1);
@@ -161,7 +160,7 @@ export function Classroom({ house, placed, board, name, onPick, look, hover, onH
           </group>
         );
       case "lead":
-        return <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={0}>{pick(p, <group scale={LEAD_SCALE}><Body pose={p.pose} colour={p.colour} hat="cap" /></group>)}</Mover>;
+        return <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={0}>{pick(p, <group scale={LEAD_SCALE}><Body pose={p.pose} colour={p.colour} hat="cap" slip={false} /></group>)}</Mover>;
       case "hat":
         return (
           <Mover to={p.at} from={arriving ? DOOR : undefined} speed={speedOf(p)} facing={Math.PI}>
@@ -181,7 +180,9 @@ export function Classroom({ house, placed, board, name, onPick, look, hover, onH
       <group position={[room.maxX - 0.03, 0, TABLE.z]}><Door /></group>
       <group position={[BOARD.x, BOARD_HEIGHT, BOARD.z]}><Whiteboard /></group>
       <BoardText board={board} />
-      <group position={[FRONT.x, 0, FRONT.z - 0.9]}><TeacherDesk width={Math.max(2.4, leads * 1.5 + 0.8)} /></group>
+      {placed.map((p) => p.kind === "lead" && p.at.z === FRONT.z && (
+        <group key={`desk:${p.id}`} position={[p.at.x, 0, p.at.z - 0.9]}><TeacherDesk width={1.6} /></group>
+      ))}
       <group position={[TABLE.x, 0, TABLE.z - (PARCEL_GAP * (rows - 1)) / 2]}><Table width={TABLE_WIDTH} depth={tableDepth} /></group>
       {placed.map((p) => p.kind === "hat" && (
         <group key={`desk:${keyOf(p)}`} position={[p.at.x, 0, p.at.z]} rotation-y={Math.PI}>

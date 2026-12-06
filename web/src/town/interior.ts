@@ -13,20 +13,27 @@ export type Drawn = InPlaced & { leftAt?: number };
 export type BoardStep = { label: string; state: "done" | "now" | "next" | "later" };
 export type Board = { project: string; phase: string | null; note: string | null; steps: BoardStep[] };
 
-/** The middle of the row of leads across the front of the room. */
-export const FRONT: Spot = { x: 0, z: -3 };
-/** The whiteboard's middle, on the front wall behind the leads. */
+/** Where the first lead stands: the front left, beside the board and in front of its desk. */
+export const FRONT: Spot = { x: -4.3, z: -3 };
+/** The whiteboard's middle, on the front wall. */
 export const BOARD: Spot = { x: 0, z: -4.6 };
+/** The whiteboard's face, in world units, and how high its middle is above the floor. */
+export const BOARD_SIZE = { width: 7, height: 3.2 };
+export const BOARD_HEIGHT = 2.75;
+/** The ledge along the board's foot: how far it juts out, and how far its top is below the face's bottom edge. */
+export const LEDGE = { depth: 0.42, drop: 0.16 };
 /** The middle of the table by the door, back right. */
 export const TABLE: Spot = { x: 4.1, z: 3.4 };
 /** Where the user, the king, stands: the back centre, in the aisle between the desk columns. */
-export const OBSERVER: Spot = { x: 0, z: 5.2 };
+export const OBSERVER: Spot = { x: 0, z: 3.4 };
 /** How long a figure that has left is still drawn, walking off: to the door in a classroom, down the lane in the town. */
 export const LEAVE_MS = 2500;
 /** Just inside the room's door, on the right wall at the table's depth: where figures come in and leave. */
 export const DOOR: Spot = { x: 5.1, z: TABLE.z };
 
-const LEAD_GAP = 1.5;
+/** Leads stand in a column along the room's front left, then one along the front right, each `LEADS_PER_COLUMN` deep, going back from the front. */
+const LEADS_PER_COLUMN = 3;
+const LEAD_ROW = 1;
 const DESKS_PER_ROW = 4;
 const DESK_GAP = 1.5;
 const ROW_GAP = 1.5;
@@ -34,8 +41,11 @@ const FIRST_ROW = 0;
 export const PARCEL_GAP = 0.5;
 export const PARCELS_PER_ROW = 3;
 
-/** The i-th of `count` leads, side by side across the front and centred on FRONT. */
-const leadSpot = (i: number, count: number): Spot => ({ x: FRONT.x + (i - (count - 1) / 2) * LEAD_GAP, z: FRONT.z });
+/** The i-th lead: the left column fills first, then the right, then the left goes on further back. */
+const leadSpot = (i: number): Spot => ({
+  x: Math.floor(i / LEADS_PER_COLUMN) % 2 === 0 ? FRONT.x : -FRONT.x,
+  z: FRONT.z + LEAD_ROW * ((i % LEADS_PER_COLUMN) + LEADS_PER_COLUMN * Math.floor(i / (2 * LEADS_PER_COLUMN))),
+});
 /** The k-th student desk: rows of four facing the front, the first row nearest it, the columns centred (never on the aisle at x = 0). */
 const deskSpot = (k: number): Spot => ({
   x: (k % DESKS_PER_ROW - (DESKS_PER_ROW - 1) / 2) * DESK_GAP,
@@ -48,16 +58,16 @@ const tableSpot = (k: number): Spot => ({
 });
 
 /**
- * Where everyone in `house` stands: its leads side by side across the front in its colour, their
+ * Where everyone in `house` stands: its leads in columns at the front left and right in its colour, their
  * subagents at desks in rows of four facing the front (each lead's consecutive, in house order),
- * its open parcels on the table by the door, and the observer at the back. Done subagents are
+ * its open parcels on the table by the door, and the observer at the back of the aisle. Done subagents are
  * not placed; a needs-you or stuck subagent keeps its desk with its pose.
  * Pure: the same House always gives the same places.
  */
 export function interior(house: House): InPlaced[] {
   const colour = colourFor(house.project);
   const placed: InPlaced[] = [];
-  house.leads.forEach((lead, i) => placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: leadSpot(i, house.leads.length) }));
+  house.leads.forEach((lead, i) => placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: leadSpot(i) }));
   let desk = 0;
   for (const lead of house.leads) {
     for (const sub of lead.subagents) {

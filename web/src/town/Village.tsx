@@ -51,7 +51,7 @@ export function Village({ avatar, placed, drawn, walks, name, onPick, inside, do
       ) : (
         <TownScene placed={placed} drawn={drawn} walks={walks} name={name} onPick={onPick} hover={hover} onHover={setHover} doors={doors} />
       )}
-      <Rig bounds={bounds} />
+      <Rig bounds={bounds} king={!!inside} />
       <Pace lost={lost} />
     </Canvas>
   );

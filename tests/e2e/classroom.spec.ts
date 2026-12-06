@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
+import { frameCount, framesFrom, watchFrames } from "./frames.ts";
 import { stubStream, visibleWords } from "./stream.ts";
 
 const claude = { version: "2.1.325", problems: [] };
@@ -284,4 +285,40 @@ test("the_classroom_fetches_nothing_from_another_origin", async ({ page }) => {
   await expect.poll(() => drawn(page, "tests first")).toBe(true);
   await page.waitForLoadState("networkidle");
   expect(outside).toEqual([]);
+});
+
+/** The fewest draw calls in any frame over the next 2 s: figures that bob move in and out of the camera's view, so one frame alone varies by a few. */
+async function fewestDraws(page: Page) {
+  const from = await frameCount(page);
+  await page.waitForTimeout(2000);
+  return Math.min(...(await framesFrom(page, from)).map((f) => f.draws));
+}
+
+test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", async ({ page }) => {
+  // Catches a raised slip in the room: each adds meshes (draw calls) that the same house working does not have. The crown on the board is the one sign.
+  await watchFrames(page);
+  const room = (over: Record<string, unknown>) => {
+    const s = state();
+    s.houses[0].leads = [lead("s1", "lead-1", over, [sub("x1", "Explore-1", "implementer", over)])];
+    return s;
+  };
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({}));
+  await expect(item(page, /Explore-1/)).toHaveCount(1);
+  const working = await fewestDraws(page);
+  stream.send(room({ stage: "needs_you", needs: "waiting", since: 5 }));
+  await expect(item(page, /lead-1/)).toHaveAccessibleName(/waiting|needs/i);
+  expect(await fewestDraws(page)).toBeLessThanOrEqual(working + 4);
+});
+
+test("a_calm_room_draws_at_the_slow_pace", async ({ page }) => {
+  // Catches a room that keeps drawing at the walking pace once its camera has arrived.
+  await watchFrames(page);
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`);
+  await expect.poll(() => frameCount(page)).toBeGreaterThan(5);
+  await page.waitForTimeout(2500);
+  const before = await frameCount(page);
+  await page.waitForTimeout(2000);
+  const rate = ((await frameCount(page)) - before) / 2;
+  expect(rate).toBeGreaterThan(20);
+  expect(rate).toBeLessThan(40);
 });

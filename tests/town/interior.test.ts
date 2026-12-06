@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { Vector3 } from "three";
+import { kingsView } from "../../web/src/town/view.ts";
 import type { Character, House, Lead, Parcel } from "../../server/types.ts";
 import type { Drawn, InPlaced } from "../../web/src/town/interior.ts";
 import { poseOf } from "../../web/src/town/layout.ts";
@@ -80,6 +82,38 @@ describe("interior", () => {
       expect(p.cwd).toBe("/work/alpha");
       expect(dist(p.at, TABLE)).toBeLessThan(dist(p.at, FRONT));
       expect(dist(p.at, TABLE)).toBeLessThan(dist(p.at, OBSERVER));
+    }
+  });
+
+  test("leads_stand_beside_the_board_in_a_row_back_along_the_front_left_then_the_front_right", async () => {
+    // Catches leads in a row across the front, which stand in front of the board.
+    const { interior, BOARD_SIZE } = await load();
+    const leads = of(interior(house(Array.from({ length: 6 }, (_, i) => lead(`a${i}`)))), "lead");
+    const [left, right] = [leads.slice(0, 3), leads.slice(3)];
+    for (const l of leads) expect(Math.abs(l.at.x), l.id).toBeGreaterThan(BOARD_SIZE.width / 2);
+    for (const l of left) expect(l.at.x).toBeLessThan(0);
+    for (const l of right) expect(l.at.x).toBeGreaterThan(0);
+    expect(left.map((l) => l.at.z)).toEqual([...left.map((l) => l.at.z)].sort((a, b) => a - b));
+    expect(new Set(left.map((l) => l.at.z)).size).toBe(3);
+  });
+
+  test("from_the_kings_place_no_lead_covers_the_board_for_one_to_six_leads", async () => {
+    // Catches a lead's place that puts its figure in front of the board's picture, however many leads there are.
+    const { interior, BOARD, BOARD_HEIGHT, BOARD_SIZE } = await load();
+    const { camera } = kingsView(1440 / 900);
+    const rect = (points: Vector3[]) => {
+      const px = points.map((p) => p.clone().project(camera)).map((v) => ({ x: ((v.x + 1) / 2) * 1440, y: ((1 - v.y) / 2) * 900 }));
+      return { left: Math.min(...px.map((p) => p.x)), right: Math.max(...px.map((p) => p.x)), top: Math.min(...px.map((p) => p.y)), bottom: Math.max(...px.map((p) => p.y)) };
+    };
+    const [halfW, halfH] = [BOARD_SIZE.width / 2, BOARD_SIZE.height / 2];
+    const board = rect([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => new Vector3(BOARD.x + sx * halfW, BOARD_HEIGHT + sy * halfH, BOARD.z)));
+    for (let n = 1; n <= 6; n++) {
+      for (const l of of(interior(house(Array.from({ length: n }, (_, i) => lead(`a${i}`)))), "lead")) {
+        // A lead's figure: about a metre wide and two and a half tall, standing on its place.
+        const box = rect([-0.5, 0.5].flatMap((dx) => [0, 2.5].flatMap((y) => [-0.5, 0.5].map((dz) => new Vector3(l.at.x + dx, y, l.at.z + dz)))));
+        const apart = box.right <= board.left || box.left >= board.right || box.bottom <= board.top || box.top >= board.bottom;
+        expect(apart, `${l.id} of ${n} stands clear of the board`).toBe(true);
+      }
     }
   });
 

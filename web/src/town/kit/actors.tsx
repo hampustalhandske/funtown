@@ -113,14 +113,14 @@ export function Sitting({ colour, hat }: { colour: string; hat: HatKind }) {
   );
 }
 
-/** A character in `pose`: standing and busy, standing still, standing with a slip held up, or sitting stuck. */
-export function Body({ pose, colour, hat }: { pose: Pose; colour: string; hat: HatKind }) {
+/** A character in `pose`: standing and busy, standing still, standing with a slip held up (unless `slip` is false), or sitting stuck. */
+export function Body({ pose, colour, hat, slip = true }: { pose: Pose; colour: string; hat: HatKind; slip?: boolean }) {
   if (pose === "stuck") return <Sitting colour={colour} hat={hat} />;
   if (pose === "idle") return <Figure colour={colour} hat={hat} />;
   return (
     <group>
       <Bob speed={pose === "queue" ? 3 : 2}><Figure colour={colour} hat={hat} /></Bob>
-      {pose === "queue" && <Slip />}
+      {pose === "queue" && slip && <Slip />}
     </group>
   );
 }

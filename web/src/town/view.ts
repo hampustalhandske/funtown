@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { CASTLE_HEIGHT } from "./castle.ts";
 import { CASTLE, castleAt, HILL } from "./hill.ts";
+import { BOARD, BOARD_HEIGHT, BOARD_SIZE, LEDGE } from "./interior.ts";
 import type { Placed } from "./layout.ts";
 
 /** Where the camera stands, what it takes in, what is sharp and how far off the haze starts. Pure. */
@@ -47,6 +48,47 @@ export function viewOf(b: Bounds, aspect: number): { camera: PerspectiveCamera; 
     });
     if (inside) far = d;
     else near = d;
+  }
+  standAt(far);
+  return { camera, target };
+}
+
+/** The king's eye, from the board's foot-line on the floor: a little right of its middle, 3.7 up and 13.9 in front of it, looking at the point just under its middle. */
+const KING_EYE = new Vector3(0.8, 3.7, 13.9);
+const KING_AIM = new Vector3(0, 1.95, 0.6);
+/** How much of the window the board's frame and ledge may fill, across and up. */
+const KING_MARGIN = [0.94, 0.92];
+
+/**
+ * The camera at the king's place, just behind and above the king at the back of the aisle, fixed relative to the board
+ * (about 624 px of it across a 1440 by 900 window); in a narrower window it steps back along its line of sight until the
+ * board's frame and ledge fit with a margin.
+ */
+export function kingsView(aspect: number): { camera: PerspectiveCamera; target: Vector3 } {
+  const camera = new PerspectiveCamera(FOV, aspect);
+  const base = new Vector3(BOARD.x, 0, BOARD.z);
+  const target = base.clone().add(KING_AIM);
+  const back = base.clone().add(KING_EYE).sub(target);
+  const [halfW, halfH] = [BOARD_SIZE.width / 2 + 0.13, BOARD_SIZE.height / 2 + 0.13];
+  const ledgeY = BOARD_HEIGHT - BOARD_SIZE.height / 2 - LEDGE.drop - 0.2;
+  const corners = [
+    [-1, BOARD_HEIGHT + halfH, 0], [1, BOARD_HEIGHT + halfH, 0], [-1, ledgeY, LEDGE.depth], [1, ledgeY, LEDGE.depth],
+  ].map(([sx, y, depth]) => new Vector3(BOARD.x + sx * halfW, y, BOARD.z + depth));
+  const standAt = (scale: number) => {
+    camera.position.copy(back).multiplyScalar(scale).add(target);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+  };
+  let [near, far] = [1, 64];
+  for (let i = 0; i < 32; i++) {
+    const mid = (near + far) / 2;
+    standAt(mid);
+    const inside = corners.every((c) => {
+      const v = c.clone().project(camera);
+      return Math.abs(v.x) <= KING_MARGIN[0] && Math.abs(v.y) <= KING_MARGIN[1];
+    });
+    if (inside) far = mid;
+    else near = mid;
   }
   standAt(far);
   return { camera, target };

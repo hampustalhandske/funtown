@@ -3,7 +3,8 @@ import { Vector3 } from "three";
 import { house, lead, of, town } from "./fixtures.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { groundHeight } from "../../web/src/town/island.ts";
-import { boundsOf, FOCUS, groundDistance, hazeFor, viewOf } from "../../web/src/town/view.ts";
+import { boundsOf, FOCUS, groundDistance, hazeFor, kingsView, viewOf } from "../../web/src/town/view.ts";
+import { BOARD, BOARD_HEIGHT, BOARD_SIZE } from "../../web/src/town/interior.ts";
 
 const twelve = layout(town(Array.from({ length: 12 }, (_, i) => house(`p${i}`, [lead(`l${i}`)]))), [], 0, false);
 /** The camera on the twelve-house town in a `width` by `height` window, and how far from it the ground in its middle is. */
@@ -35,5 +36,36 @@ describe("the default view", () => {
     expect(narrow.distance).toBeGreaterThan(wide.distance * 1.5);
     expect(hazeAt(narrow)).toBeCloseTo(hazeAt(wide));
     expect(hazeAt(wide)).toBeLessThan(0);
+  });
+});
+
+describe("the king's place", () => {
+  /** Where the board's face and its frame, the ledge at its foot included, land in a `width` by `height` window, in pixels from its left and top. */
+  const onScreen = (width: number, height: number, halfWidth: number, halfHeight: number, middle = BOARD_HEIGHT) => {
+    const { camera } = kingsView(width / height);
+    const px = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+      const v = new Vector3(BOARD.x + sx * halfWidth, middle + sy * halfHeight, BOARD.z).project(camera);
+      return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
+    });
+    const [xs, ys] = [px.map((p) => p.x), px.map((p) => p.y)];
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+
+  test("the_board_is_about_624_px_wide_in_a_1440_by_900_window", () => {
+    // Catches a view fitted to the room (382 px, as before) or one too near or too far to read the board from the back.
+    const face = onScreen(1440, 900, BOARD_SIZE.width / 2, BOARD_SIZE.height / 2);
+    expect(face.right - face.left).toBeGreaterThan(624 * 0.9);
+    expect(face.right - face.left).toBeLessThan(624 * 1.1);
+  });
+
+  test("a_narrow_window_steps_back_until_the_board_and_its_ledge_fit_with_a_margin", () => {
+    // Catches a fixed camera that cuts the board off in a narrow or a tall window.
+    for (const [w, h] of [[900, 900], [600, 800], [390, 844]]) {
+      const all = onScreen(w, h, BOARD_SIZE.width / 2 + 0.13, BOARD_SIZE.height / 2 + 0.6);
+      expect(all.left, `${w} by ${h}`).toBeGreaterThan(0.02 * w);
+      expect(all.right, `${w} by ${h}`).toBeLessThan(0.98 * w);
+      expect(all.top, `${w} by ${h}`).toBeGreaterThan(0.02 * h);
+      expect(all.bottom, `${w} by ${h}`).toBeLessThan(0.98 * h);
+    }
   });
 });
