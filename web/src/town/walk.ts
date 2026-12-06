@@ -41,26 +41,33 @@ const castleSide = (s: Spot) => onStair(s.x, s.z) || onPlateau(s.x, s.z) || atFo
 /** The lowest ground along the legs from `start` through `stops`, sampled every quarter unit. */
 function lowest(start: Spot, stops: Spot[]): number {
   const route = [start, ...stops];
+  const length = routeLength(route);
   let low = Infinity;
-  for (let d = 0; d <= routeLength(route); d += 0.25) {
-    const s = along(route, d);
+  for (let d = 0; d <= length; d += 0.25) {
+    const s = pointAlong(route, d);
     low = Math.min(low, landHeight(s.x, s.z));
   }
   return low;
 }
 
 /**
- * The stops from `door` to the square's edge: straight when that stays dry, else the shortest of the lanes that does (in from
- * any point of it), else whichever stays highest.
+ * The stops from `door` to the square's edge: the shortest way that stays dry (straight, else a lane, in from any point of
+ * it); when none is dry, the one that stays highest, the earlier of equals.
  */
 function wayToSquare(door: Spot): Spot[] {
-  const ways = [[], ...WAYS_IN].map((lane) => {
+  const ways = [[], ...WAYS_IN].map((lane, order) => {
     const edge = squareEdge(lane[lane.length - 1] ?? door);
-    return edge === null ? lane : [...lane, edge];
+    const stops = edge === null ? lane : [...lane, edge];
+    return { stops, order, length: routeLength([door, ...stops]) };
   });
-  const scored = ways.map((stops) => ({ stops, low: lowest(door, stops), length: routeLength([door, ...stops]) }));
-  const dry = scored.filter((w) => w.low >= DRY).sort((a, b) => a.length - b.length);
-  return (dry[0] ?? scored.sort((a, b) => b.low - a.low)[0]).stops;
+  ways.sort((a, b) => a.length - b.length);
+  let best = { stops: ways[0].stops, low: -Infinity, order: Infinity };
+  for (const way of ways) {
+    const low = lowest(door, way.stops);
+    if (low >= DRY) return way.stops;
+    if (low > best.low || (low === best.low && way.order < best.order)) best = { stops: way.stops, low, order: way.order };
+  }
+  return best.stops;
 }
 
 /**
@@ -88,21 +95,25 @@ export function routeOf(from: Spot, to: Spot, door: Spot | null): Spot[] {
 /** How long `route` is, along its stops. */
 export const routeLength = (route: Spot[]): number => route.slice(1).reduce((n, s, i) => n + Math.hypot(s.x - route[i].x, s.z - route[i].z), 0);
 
-/** The step `distance` along `route` (clamped to its ends), on the ground there, facing the way the leg goes. */
-export function along(route: Spot[], distance: number): Step {
+/** The point `distance` along `route` (clamped to its ends) and the way the leg goes there, without a height. */
+function pointAlong(route: Spot[], distance: number): { x: number; z: number; yaw: number } {
   let left = Math.max(0, distance);
   for (let i = 1; i < route.length; i++) {
     const [a, b] = [route[i - 1], route[i]];
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     if (left <= d || i === route.length - 1) {
       const k = d === 0 ? 1 : Math.min(1, left / d);
-      const [x, z] = [a.x + (b.x - a.x) * k, a.z + (b.z - a.z) * k];
-      return { x, y: groundHeight(x, z), z, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
+      return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: Math.atan2(b.x - a.x, b.z - a.z) };
     }
     left -= d;
   }
-  const only = route[0];
-  return { x: only.x, y: groundHeight(only.x, only.z), z: only.z, yaw: 0 };
+  return { x: route[0].x, z: route[0].z, yaw: 0 };
+}
+
+/** The step `distance` along `route` (clamped to its ends), on the ground there, facing the way the leg goes. */
+export function along(route: Spot[], distance: number): Step {
+  const { x, z, yaw } = pointAlong(route, distance);
+  return { x, y: groundHeight(x, z), z, yaw };
 }
 
 /**

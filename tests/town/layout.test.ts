@@ -236,7 +236,7 @@ describe("layout", () => {
     const named = (names: string[]) => of(place(town(names.map((n) => house(n, [lead(`${n}-lead`)])))), "building").map((b) => b.at);
     const first = named(Array.from({ length: 30 }, (_, i) => `a${i}`));
     expect(named(Array.from({ length: 31 }, (_, i) => `b${i}`)).slice(0, 30)).toEqual(first);
-    // The first house of any town stands on the island's first lot, on the slope above the quay.
-    expect(first[0]).toEqual({ x: -1, z: 4.2 });
+    // The first house of any town stands on the island's first lot, east of the square by the pier.
+    expect(first[0]).toEqual({ x: 9, z: 1.75 });
   });
 });
