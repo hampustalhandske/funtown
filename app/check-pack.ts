@@ -2,11 +2,11 @@
 // Run by `npm run build-app` after the pack: `node app/check-pack.ts [path to Funtown.app]`
 // (default: the app Forge packed under `app/out`). Prints the app's path when all is well.
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FuseState, FuseV1Options, getCurrentFuseWire } from "@electron/fuses";
-import { BUNDLE_ID, FUSES_OFF } from "./forge.config.js";
+import { BUNDLE_ID, FUSES_OFF, PAGE_MODULES } from "./forge.config.js";
 
 /** Runs a command and gives its output (stdout then stderr: `codesign -dv` writes to stderr) and exit code. */
 function run(command: string, args: string[]): { output: string; code: number } {
@@ -32,6 +32,11 @@ for (const fuse of FUSES_OFF) {
   if (fuses[fuse as keyof typeof fuses] !== FuseState.DISABLE) {
     problems.push(`fuse ${FuseV1Options[fuse]} is on`);
   }
+}
+
+// The page modules sit beside the packed `app` folder, as they sit beside `app/` in the checkout.
+for (const file of PAGE_MODULES) {
+  if (!existsSync(join(appPath, "Contents/Resources", file))) problems.push(`page module ${file} is not carried`);
 }
 
 const verify = run("codesign", ["--verify", "--deep", "--strict", appPath]);

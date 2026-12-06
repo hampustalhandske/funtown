@@ -1,18 +1,30 @@
 // How Forge packs the Mac app: `electron-forge package`, no maker, no .dmg (`npm run build-app`).
 // Not carried into the packed app itself.
-import { join } from "node:path";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { flipFuses, FuseV1Options, FuseVersion } from "@electron/fuses";
+
+/** The checkout's root, the folder above `app/`. */
+const CHECKOUT = join(import.meta.dirname, "..");
 
 // The only files of `app/` the packed app carries: add a file's name here when the window needs
 // it. Everything else (the server modules, tests, node_modules, this config) stays out.
-const CARRIED = [
+export const CARRIED = [
   "main.ts",
   "window-rules.ts",
   "waiting.html",
   "waiting.css",
   "waiting.js",
   "package.json",
+  "loud.ts",
+  "stream.ts",
 ];
+
+// The page modules the main file imports, by path from the checkout's root (the folder above
+// `app/`). The hook below copies each into the packed app at the same path relative to the main
+// file, so one import path works unpacked and packed. Add a module here when the main file, or a
+// module it loads, imports it; `tests/carry.test.ts` fails until it is listed.
+export const PAGE_MODULES = ["web/src/urgency.ts", "web/src/glance.ts"];
 
 /** The bundle id of the packed app; `check-pack.ts` checks the signature carries it. */
 export const BUNDLE_ID = "local.funtown.app";
@@ -50,6 +62,17 @@ export default {
         version: FuseVersion.V1,
         ...Object.fromEntries(FUSES_OFF.map((fuse) => [fuse, false])),
       });
+    },
+    // Carry the page modules into the packed app's resources, beside its `app` folder (`buildPath`)
+    // as `web/` is beside `app/` in the checkout, with a `package.json` there so Node reads them as
+    // ES modules. Also before signing, so the signature covers them.
+    packageAfterCopy: async (_config, buildPath) => {
+      const resources = dirname(buildPath);
+      for (const file of PAGE_MODULES) {
+        await mkdir(dirname(join(resources, file)), { recursive: true });
+        await copyFile(join(CHECKOUT, file), join(resources, file));
+      }
+      await writeFile(join(resources, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
     },
   },
 };

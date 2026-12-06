@@ -1,6 +1,8 @@
 import { app, BrowserWindow, shell } from "electron";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { iconStateOf, type IconState } from "./loud.ts";
+import { watchTown, type Seen } from "./stream.ts";
 import { navigationOf, serverUrlOf } from "./window-rules.ts";
 
 // The Funtown window: one plain window over the server at `FUNTOWN_URL`, which runs on its own; see app/README.md.
@@ -17,6 +19,28 @@ try {
 
 // An accessory app has no Dock icon and never takes focus, so a test run never interrupts the user.
 if (hidden) app.setActivationPolicy("accessory");
+
+/**
+ * Hidden mode's stand-in for the native parts, which never reach the Mac in a test: it holds what each would show, on
+ * the main process's `globalThis` as `funtownNative`. `{ icon }`: the menu bar icon's state. Absent outside hidden mode.
+ */
+const native: { icon: IconState } | undefined = hidden ? { icon: "calm" } : undefined;
+if (native) Object.assign(globalThis, { funtownNative: native });
+
+/** How often the icon is worked out again without a new frame, so a session list going stale shows, in milliseconds. */
+const TICK_MS = 5_000;
+
+/** Works out the icon's state from what the app knows of the town now, and shows it. */
+function showIcon(seen: Seen) {
+  const icon = iconStateOf(seen.town, seen.lostAt, Date.now());
+  if (native) native.icon = icon;
+}
+
+/** Reads the server's stream for as long as the app runs, and shows the icon on every frame and every tick. */
+function watchIcon() {
+  const seen = watchTown(serverUrl, () => showIcon(seen));
+  setInterval(() => showIcon(seen), TICK_MS);
+}
 
 /** The one window, once it is open. It lives as long as the app does: closing it only hides it. */
 let mainWindow: BrowserWindow | undefined;
@@ -124,5 +148,8 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("activate", showWindow);
   app.on("second-instance", showWindow);
-  void app.whenReady().then(openWindow);
+  void app.whenReady().then(() => {
+    openWindow();
+    watchIcon();
+  });
 }

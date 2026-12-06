@@ -1,12 +1,13 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { E2E_URL } from "../fake-claude.ts";
+import { E2E_FAKE_DIR, E2E_URL, FakeClaude, listed } from "../fake-claude.ts";
 import { freePort } from "../ports.ts";
+import { addProjectFolder, removeProjectFolder, town } from "./stream.ts";
 
 const APP_DIR = join(import.meta.dirname, "..", "..", "app");
 
@@ -89,13 +90,15 @@ test("a second launch with the same app data quits at once, opens no page and le
   try {
     const first = await launch({ FUNTOWN_URL: `http://127.0.0.1:${port}` });
     await first.firstWindow();
-    await expect.poll(() => town.requests.length).toBeGreaterThan(0);
-    const before = town.requests.length;
+    // The first app's own stream asks again every 2 s, so only page loads are counted.
+    const pageLoads = () => town.requests.filter((path) => path !== "/stream").length;
+    await expect.poll(pageLoads).toBeGreaterThan(0);
+    const before = pageLoads();
     const started = Date.now();
     const second = await runToEnd({ FUNTOWN_URL: `http://127.0.0.1:${port}` }, dataDir);
     expect(second.code).toBe(0);
     expect(Date.now() - started).toBeLessThan(5_000);
-    expect(town.requests.length).toBe(before); // the second app made no window and loaded nothing
+    expect(pageLoads()).toBe(before); // the second app made no window and loaded nothing
     expect(await first.evaluate(({ app: electronApp }) => electronApp.isReady())).toBe(true);
     // the first app still has its one window, and the second launch showed nothing, because it is hidden
     expect(await windowState(first)).toEqual({ count: 1, destroyed: false, visible: false });
@@ -360,4 +363,69 @@ test("the window is named Funtown on every page, the work view included", async 
   } finally {
     await outside.close();
   }
+});
+
+/** The menu bar icon's state, as hidden mode's stand-in on the main process's `globalThis` holds it. */
+const iconOf = (electronApp: ElectronApplication) =>
+  electronApp.evaluate(() => (globalThis as unknown as { funtownNative: { icon: string } }).funtownNative.icon);
+
+test.describe("with the e2e server and its fake claude", () => {
+  const fake = FakeClaude.at(E2E_FAKE_DIR);
+  let cwd = "";
+
+  test.beforeEach(async () => {
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), "funtown-e2e-app-")));
+    fake.reset();
+    await addProjectFolder(cwd);
+  });
+  test.afterEach(async () => {
+    await removeProjectFolder(cwd);
+  });
+
+  test("the app reads the town itself: the icon is calm, then the ask mark while a permission is held", async () => {
+    const electronApp = await launch();
+    await expect.poll(() => iconOf(electronApp)).toBe("calm");
+
+    const sid = "a1b2c3d4-0000-4000-8000-000000000000";
+    fake.list([listed(sid, cwd, { name: "alpha" })]);
+    // The hook's request, held by the server until it is answered or this test aborts it.
+    const asked = new AbortController();
+    fetch(`${E2E_URL}/hold`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        hook_event_name: "PermissionRequest", session_id: sid, cwd, tool_name: "Bash", tool_input: { command: "ls" },
+        funtown: { tty: null, term_program: null, at: Date.now() },
+      }),
+      signal: asked.signal,
+    }).catch(() => {});
+    try {
+      await expect.poll(() => iconOf(electronApp), { timeout: 10_000 }).toBe("ask");
+    } finally {
+      asked.abort();
+    }
+  });
+});
+
+test("the icon greys to fog within about 5 s of the app's server going away", async () => {
+  const port = await freePort();
+  // A server of the test's own: a calm town on its stream, a plain page for everything else.
+  let streams = 0;
+  const server = createServer((req, res) => {
+    if (req.url !== "/stream") return void res.setHeader("content-type", "text/html").end("<title>Town</title>");
+    streams++;
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(`event: state\ndata: ${JSON.stringify({ ...town([]), started: 1, stats: { prs: {}, usage: {} } })}\n\n`);
+  });
+  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  const electronApp = await launch({ FUNTOWN_URL: `http://127.0.0.1:${port}` });
+  await expect.poll(() => streams).toBeGreaterThan(0);
+  await expect.poll(() => iconOf(electronApp)).toBe("calm");
+
+  const closed = new Promise((done) => server.close(done));
+  server.closeAllConnections();
+  await closed;
+  const stopped = Date.now();
+  await expect.poll(() => iconOf(electronApp), { timeout: 6_000 }).toBe("fog");
+  expect(Date.now() - stopped).toBeLessThan(5_500);
 });

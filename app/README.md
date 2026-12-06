@@ -23,12 +23,15 @@ dependencies installed with `npm ci --prefix app` (`npm test` does it); the root
   the town when it answers.
 - `forge.config.js`: how Forge packs the app (and exports the bundle id and fuse list
   `check-pack.ts` checks): name Funtown, bundle id `local.funtown.app`, only the files in its
-  `CARRIED` list (add a file's name there when the window needs it), a free ad-hoc signature
+  `CARRIED` list (add a file's name there when the window needs it), the page modules the main
+  file imports (its `PAGE_MODULES` list, copied beside the packed `app` folder as `web/` sits
+  beside `app/`, so one import path works unpacked and packed; `tests/carry.test.ts` fails when
+  the main file loads a file on neither list), a free ad-hoc signature
   with the hardened runtime off, and the four Node fuses (`RunAsNode`,
   `EnableNodeOptionsEnvironmentVariable`, `EnableNodeCliInspectArguments`,
   `EnableCookieEncryption`) turned off before signing.
-- `check-pack.ts`: the build check. It reads the packed app's fuses and signature and exits
-  non-zero naming each one that is wrong, else prints the app's path.
+- `check-pack.ts`: the build check. It reads the packed app's fuses, signature and carried page
+  modules and exits non-zero naming each one that is wrong or missing, else prints the app's path.
 
 `npm run build-app` (at the root) installs these dependencies, packs to `app/out` and runs the
 check. Open the `Funtown.app` it prints (under `app/out/Funtown-darwin-<arch>/`), or drag it to
