@@ -221,6 +221,25 @@ another); the implementer goes to the test bench after a test edit and back to t
 other. A full station's next comers stand in a row past one end of its furniture.
 _Avoid_: job, desk
 
+**Lead's desk**:
+Where a lead stands in a house's room with nothing else to do: a desk at the front left, one place
+for each of the house's leads in order (behind its place stands the desk itself, for the first
+two). A resting lead sits on a stool there. Its other places are the planning table in plan mode
+and the watch spot.
+_Avoid_: Desk (the card panel in the page), station (a worker's place)
+
+**Watch spot**:
+Where a lead stands while its turn has ended with helpers still out: the front left of the room,
+toward the room from the desks, facing the room and clear of the board.
+_Avoid_: lookout, station (a worker's place)
+
+**Fresh phase**:
+A lead's own phase file while it counts as that lead's: the nearest `.claude/phase.json` from its
+folder up to its repo top, always fresh in a linked worktree and, anywhere else, only when written
+after the session started. When it changes to another step the lead walks to the board and draws
+the next leg of the trail.
+_Avoid_: current phase
+
 **Minimum stay**:
 The 20 s a worker stays at a station before it moves to another; a change in between waits, and
 only the newest counts. Arriving and leaving never wait.
