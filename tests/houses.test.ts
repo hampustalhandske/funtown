@@ -1,22 +1,8 @@
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Town } from "../server/types.ts";
-import { errorLines, ev, fakeClaude, houseAt, leadsOf, listed, post, postPage, pr, realDir, sleep, start, townWhere } from "./helpers.ts";
-
-/** A folder named `name` inside `parent`, made. */
-const folder = (parent: string, ...name: string[]) => {
-  const dir = join(parent, ...name);
-  mkdirSync(dir, { recursive: true });
-  return dir;
-};
-
-/** A projects file holding `list`, as the path to give `start`. */
-const projectsFile = (list: string[]) => {
-  const path = join(realDir(), "projects.json");
-  writeFileSync(path, JSON.stringify(list));
-  return path;
-};
+import { errorLines, ev, fakeClaude, folder, houseAt, leadsOf, listed, post, phaseAt, postPage, pr, projectsFile, realDir, sleep, start, townWhere, worktreeOf } from "./helpers.ts";
 
 /** A server with `list` added as projects, listing `sessions` as [id, cwd] pairs, polling PRs every 100 ms. */
 async function serve(list: string[], sessions: [string, string][], opts: Parameters<typeof start>[0] = {}) {
@@ -143,37 +129,25 @@ describe("where a session, run or shell may start", () => {
 });
 
 describe("the newest phase file", () => {
-  /** Writes `<dir>/.claude/phase.json` holding `phase` (or `raw` text), last modified at `seconds` since 1970. */
-  const phaseAt = (dir: string, seconds: number, phase: string, raw?: string) => {
-    const file = join(folder(dir, ".claude"), "phase.json");
-    writeFileSync(file, raw ?? JSON.stringify({ phase, tags: { alpha: [phase] } }));
-    utimesSync(file, seconds, seconds);
-  };
-  /** A run's worktree under `project`: a folder holding a `.git` file, as git writes one. */
-  const worktreeOf = (project: string, name: string) => {
-    const dir = folder(project, ".claude", "worktrees", name);
-    writeFileSync(join(dir, ".git"), "gitdir: /elsewhere\n");
-    return dir;
-  };
   const shown = (t: Town, project: string) => houseAt(t, project)?.phase;
 
   it("a_session_moving_from_the_main_folder_into_its_worktree_switches_the_house_once_that_file_is_newer", async () => {
     // Breaks if the house keeps the main checkout's old file while the build writes in a worktree.
     const project = realDir();
     const worktree = worktreeOf(project, "run1");
-    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(project, 1_700_000_000_000, "main");
     const fake = fakeClaude();
     const s = await serve([project], [["s1", project]], { fake });
     const before = await townWhere(s.url, (t) => shown(t, project)?.phase === "main");
     expect(shown(before, project)!.at).toBe(1_700_000_000_000);
 
-    phaseAt(worktree, 1_699_999_000, "older run");
+    phaseAt(worktree, 1_699_999_000_000, "older run");
     fake.list([listed("s1", worktree)]);
     await townWhere(s.url, (t) => leadsOf(t)[0]?.cwd === worktree);
     await sleep(350); // a few more polls
     expect(shown(await townWhere(s.url, () => true), project)!.phase).toBe("main");
 
-    phaseAt(worktree, 1_700_000_100, "from the run");
+    phaseAt(worktree, 1_700_000_100_000, "from the run");
     const after = await townWhere(s.url, (t) => shown(t, project)?.phase === "from the run");
     expect(shown(after, project)!.at).toBe(1_700_000_100_000);
   });
@@ -181,7 +155,7 @@ describe("the newest phase file", () => {
   it("a_session_that_never_moves_leaves_the_houses_file_even_when_a_worktree_holds_a_newer_one", async () => {
     // Breaks if a worktree nobody listed, or a read-only run, can take the house.
     const project = realDir();
-    phaseAt(project, 1_700_000_000, "main");
+    phaseAt(project, 1_700_000_000_000, "main");
     phaseAt(worktreeOf(project, "idle"), 1_700_000_500, "someone else's");
     const s = await serve([project], [["s1", project]]);
     await townWhere(s.url, (t) => leadsOf(t).length === 1);
@@ -194,9 +168,9 @@ describe("the newest phase file", () => {
     const project = realDir();
     const older = worktreeOf(project, "older");
     const tied = worktreeOf(project, "tied");
-    phaseAt(project, 1_700_000_000, "main");
-    phaseAt(older, 1_699_999_000, "older");
-    phaseAt(tied, 1_700_000_000, "tied");
+    phaseAt(project, 1_700_000_000_000, "main");
+    phaseAt(older, 1_699_999_000_000, "older");
+    phaseAt(tied, 1_700_000_000_000, "tied");
     const s = await serve([project], [["s1", older], ["s2", tied]]);
     await townWhere(s.url, (t) => leadsOf(t).length === 2);
     await sleep(350);
@@ -208,8 +182,8 @@ describe("the newest phase file", () => {
     const project = realDir();
     const inner = folder(project, "pkg");
     mkdirSync(join(inner, ".git"));
-    phaseAt(project, 1_700_000_000, "main");
-    phaseAt(inner, 1_700_000_100, "pkg");
+    phaseAt(project, 1_700_000_000_000, "main");
+    phaseAt(inner, 1_700_000_100_000, "pkg");
     const s = await serve([project], [["s1", folder(inner, "src", "deep")]]);
     expect(shown(await townWhere(s.url, (t) => shown(t, project)?.phase === "pkg"), project)!.at).toBe(1_700_000_100_000);
   });
@@ -218,8 +192,8 @@ describe("the newest phase file", () => {
     // Breaks if a bad worktree file blanks the house or is logged at every poll.
     const project = realDir();
     const worktree = worktreeOf(project, "run1");
-    phaseAt(project, 1_700_000_000, "main");
-    phaseAt(worktree, 1_700_000_100, "", '{"phase": "half');
+    phaseAt(project, 1_700_000_000_000, "main");
+    phaseAt(worktree, 1_700_000_100_000, "", '{"phase": "half');
     const log = join(realDir(), "errors.log");
     const s = await serve([project], [["s1", worktree]], { errorLog: log });
     await townWhere(s.url, (t) => shown(t, project)?.phase === "main");
@@ -228,7 +202,7 @@ describe("the newest phase file", () => {
     expect(lines()).toHaveLength(1);
     expect(lines()[0].message.startsWith(`${worktree}: `)).toBe(true);
 
-    phaseAt(worktree, 1_700_000_200, "fixed");
+    phaseAt(worktree, 1_700_000_200_000, "fixed");
     expect(shown(await townWhere(s.url, (t) => shown(t, project)?.phase === "fixed"), project)!.at).toBe(1_700_000_200_000);
   });
 
@@ -236,8 +210,8 @@ describe("the newest phase file", () => {
     // Breaks if the tags keep coming from the house folder's file while another file is shown.
     const project = realDir();
     const worktree = worktreeOf(project, "run1");
-    phaseAt(project, 1_700_000_000, "main");
-    phaseAt(worktree, 1_700_000_100, "from the run");
+    phaseAt(project, 1_700_000_000_000, "main");
+    phaseAt(worktree, 1_700_000_100_000, "from the run");
     const fake = fakeClaude();
     fake.list([listed("s1", worktree, { name: "alpha" })]);
     const s = await start({ projects: projectsFile([project]), fake });

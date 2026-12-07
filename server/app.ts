@@ -226,6 +226,8 @@ export async function startServer(opts: {
   const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
   // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
+  /** Why a repo top's dot-git entry could not be read, by folder, so each reason is logged once until it changes. */
+  const gitFailed = new Map<string, string>();
   /** The text of the prompt file at `path`, or undefined when it is empty (its requests are off) or there is no steward folder. */
   const stewardText = (path: string) => {
     const read = opts.stewardDir ? readFileSync(path, "utf8") : "";
@@ -318,27 +320,43 @@ export async function startServer(opts: {
     return house;
   };
 
-  /** True when `top`'s dot-git entry is a file, which is what a linked worktree has. */
+  /**
+   * True when `top`'s dot-git entry is a file, which is what a linked worktree has. A missing entry is no worktree; any other
+   * failure (a permission, a disk error) is logged once for `top` until it changes, and also counts as none.
+   */
   const isLinkedWorktree = (top: string): boolean => {
     try {
-      return statSync(join(top, ".git")).isFile();
-    } catch {
+      const linked = statSync(join(top, ".git")).isFile();
+      gitFailed.delete(top);
+      return linked;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        gitFailed.delete(top);
+        return false;
+      }
+      if (gitFailed.get(top) !== describe(err)) logError("worktree", err, top);
+      gitFailed.set(top, describe(err));
       return false;
     }
   };
 
   /**
    * The phase file of the listed session `sid` in `cwd` while it is the lead's own: the nearest one from `cwd` up to its repo
-   * top, fresh when that top is a linked worktree or the file was written after the session started (never, with no start
-   * time). `read` collects the folders read. Undefined when there is none or it is not fresh.
+   * top (both included), the first found, fresh when the top is a linked worktree or the file was written after the session
+   * started (never, with no start time). `read` collects the folders read. Undefined when there is none or it is not fresh.
    */
   const leadPhase = (sid: string, cwd: string, read: Set<string>): PhaseFile | undefined => {
     const top = repoTop(cwd, houseOf(cwd, projects));
     read.add(top);
-    const phase = readPhase(top);
-    if (!phase) return undefined;
-    const startedAt = town.startedAtOf(sid);
-    return isLinkedWorktree(top) || (startedAt !== undefined && phase.at > startedAt) ? phase : undefined;
+    for (let dir = cwd; ; dir = dirname(dir)) {
+      read.add(dir);
+      const phase = readPhase(dir);
+      if (phase) {
+        const startedAt = town.startedAtOf(sid);
+        return isLinkedWorktree(top) || (startedAt !== undefined && phase.at > startedAt) ? phase : undefined;
+      }
+      if (dir === top || dirname(dir) === dir) return undefined;
+    }
   };
 
   /** Starts `gh pr list` for each of `cwds` whose last list is `prMs` old or that has none; forgets the PRs of other folders. */
@@ -415,6 +433,7 @@ export async function startServer(opts: {
         if (phase) own.set(sid, phase);
       }
       for (const cwd of phaseFailed.keys()) if (!read.has(cwd)) phaseFailed.delete(cwd);
+      for (const cwd of gitFailed.keys()) if (!read.has(cwd)) gitFailed.delete(cwd);
       town.setPhases(phases);
       town.setLeadPhases(own);
       const stewardId = steward?.lead()?.id;

@@ -1,36 +1,8 @@
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Lead } from "../server/types.ts";
-import { errorLines, ev, evAt, fakeClaude, leadsOf, listed, post, realDir, sleep, start, townWhere, until } from "./helpers.ts";
-
-/** A folder named `name` inside `parent`, made. */
-const folder = (parent: string, ...name: string[]) => {
-  const dir = join(parent, ...name);
-  mkdirSync(dir, { recursive: true });
-  return dir;
-};
-
-/** A projects file holding `list`. */
-const projectsFile = (list: string[]) => {
-  const path = join(realDir(), "projects.json");
-  writeFileSync(path, JSON.stringify(list));
-  return path;
-};
-
-/** Writes `<dir>/.claude/phase.json` (`raw` text, or one holding `phase`, tags and a station), last modified at `ms` since 1970. */
-const phaseAt = (dir: string, ms: number, phase: string, raw?: string) => {
-  const file = join(folder(dir, ".claude"), "phase.json");
-  writeFileSync(file, raw ?? JSON.stringify({ phase, note: "n", tags: { alpha: [phase] }, stations: { alpha: "bench" } }));
-  utimesSync(file, ms / 1000, ms / 1000);
-};
-
-/** A run's worktree under `project`: a folder holding a `.git` file, as git writes one. */
-const worktreeOf = (project: string, name: string) => {
-  const dir = folder(project, ".claude", "worktrees", name);
-  writeFileSync(join(dir, ".git"), "gitdir: /elsewhere\n");
-  return dir;
-};
+import { errorLines, ev, evAt, fakeClaude, folder, leadsOf, listed, phaseAt, post, projectsFile, realDir, sleep, start, townWhere, until, worktreeOf } from "./helpers.ts";
 
 /** The lead `id` of the town the server shows now. */
 const leadNow = async (url: string, id = "s1"): Promise<Lead> => leadsOf(await townWhere(url, (t) => leadsOf(t).some((l) => l.id === id))).find((l) => l.id === id)!;
@@ -50,7 +22,7 @@ describe("a lead's own phase", () => {
   it("is_the_project_folders_file_in_the_houses_shown_shape_when_written_after_the_session_started", async () => {
     // Breaks if the lead gets tags or stations, or the file is read from somewhere else.
     const project = realDir();
-    phaseAt(project, STARTED + 5_000, "build");
+    phaseAt(project, STARTED + 5_000, "build", { phase: "build", note: "n", tags: { alpha: ["build"] }, stations: { alpha: "bench" } });
     const s = await serve(project, project);
     const lead = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined).then((t) => leadsOf(t)[0]);
     expect(lead.phase).toEqual({ phase: "build", note: "n", at: STARTED + 5_000 });
@@ -74,6 +46,30 @@ describe("a lead's own phase", () => {
     const lead = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined).then((t) => leadsOf(t)[0]);
     expect(lead.phase!.phase).toBe("top");
     expect(lead.cwd).toBe(web);
+  });
+
+  it("a_session_reads_the_nearest_file_from_its_folder_up_to_the_repo_top_and_the_nearest_wins", async () => {
+    // Breaks if only the repo top's file is read, so a file between the session's folder and the top is passed over.
+    const project = realDir();
+    const web = folder(project, "web");
+    const deep = folder(web, "src", "deep");
+    phaseAt(project, STARTED + 5_000, "top");
+    phaseAt(web, STARTED + 6_000, "web");
+    const s = await serve(project, deep);
+    const lead = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined).then((t) => leadsOf(t)[0]);
+    expect(lead.phase).toMatchObject({ phase: "web", at: STARTED + 6_000 });
+  });
+
+  it("the_nearest_file_is_judged_fresh_on_its_own_time_and_does_not_fall_back_to_the_top_when_stale", async () => {
+    // Breaks if a stale nearer file lets the top's fresh file count as this lead's.
+    const project = realDir();
+    const web = folder(project, "web");
+    phaseAt(project, STARTED + 5_000, "top");
+    phaseAt(web, STARTED - 5_000, "web");
+    const s = await serve(project, web);
+    await townWhere(s.url, (t) => t.houses[0]?.phase !== undefined);
+    await sleep(350);
+    expect((await leadNow(s.url)).phase).toBeUndefined();
   });
 
   it("a_session_in_a_nested_repo_reads_that_repos_file_not_the_houses", async () => {
@@ -188,6 +184,31 @@ describe("a lead's own phase", () => {
     await sleep(500);
     expect(errorLines(log).filter((l) => l.step === "phase")).toHaveLength(1);
     expect((await leadNow(s.url)).phase).toBeUndefined();
+  });
+});
+
+describe("a repo top's dot-git entry that cannot be read", () => {
+  it("is_logged_once_and_the_file_counts_as_a_main_checkouts", async () => {
+    // Breaks if a failing stat is swallowed as "not a worktree", or logged on every poll. A dot-git that links to itself fails with ELOOP.
+    const project = realDir();
+    symlinkSync(".git", join(project, ".git"));
+    phaseAt(project, STARTED + 5_000, "build");
+    const log = join(realDir(), "errors.log");
+    const s = await serve(project, project, STARTED, { errorLog: log });
+    await until(() => errorLines(log).some((l) => l.step === "worktree"));
+    await sleep(500);
+    expect(errorLines(log).filter((l) => l.step === "worktree")).toHaveLength(1);
+    expect((await leadNow(s.url)).phase).toMatchObject({ phase: "build" });
+  });
+
+  it("a_missing_one_is_not_an_error", async () => {
+    const project = realDir();
+    phaseAt(project, STARTED + 5_000, "build");
+    const log = join(realDir(), "errors.log");
+    const s = await serve(project, project, STARTED, { errorLog: log });
+    await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined);
+    await sleep(350);
+    expect(errorLines(log).filter((l) => l.step === "worktree")).toEqual([]);
   });
 });
 
