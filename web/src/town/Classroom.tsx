@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CanvasTexture, SRGBColorSpace } from "three";
 import type { Avatar } from "./kit/avatars.ts";
 import { colourFor } from "./kit/palette.ts";
 import { Figure } from "./kit/parts.tsx";
 import { ClayInk } from "./kit/clay.tsx";
 import { boardParts } from "./kit/classroom.tsx";
 import {
-  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, wallOf, type Drawn, type InPlaced,
+  AISLE_END, BOARD, BOARD_HEIGHT, DOOR, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, wallOf, type Drawn, type InPlaced,
 } from "./interior.ts";
 import { SEAT, SIDE_WALL_HEIGHT, WALL_HEIGHT, deskSpots, roomParts, stoolSpots } from "./room.ts";
 import { sitsAt } from "./lead-places.ts";
@@ -16,11 +15,10 @@ import { Animal, FolkLayer } from "./Folk.tsx";
 import { HullInk } from "./People.tsx";
 import { hash } from "./houses.ts";
 import { hitOf } from "./rig.ts";
-import { paintBoard } from "./board-paint.ts";
-import { FONT } from "./board-press-paint.ts";
+import { BOARD_KEY, BoardFace } from "./BoardFace.tsx";
+import type { Ink } from "./board-draw.ts";
 import { coinAt, piecesOf } from "./board-pieces.ts";
-import { linesOf, type Words } from "./board-words.ts";
-import { FACE, type Board, type Picture } from "./trail.ts";
+import type { Board } from "./trail.ts";
 import { keyOf } from "./layout.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
@@ -31,14 +29,13 @@ import { Walker } from "./Walker.tsx";
 import { Bob, Mover, Pick } from "./kit/actors.tsx";
 import { StopSigns, type Sign } from "./Fire.tsx";
 
-/** The hover key of the board itself, which a click presses. */
-export const BOARD_KEY = "board";
-
 /** What the classroom shows: the house's places, the whiteboard's trail (`pressed`: close up, with its words), the words for hover plates and what a click does (`onPress` presses the board, or steps back from it). */
 export type ClassroomProps = {
   house: House;
   placed: InPlaced[];
   board: Board;
+  /** The ink easing on while the board draws a new step on, which the face paints each frame (`board-draw.ts`). */
+  ink: Ink | null;
   pressed: boolean;
   onPress: () => void;
   name: (p: InPlaced) => string;
@@ -48,6 +45,8 @@ export type ClassroomProps = {
 /** What `Village` hands the classroom: the look the observer wears and the scene's hover, which it owns so the town and the classroom share one. */
 type SceneProps = { look: Avatar; hover: string | null; onHover: (key: string | null) => void };
 
+export { BOARD_KEY };
+
 /** The room's extent, which its sun's shadow covers: the floor, the tall front wall behind the whiteboard and the low side walls. */
 export const ROOM_BOUNDS: Bounds = (() => {
   const { minX, maxX, minZ, maxZ } = ROOM;
@@ -55,8 +54,6 @@ export const ROOM_BOUNDS: Bounds = (() => {
   return { minX, maxX, minZ, maxZ, tops, margin: [0.97, 0.9], key: "room" };
 })();
 
-/** The face is unlit: a touch darker than its paint keeps it from glaring beside the lit room. */
-const FACE_TINT = "#f3f0ea";
 /** How fast the king walks the press: the whole way, up the aisle and then the step right, takes `PRESS_MS`. */
 const KING_SPEED = (Math.hypot(OBSERVER.x - AISLE_END.x, OBSERVER.z - AISLE_END.z) + Math.hypot(AISLE_END.x - PRESSED.x, AISLE_END.z - PRESSED.z)) / (PRESS_MS / 1000);
 /** Every lead in the room is a cat in the captain's cap. */
@@ -71,55 +68,6 @@ const COIN_PLATE = 0.4;
 /** How high a lead's or worker's head is: its body's top, raised by its stool when it sits. */
 const topOf = (p: Extract<InPlaced, { kind: "lead" | "hat" }>) =>
   hitOf(p.kind === "lead" ? LEAD.animal : p.animal).height + ((p.kind === "lead" ? sitsAt(p) : !p.standing) ? SEAT : 0);
-
-/**
- * The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white
- * backing. `picture` and `words` are each held as one object while they stay the same by value, so the face is repainted
- * only when what it shows changes: at rest the picture, pressed the words too. A pressed face's words are in the bundled
- * font: it is painted at once with its shrunk picture alone, and again with the words once the font has loaded (or failed
- * to, when they use the fallback font). A click on
- * it presses the board.
- */
-function BoardFace({ picture, words, pressed, onPress, onHover }: { picture: Picture; words: Words; pressed: boolean; onPress: () => void; onHover: (key: string | null) => void }) {
-  const [canvas, texture] = useMemo(() => {
-    const face = document.createElement("canvas");
-    [face.width, face.height] = [FACE.width, FACE.height];
-    const map = new CanvasTexture(face);
-    map.colorSpace = SRGBColorSpace;
-    map.anisotropy = 8;
-    return [face, map] as const;
-  }, []);
-  useEffect(() => () => texture.dispose(), [texture]);
-  const [fontReady, setFontReady] = useState(false);
-  useEffect(() => {
-    if (!pressed || fontReady) return;
-    let waiting = true;
-    // A font that fails to load still lets the words paint, in the canvas's fallback font, and says why on the console.
-    document.fonts.load(`700 24px ${FONT}`, linesOf(words).join(" ")).then(
-      () => waiting && setFontReady(true),
-      (err: unknown) => {
-        console.warn("the board's font did not load; its words use the fallback font", err);
-        if (waiting) setFontReady(true);
-      },
-    );
-    return () => {
-      waiting = false;
-    };
-  }, [pressed, fontReady, words]);
-  const shown = pressed && fontReady ? words : null;
-  useLayoutEffect(() => {
-    paintBoard(canvas.getContext("2d")!, picture, pressed, shown);
-    texture.needsUpdate = true;
-  }, [picture, pressed, shown, canvas, texture]);
-  return (
-    <Pick id={BOARD_KEY} height={0} plate={null} onPick={onPress} onHover={onHover}>
-      <mesh position={[BOARD.x, BOARD_HEIGHT, BOARD.z + FACE_Z]}>
-        <planeGeometry args={[BOARD_SIZE.width, BOARD_SIZE.height]} />
-        <meshBasicMaterial map={texture} color={FACE_TINT} toneMapped={false} />
-      </mesh>
-    </Pick>
-  );
-}
 
 /**
  * The king, you: at the back of the aisle facing the board, or at the board after the press. The walk goes by way of the
@@ -186,7 +134,7 @@ function useByValue<T>(value: T): T {
  * there. A worker that changes station, or a lead that changes place, walks there. All walk the town's way (`Walker`) along `roomRoute`
  * (a lead between its places along `leadRoute`, the front of the room), and set `motion.walking`.
  */
-export function Classroom({ house, placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
+export function Classroom({ house, placed, board: given, ink, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const { words: givenWords, ...givenPicture } = given;
   const picture = useByValue(givenPicture);
   const words = useByValue(givenWords);
@@ -223,7 +171,7 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
         const facing = lead ? work : p.pose === "queue" ? work - Math.sign(work) * ASK_TURN : work;
         return (
           <Walker at={leaving ? DOOR : p.at} facing={facing} walk={walks.get(keyOf(p))} flat>
-            {pick(p, <Animal costume={costume} colour={p.colour} act={leaving ? "rest" : walking ? "walk" : roomActOf({ pose: p.pose, animal: costume.animal, lead })} seed={hash(p.id)} seat={seat} />)}
+            {pick(p, <Animal costume={costume} colour={p.colour} act={leaving ? "rest" : walking ? "walk" : roomActOf({ pose: p.pose, animal: costume.animal, lead, place: lead ? p.place : undefined })} seed={hash(p.id)} seat={seat} />)}
           </Walker>
         );
       }
@@ -249,7 +197,7 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
           </group>
         );
       })}
-      <BoardFace picture={picture} words={words} pressed={pressed} onPress={onPress} onHover={onHover} />
+      <BoardFace picture={picture} ink={ink} words={words} pressed={pressed} onPress={onPress} onHover={onHover} />
       <FolkLayer>{shown.map((p) => <group key={keyOf(p)}>{thing(p)}</group>)}</FolkLayer>
     </>
   );

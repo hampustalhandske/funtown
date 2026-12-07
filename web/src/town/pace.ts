@@ -18,6 +18,8 @@ export type Activity = {
   walking: boolean;
   /** The camera is still easing toward where it fits the town. */
   easing: boolean;
+  /** The whiteboard's trail is drawing itself on. */
+  drawing: boolean;
   /** When the pointer last moved or pressed on the town, if ever. */
   pointerAt: number | null;
   /** The last key press, if any: its `name`, and whether something other than the town takes it (a typing place such as a terminal, a pane with its card). */
@@ -26,12 +28,12 @@ export type Activity = {
 
 /**
  * How many frames a second the town draws: none while the window is hidden or the page has lost the server, 60 while anything
- * walks, the camera eases, or the pointer or one of the town's own keys has just acted on the town, and 30 otherwise. A key
+ * walks, the camera eases, the board's trail draws itself on, or the pointer or one of the town's own keys has just acted on the town, and 30 otherwise. A key
  * that something else takes (a terminal, a text box, a pane, a card) counts for nothing.
  */
 export function framePace(a: Activity): Pace {
   if (a.hidden || a.lost) return 0;
   const recent = (at: number | null) => at !== null && a.now - at < ACTIVE_MS;
   const keyed = a.key !== null && !a.key.elsewhere && TOWN_KEYS.includes(a.key.name) && recent(a.key.at);
-  return a.walking || a.easing || recent(a.pointerAt) || keyed ? 60 : 30;
+  return a.walking || a.easing || a.drawing || recent(a.pointerAt) || keyed ? 60 : 30;
 }

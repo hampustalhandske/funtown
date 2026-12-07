@@ -6,7 +6,7 @@ import type { LeadPlace, LeadSeats } from "./lead-places.ts";
 
 /** A place in a classroom; +z faces the camera, the front of the room (leads, whiteboard) is at -z. */
 export type InPlaced =
-  | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot; place: LeadPlace; facing: number }
+  | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot; place: LeadPlace | "board"; facing: number }
   | ({ kind: "hat"; id: string; lead: string; colour: string; pose: Pose; at: Spot; station: Station; standing: boolean } & Costume)
   | { kind: "parcel"; cwd: string; number: number }
   | { kind: "observer"; at: Spot };
@@ -180,7 +180,7 @@ export const leadSpot = (i: number): Spot => again(LEADS[i % LEADS.length], -1, 
 
 /**
  * Where everyone in `house` stands: its leads in its colour, each at its seat in `leads` (`leadsAfter`: its desk, the watch
- * spot or the planning table) or, with no seat, at its desk, each working subagent at its seat in `seats` (`seatsAfter`) with
+ * spot, the planning table or, while it draws, the board's edge) or, with no seat, at its desk, each working subagent at its seat in `seats` (`seatsAfter`) with
  * its station and whether it stands, every open parcel (drawn as a coin on the board, with no
  * spot on the floor: its place is what the coin is picked and hovered as, and its button in the accessible list), and the
  * observer at the back of the aisle. Done subagents, and any subagent `seats` has no seat for, are not placed; a
@@ -191,8 +191,8 @@ export function interior(house: House, seats: Seats, leads: LeadSeats = new Map(
   const colour = colourFor(house.project);
   const placed: InPlaced[] = [];
   house.leads.forEach((lead, i) => {
-    const seat = leads.get(lead.id) ?? { place: "desk" as const, at: leadSpot(i), facing: 0 };
-    placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: seat.at, place: seat.place, facing: seat.facing });
+    const seat = leads.get(lead.id) ?? { place: "desk" as const, at: leadSpot(i), facing: 0, board: false };
+    placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: seat.at, place: seat.board ? "board" : seat.place, facing: seat.facing });
   });
   for (const lead of house.leads) {
     for (const sub of lead.subagents) {

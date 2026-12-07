@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { WAITING_ON, type Lead } from "../../server/types.ts";
 import { interior, leadSpot, type InPlaced } from "../../web/src/town/interior.ts";
-import { leadPlaceAt, leadsAfter, placeWords, sitsAt } from "../../web/src/town/lead-places.ts";
+import { BOARD_EDGE, leadPlaceAt, leadsAfter, placeWords, sitsAt } from "../../web/src/town/lead-places.ts";
 import { DESK_BEHIND, SEAT, deskSpots, roomParts, stoolSpots } from "../../web/src/town/room.ts";
 import { colourFor } from "../../web/src/town/kit/palette.ts";
 import { house, lead } from "./fixtures.ts";
@@ -32,6 +32,26 @@ describe("interior, for leads", () => {
     const [a1, a2] = leadsOf(room(lead("a1", { ...STUCK, plan: true }), lead("a2", { ...RESTING })));
     expect([a1.pose, a2.pose]).toEqual(["stuck", "idle"]);
     expect(a1.colour).toBe(colourFor("alpha"));
+  });
+});
+
+describe("interior, for a lead drawing", () => {
+  const drawing = () => {
+    const [before, after] = [house("alpha", [lead("a1", { phase: { phase: "Plan", at: 1 } })]), house("alpha", [lead("a1", { phase: { phase: "Build", at: 2 } })])];
+    return { after, all: interior(after, new Map(), leadsAfter(leadsAfter(new Map(), before, 0), after, 1000)) };
+  };
+
+  test("a_lead_walking_to_the_board_or_drawing_stands_at_its_edge_facing_it_and_leaves_its_desk_behind", () => {
+    const [a1] = leadsOf(drawing().all);
+    expect(a1).toMatchObject({ place: "board", at: BOARD_EDGE, facing: Math.PI, pose: "work" });
+    expect(deskSpots(drawing().all)).toEqual([{ x: leadSpot(0).x, z: leadSpot(0).z - DESK_BEHIND }]);
+  });
+
+  test("a_resting_lead_at_the_board_stands_and_leaves_no_stool", () => {
+    const [before, after] = [house("alpha", [lead("a1", { ...RESTING, phase: { phase: "Plan", at: 1 } })]), house("alpha", [lead("a1", { ...RESTING, phase: { phase: "Build", at: 2 } })])];
+    const all = interior(after, new Map(), leadsAfter(leadsAfter(new Map(), before, 0), after, 1000));
+    expect(leadsOf(all)[0].place).toBe("board");
+    expect(stoolSpots(all)).toEqual([]);
   });
 });
 
@@ -77,5 +97,7 @@ describe("what the room's list says of a lead", () => {
     expect(placeWords({ place: "watch", pose: "work" })).toBe("at the watch spot");
     expect(placeWords({ place: "table", pose: "work" })).toBe("at the planning table");
     expect(placeWords({ place: "watch", pose: "idle" })).toBe("at the watch spot");
+    expect(placeWords({ place: "board", pose: "work" })).toBe("at the board");
+    expect(placeWords({ place: "board", pose: "idle" })).toBe("at the board");
   });
 });

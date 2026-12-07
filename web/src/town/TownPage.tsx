@@ -10,7 +10,7 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
-import { useLeads, useSeats } from "./room-memory.ts";
+import { useLeads, useSeats, useShown } from "./room-memory.ts";
 import { placeWords } from "./lead-places.ts";
 import { linesOf } from "./board-words.ts";
 import { boardOf } from "./trail.ts";
@@ -305,9 +305,12 @@ export function TownPage() {
   // The board is judged again once a minute, for the file's age, and whenever the house or its cards change.
   const minute = useNow(60_000);
   const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
+  const board = useMemo(() => (classroom ? boardOf(classroom, carded, minute) : undefined), [classroom, carded, minute]);
+  // What the board shows of it: the old picture while a lead walks to it to draw, the new one inking on after.
+  const boardShown = useShown(board, classroom, leads);
   const inside = useMemo(
-    () => (classroom ? { house: classroom, placed: interior(classroom, seats, leads), board: boardOf(classroom, carded, minute), pressed, onPress: togglePress, name, onPick: pick } : undefined),
-    [classroom, seats, leads, carded, minute, pressed, togglePress, name, pick],
+    () => (classroom && boardShown ? { house: classroom, placed: interior(classroom, seats, leads), ...boardShown, pressed, onPress: togglePress, name, onPick: pick } : undefined),
+    [classroom, seats, leads, boardShown, pressed, togglePress, name, pick],
   );
 
   return (
