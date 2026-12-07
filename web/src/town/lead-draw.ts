@@ -10,7 +10,7 @@ import { routeLength } from "./walk.ts";
  */
 
 /** Where a lead stands to draw on the board: just left of its left end, in front of the ledge and clear of the first desks' leads. */
-export const BOARD_EDGE: Spot = { x: -3.75, z: -3.45 };
+export const BOARD_EDGE: Spot = { x: -3.65, z: -3.45 };
 /** How long the next leg of the trail takes to draw itself on, once the lead is at the board, in milliseconds. */
 export const DRAW_MS = 1500;
 

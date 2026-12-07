@@ -15,7 +15,7 @@ import { Animal, FolkLayer } from "./Folk.tsx";
 import { HullInk } from "./People.tsx";
 import { hash } from "./houses.ts";
 import { hitOf } from "./rig.ts";
-import { BOARD_KEY, BoardFace } from "./BoardFace.tsx";
+import { BoardFace } from "./BoardFace.tsx";
 import type { Ink } from "./board-draw.ts";
 import { coinAt, piecesOf } from "./board-pieces.ts";
 import type { Board } from "./trail.ts";
@@ -44,8 +44,6 @@ export type ClassroomProps = {
 
 /** What `Village` hands the classroom: the look the observer wears and the scene's hover, which it owns so the town and the classroom share one. */
 type SceneProps = { look: Avatar; hover: string | null; onHover: (key: string | null) => void };
-
-export { BOARD_KEY };
 
 /** The room's extent, which its sun's shadow covers: the floor, the tall front wall behind the whiteboard and the low side walls. */
 export const ROOM_BOUNDS: Bounds = (() => {

@@ -26,8 +26,9 @@ The lead moves with its work, and only on what its session reports.
   for it: only its pose changes, where it is.
 - **When a lead's own fresh phase changes to another step,** it walks to the board's left edge,
   the next leg of the trail draws itself on over about 1.5 s, and it walks back to its place.
-- **A lead's phase** is the nearest phase file from its own folder up to its repo top, so a run
-  in its worktree reads its worktree's file. A worktree's own file is always fresh; the main
+- **A lead's phase** is the nearest phase file from its own folder up to its repo top (the folder
+  itself and the top included, the first one found winning), so a run in its worktree reads its
+  worktree's file. A worktree's own file is always fresh; the main
   checkout's file is fresh when it was written after the lead's session started, which survives a
   Funtown restart.
 - **The board** still shows the house's newest phase file, whichever lead wrote it. Only a lead's
@@ -169,7 +170,8 @@ The lead moves with its work, and only on what its session reports.
     second and later watcher stand beside it, a little off (the `again` rule). Clear of the board
     from the king's place.
   - **the lead's place at the planning table:** at the table's front end, between it and the
-    board's right end, facing the table; a second lead there stands beside it.
+    board's right end, facing the table; a second lead stands by the table on the aisle's side,
+    facing it. Changed during the build's review: see Further Notes.
   - **the board's edge:** just left of the board's left end, in front of the ledge, facing the
     board, where the lead draws.
   - Each place keeps at least 0.5 from every other place in the room (the leads', the stations'
@@ -203,21 +205,26 @@ The lead moves with its work, and only on what its session reports.
 - **Routes:** a lead walks between its places along the front of the room: out from its place to a
   lane in front of the board's ledge and the desks, along it, and in. The lane clears the desks,
   the ledge, the planning table, every station's stools and standing places. A pure route function
-  beside `roomRoute`, tested like it. A lead that comes into or leaves the room keeps `roomRoute`
-  from and to the door.
+  beside `roomRoute`, tested like it. A lead that comes into or leaves the room goes by the
+  corridor along the right wall to the lane's end and then the lane, so no lead place needs a way
+  in at its own depth between the stools. Changed during the build's review: see Further Notes.
   - Beat: `roomRoute`, which crosses only at the back. Why: every lead place is at the front, and
     a lead going from the planning table to the board would walk the whole room twice.
 
 ### The board's draw-on (page, `trail.ts` and the classroom)
 
-- **The board holds its picture:** while a lead of the house has a draw due or walking to the
-  board, the board keeps the picture it showed before the change. At the draw's `drawAt` it takes
-  the new picture with its ink easing from the old share (`inked`) to the new over `DRAW_MS`; the
-  cap stays on the old stop until the ink ends and then sits on the new one. The press's words
-  and the accessible list change at once.
+- **The board holds its picture:** while a lead of the house is walking to the board to draw, the
+  board keeps the picture it showed before the change. At the draw's `drawAt` it takes the new
+  picture with its ink easing from the old share (`inked`) to the new over `DRAW_MS`; the cap
+  stays on the old stop until the ink ends and then sits on the new one, and a crown on the
+  current stop stays with the cap. The press's words and the accessible list change at once. A
+  lead that asks or is stuck holds nothing: the board draws on at once and the lead's draw, when
+  it may start, is a gesture over a board that has already drawn. Changed during the build's
+  review: see Further Notes.
 - **With no lead drawing** (the house's newest file changed but no lead's own fresh phase did, or
   the house has no lead), the new picture draws on at once over `DRAW_MS`.
-- **A step back** (the new share is shorter) takes the new picture at once, with no draw-on.
+- **A step back** (the new share is shorter) takes the new picture at once, with no draw-on, held
+  or not.
 - The ink's share at a time is a pure function (`inkedAt`) of the old share, the new one, the
   start and `now`, eased; tested on its own.
 - The face is repainted on each frame while it draws, and only then.
@@ -329,6 +336,27 @@ The lead moves with its work, and only on what its session reports.
   - the `draw` act with the `track` act's stick: no new part kind;
   - the lead's places module beside `interior.ts`: `interior.ts` is near 300 lines;
   - the three test seams of specs 6 and 7: no new seam.
+- Changed during the build's review, taken on recommendation, why: **the board holds only while a
+  lead is walking to it.** A lead that asked or was stuck while its phase changed held the board
+  on its old picture without an end (and so did a step back), for as long as the question stayed
+  open. Now only a lead on its way to the board holds it, and for the time that walk takes; an
+  asking or stuck lead holds nothing, a step back never waits, and the lead's later draw is kept
+  as a gesture (story 23), the simpler of that and dropping it, since the memory already works so.
+- Changed during the build's review, taken on recommendation, why: **the crown stays with the cap
+  while the ink draws.** The crown on the current stop jumped to the new stop while the ink and
+  the cap were still on the old one, so the board said "your move" at a stop the trail had not
+  reached.
+- Changed during the build's review, taken on recommendation, why: **the places in the room.**
+  The second place at the planning table stood behind its stools, about nine tenths hidden from
+  the king's place; the table's front end has room for one lead only (the planners on their stools
+  hide everything to its right, and the planning crowd's standing places are there), so the
+  second stands by the table on the aisle's side (2.2, -2.5), facing it. Every first place keeps
+  clear of the board's face and of every worker's place, is no more than half hidden by any one
+  worker, and no more than half hidden by another lead's place, the desks and the board's edge
+  included; so the watch spots moved to (-3.05, -2.6) and (-2.45, -2.65) and the board's edge to
+  (-3.65, -3.45). Since the aisle-side place cannot be reached from the door at its own depth
+  between the right wall's stools, a lead now comes in and leaves by the corridor along the right
+  wall and the lane (`leadInRoute`, `leadOutRoute`), not by `roomRoute`.
 - Facts this rests on: `startedAt` in ms on every list entry (live checks 2, check 4); a run's
   `cwd` moves into `<repo>/.claude/worktrees/<name>` on its first write, and its `workflow phase`
   writes the worktree's own file (recorder facts, 2026-12-06, fact 3); `permission_mode` on

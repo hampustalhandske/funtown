@@ -54,7 +54,7 @@ export function BoardFace({ picture, ink, words, pressed, onPress, onHover }: { 
   const shown = pressed && fontReady ? words : null;
   /** Paints the face with the road inked as far as `ink` has come at `now`, or as the picture has it with no ink easing. */
   const paint = (now: number) => {
-    paintBoard(canvas.getContext("2d")!, ink ? { ...picture, inked: inkedAt(ink.from, ink.to, ink.startedAt, now) } : picture, pressed, shown);
+    paintBoard(canvas.getContext("2d")!, ink ? { ...picture, inked: inkedAt(ink, now) } : picture, pressed, shown);
     texture.needsUpdate = true;
   };
   useLayoutEffect(() => paint(Date.now()), [picture, ink, pressed, shown, canvas, texture]);

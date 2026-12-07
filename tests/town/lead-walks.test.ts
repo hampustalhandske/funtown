@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { STATIONS } from "../../server/types.ts";
 import { BOARD, BOARD_SIZE, DOOR, LEDGE, LEDGE_Z, STOOLS, leadSpot, placeOf, standingRoom, type Drawn } from "../../web/src/town/interior.ts";
-import { BOARD_EDGE, leadPlaceAt, type LeadPlace } from "../../web/src/town/lead-places.ts";
+import { BOARD_EDGE } from "../../web/src/town/lead-draw.ts";
+import { leadPlaceAt, type LeadPlace } from "../../web/src/town/lead-places.ts";
 import { DESK, DESK_BEHIND, furnitureOf } from "../../web/src/town/room.ts";
-import { BEHIND_X, LANE_Z, leadRoute, roomRoute, roomWalksAfter } from "../../web/src/town/room-walks.ts";
+import { LANE_Z, leadInRoute, leadOutRoute, leadRoute, roomWalksAfter } from "../../web/src/town/room-walks.ts";
 import { WALK_SPEED } from "../../web/src/town/folk.ts";
 import { gaitOf, routeLength, stepOf, walkEnd } from "../../web/src/town/walk.ts";
 import type { Spot } from "../../web/src/town/layout.ts";
@@ -50,28 +51,26 @@ describe("leadRoute", () => {
   test("between_any_two_lead_places_the_route_keeps_clear_of_every_footprint", () => {
     for (const a of PLACES) {
       for (const b of PLACES) {
-        // A walk to or from behind the planning stools goes the room's way, which keeps to the furniture and stools only.
-        const walls = a.at.x > BEHIND_X || b.at.x > BEHIND_X ? FOOTPRINTS : [...FOOTPRINTS, ...STANDING];
+        const walls = [...FOOTPRINTS, ...STANDING];
         // The places a walker sits or stands on are the ends of its walk, which a footprint's margin may reach.
         for (const s of samples(leadRoute(a.at, b.at))) for (const r of walls) if (inRect(s, r, CLEAR) && !inRect(a.at, r, 0) && !inRect(b.at, r, 0)) expect.fail(`${a.name} to ${b.name} goes through (${s.x.toFixed(2)}, ${s.z.toFixed(2)})`);
       }
     }
   });
 
-  test("a_place_behind_the_planning_stools_is_reached_the_rooms_way_since_the_lane_ends_at_the_table", () => {
-    // Catches a lane walk past the standing places and stools of the planning table, where workers stand a step from it.
-    const [behind, desk] = [leadPlaceAt("table", 1, 0).at, leadSpot(0)];
-    expect(behind.x).toBeGreaterThan(BEHIND_X);
-    expect(leadRoute(desk, behind)).toEqual(roomRoute(desk, behind));
-    expect(leadRoute(behind, desk)).toEqual(roomRoute(behind, desk));
-    expect(Math.max(...leadRoute(desk, leadPlaceAt("table", 0, 0).at).map((s) => s.x))).toBeLessThan(BEHIND_X);
+  test("no_lead_place_lies_behind_the_planning_stools_so_every_walk_between_places_takes_the_lane", () => {
+    // Catches a place by the side wall past the table's stools, which the lane would reach only by passing the workers there.
+    const stools = Array.from({ length: STOOLS }, (_, i) => placeOf("planning", i).at.x);
+    for (const { name, at } of PLACES) expect(at.x, name).toBeLessThan(Math.min(...stools));
+    const [desk, table] = [leadSpot(0), leadPlaceAt("table", 1, 0).at];
+    expect(leadRoute(desk, table).map((s) => s.z)).toEqual([desk.z, LANE_Z, LANE_Z, table.z]);
   });
 
   test("from_the_door_to_every_lead_place_and_back_the_door_route_keeps_clear_of_every_footprint", () => {
-    // A lead that comes in or leaves keeps the room's own route from and to the door.
+    // A lead comes in and leaves by the corridor along the right wall to the lane, so no place needs a way in at its own depth between the stools.
     for (const { name, at } of PLACES) {
-      for (const [from, to, label] of [[DOOR, at, "from"], [at, DOOR, "to"]] as const) {
-        const route = roomRoute(from, to);
+      for (const [route, label] of [[leadInRoute(at), "from"], [leadOutRoute(at), "to"]] as const) {
+        expect(route[label === "from" ? 0 : route.length - 1], `${name} ${label} the door`).toEqual(DOOR);
         for (const s of samples(route)) for (const r of FOOTPRINTS) if (inRect(s, r, CLEAR) && !inRect(at, r, 0)) expect.fail(`${name} ${label} the door goes through (${s.x.toFixed(2)}, ${s.z.toFixed(2)})`);
       }
     }
@@ -101,19 +100,20 @@ describe("roomWalksAfter, for leads", () => {
     expect(back.route.slice(1)).toEqual(leadRoute({ x: here.x, z: here.z }, desk).slice(1));
   });
 
-  test("a_lead_that_comes_in_walks_from_the_door_and_one_that_leaves_to_it_by_the_rooms_route_not_the_lane", () => {
+  test("a_lead_that_comes_in_walks_from_the_door_and_one_that_leaves_to_it_by_the_corridor_and_the_lane", () => {
     const comes = roomWalksAfter(new Map(), [observer], [lead(watch, { place: "watch" }), observer], 0).get(KEY)!;
-    expect(comes.route).toEqual(roomRoute(DOOR, watch));
+    expect(comes.route).toEqual(leadInRoute(watch));
     const gone = roomWalksAfter(new Map(), [lead(watch, { place: "watch" }), observer], [lead(watch, { place: "watch", leftAt: 9 }), observer], 9).get(KEY)!;
-    expect(gone.route).toEqual(roomRoute(watch, DOOR));
+    expect(gone.route).toEqual(leadOutRoute(watch));
   });
 
-  test("a_lead_redirected_on_its_way_in_from_the_door_keeps_the_rooms_route", () => {
+  test("a_lead_redirected_on_its_way_in_from_the_door_goes_on_by_the_corridor_and_the_lane", () => {
     // Catches a lead taken off the corridor along the side wall straight over the stations' furniture.
     const first = roomWalksAfter(new Map(), [observer], [lead(watch, { place: "watch" }), observer], 0);
     const here = stepOf(first.get(KEY)!, 1000);
     const next = roomWalksAfter(first, [lead(watch, { place: "watch" }), observer], [lead(desk), observer], 1000).get(KEY)!;
-    expect(next.route).toEqual(roomRoute({ x: here.x, z: here.z }, desk));
+    expect(next.route).toEqual(leadRoute({ x: here.x, z: here.z }, desk));
+    for (const s of samples(next.route)) for (const r of FOOTPRINTS) expect(inRect(s, r, CLEAR), `(${s.x.toFixed(2)}, ${s.z.toFixed(2)})`).toBe(false);
     expect(gaitOf(first, KEY, 1000)).toBeDefined();
   });
 });

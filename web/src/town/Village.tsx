@@ -1,7 +1,8 @@
 import { useMemo, type MutableRefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Pace } from "./Pace.tsx";
-import { BOARD_KEY, Classroom, ROOM_BOUNDS, type ClassroomProps } from "./Classroom.tsx";
+import { BOARD_KEY } from "./BoardFace.tsx";
+import { Classroom, ROOM_BOUNDS, type ClassroomProps } from "./Classroom.tsx";
 import { useHover } from "./kit/actors.tsx";
 import { avatarFor } from "./kit/avatars.ts";
 import type { Drawn } from "./folk.ts";

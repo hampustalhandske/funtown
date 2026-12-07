@@ -2,6 +2,7 @@ import type { Animal } from "./folk.ts";
 import type { Prop } from "./folk-dress.ts";
 import type { FolkPose, Pose } from "./layout.ts";
 import type { InLine } from "./line.ts";
+import type { LeadWhere } from "./lead-places.ts";
 import type { Gait } from "./walk.ts";
 
 /**
@@ -27,7 +28,7 @@ export const actOf = ({ pose, animal, line }: { pose: FolkPose; animal: Animal; 
  * clipboard, a stuck one slumped, and any other (asking, or resting) standing or sitting still with nothing raised: the crown on the board is the
  * room's one "your move" sign.
  */
-export const roomActOf = ({ pose, animal, lead, place }: { pose: Pose; animal: Animal; lead: boolean; place?: string }): Act =>
+export const roomActOf = ({ pose, animal, lead, place }: { pose: Pose; animal: Animal; lead: boolean; place?: LeadWhere }): Act =>
   lead && place === "board" ? "draw" : pose === "stuck" ? "stuck" : pose !== "work" ? "stand" : lead ? "clipboard" : WORK[animal];
 
 /** What each act holds or works at. */

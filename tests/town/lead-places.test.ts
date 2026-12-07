@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { STATIONS, WAITING_ON, type Lead } from "../../server/types.ts";
 import { MIN_STAY_MS, STOOLS, leadSpot, placeOf, standingRoom } from "../../web/src/town/interior.ts";
-import { BOARD_EDGE, leadPlaceAt, leadsAfter, nextLeadChange, wantedPlace, type LeadSeats } from "../../web/src/town/lead-places.ts";
+import { BOARD_EDGE } from "../../web/src/town/lead-draw.ts";
+import { leadPlaceAt, leadsAfter, nextLeadChange, wantedPlace, type LeadSeats } from "../../web/src/town/lead-places.ts";
 import { furnitureOf, SEAT } from "../../web/src/town/room.ts";
 import type { Spot } from "../../web/src/town/layout.ts";
 import { boardFaceUnder, coveredBy, depthOf, figureBox, inside } from "./screen.ts";
@@ -147,22 +148,32 @@ describe("the lead's places", () => {
     }
   });
 
-  test("no_place_of_the_first_two_planners_or_watchers_is_more_than_half_hidden_by_the_planners_on_their_stools_from_the_kings_place", () => {
-    // Catches a lead at the table that the planners on their stools stand in front of, where only its hat shows.
-    const seated = WORKERS.filter((w) => !w.standing && w.name.startsWith("planning"));
-    expect(seated).toHaveLength(STOOLS);
-    for (const [name, at] of FIRST.filter(([n]) => n !== "board")) {
-      const hiders = seated.filter((w) => depthOf(w.at, 1) < depthOf(at, 1)).map((w) => figureBox(w.at, tall(w)));
-      expect(coveredBy(figureBox(at, LEAD_TOP), hiders), `${name} hidden`).toBeLessThanOrEqual(0.5);
+  test("no_lead_place_is_more_than_half_hidden_by_any_one_worker_of_any_station_seated_or_standing_from_the_kings_place", () => {
+    // Catches a lead at the table that the workers on their stools or in the front corner stand in front of, where only its hat shows.
+    for (const [name, at] of FIRST) {
+      for (const w of WORKERS.filter((w) => depthOf(w.at, 1) < depthOf(at, 1))) {
+        expect(coveredBy(figureBox(at, LEAD_TOP), [figureBox(w.at, tall(w))]), `${name} hidden by ${w.name}`).toBeLessThanOrEqual(0.5);
+      }
     }
   });
 
-  test("the_first_two_places_of_each_kind_and_the_boards_edge_cover_none_of_the_boards_face_and_a_fifth_of_no_workers_place", () => {
+  test("no_lead_place_is_more_than_half_hidden_by_another_lead_place_from_the_kings_place", () => {
+    // Catches two leads of one room standing so that one shows only its head behind the other: the desks, the watch spots,
+    // the planning table's places and the board's edge, taken pairwise (a lead is in one place at a time, so each pair is one possible sight).
+    const all = [...DESKS, ...FIRST];
+    for (const [name, at] of all) {
+      for (const [other, there] of all.filter(([n]) => n !== name)) {
+        if (depthOf(there, 1) < depthOf(at, 1)) expect(coveredBy(figureBox(at, LEAD_TOP), [figureBox(there, LEAD_TOP)]), `${name} hidden by ${other}`).toBeLessThanOrEqual(0.5);
+      }
+    }
+  });
+
+  test("the_first_two_places_of_each_kind_and_the_boards_edge_cover_none_of_the_boards_face_and_none_of_any_workers_place", () => {
     for (const [name, at] of FIRST) {
       const box = figureBox(at, LEAD_TOP);
       expect(boardFaceUnder(box), `${name} over the board`).toBe(0);
       for (const w of WORKERS.filter((w) => depthOf(at, 1) < depthOf(w.at, 1))) {
-        expect(coveredBy(figureBox(w.at, tall(w)), [box]), `${name} over ${w.name}`).toBeLessThanOrEqual(0.2);
+        expect(coveredBy(figureBox(w.at, tall(w)), [box]), `${name} over ${w.name}`).toBe(0);
       }
     }
   });
@@ -192,10 +203,10 @@ describe("the lead's places", () => {
     expect(leadPlaceAt("desk", 0, 3).at).toEqual(leadSpot(3));
     expect(leadPlaceAt("watch", 0, 0).facing).toBe(0);
     expect(leadPlaceAt("desk", 0, 0).facing).toBe(0);
-    // The planner at the table's front end faces the table, across the room; the second stands behind its stools and faces it, across them.
+    // The planner at the table's front end faces the table, across the room; the second stands by the table on the aisle's side and faces it.
     expect(leadPlaceAt("table", 0, 0).facing).toBe(0);
     expect(leadPlaceAt("table", 0, 0).at.z).toBeLessThan(furnitureOf("planning").z0);
-    expect(leadPlaceAt("table", 1, 0).facing).toBeCloseTo(-Math.PI / 2);
-    expect(leadPlaceAt("table", 1, 0).at.x).toBeGreaterThan(furnitureOf("planning").x1);
+    expect(leadPlaceAt("table", 1, 0).facing).toBeCloseTo(Math.PI / 2);
+    expect(leadPlaceAt("table", 1, 0).at.x).toBeLessThan(furnitureOf("planning").x0);
   });
 });

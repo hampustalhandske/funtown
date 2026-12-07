@@ -50,6 +50,18 @@ test("the_room_draws_the_same_calls_while_its_lead_draws_as_while_it_stands_at_i
   expect(await fewest(page, "draws", 700), "while it draws").toBe(atDesk);
 });
 
+test("the_room_draws_no_more_calls_while_its_only_lead_draws_than_while_it_stands_at_its_desk", async ({ page }) => {
+  // With no second lead, the clipboard act's kind of part is gone while the lead draws with its marker, so the room may draw fewer calls, never more.
+  test.setTimeout(60_000);
+  await watchFrames(page);
+  const stream = await open(page, state("Map", "Map"));
+  await page.waitForTimeout(1000);
+  const atDesk = await fewest(page, "draws", 1500);
+  stream.send(state("Spec", "Spec"));
+  await expect(item(page, /lead-1.*, at the board$/)).toHaveCount(1, { timeout: 5000 });
+  expect(await fewest(page, "draws", 700), "while it draws").toBeLessThanOrEqual(atDesk);
+});
+
 test("the_room_draws_at_60_while_the_board_inks_a_step_on_and_at_30_once_it_is_done", async ({ page }) => {
   // Catches an ink that does not set `motion.drawing`: with no lead to walk, only the drawing keeps the frame pace up.
   test.skip(!!process.env.CI, "the CI runner draws under 30 fps; run locally, like bench:frames");

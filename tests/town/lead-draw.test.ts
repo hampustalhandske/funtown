@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { Lead } from "../../server/types.ts";
 import { MIN_STAY_MS, leadSpot } from "../../web/src/town/interior.ts";
-import { BOARD_EDGE, DRAW_MS, leadPlaceAt, leadsAfter, nextLeadChange, type LeadSeats } from "../../web/src/town/lead-places.ts";
+import { BOARD_EDGE, DRAW_MS } from "../../web/src/town/lead-draw.ts";
+import { atBoard } from "../../web/src/town/interior.ts";
+import { leadPlaceAt, leadsAfter, nextLeadChange, type LeadSeats } from "../../web/src/town/lead-places.ts";
 import { WALK_SPEED } from "../../web/src/town/folk.ts";
 import { leadRoute } from "../../web/src/town/room-walks.ts";
 import { routeLength } from "../../web/src/town/walk.ts";
@@ -33,7 +35,7 @@ describe("a lead's draw", () => {
     const start = T + 1000;
     expect(THERE).toBeGreaterThan(300);
     expect(seat(seats).at).toEqual(BOARD_EDGE);
-    expect(seat(seats).board).toBe(true);
+    expect(atBoard(seat(seats).draw)).toBe(true);
     expect(seat(seats).draw).toMatchObject({ drawAt: start + THERE, leaves: start + THERE + DRAW_MS, backAt: start + THERE + DRAW_MS + BACK });
     expect(DRAW_MS).toBe(1500);
   });
@@ -41,12 +43,14 @@ describe("a lead's draw", () => {
   test("the_lead_stands_at_the_board_until_the_draw_is_done_then_goes_home_and_is_home_when_it_is_back", () => {
     const start = T + 1000;
     const after = (at: number) => leadsAfter(leadsAfter(seated(in_("Plan")), alpha(in_("Build")), start), alpha(in_("Build")), at);
-    expect(seat(after(start + THERE + DRAW_MS - 1))).toMatchObject({ at: BOARD_EDGE, board: true });
+    expect(seat(after(start + THERE + DRAW_MS - 1))).toMatchObject({ at: BOARD_EDGE });
+    expect(atBoard(seat(after(start + THERE + DRAW_MS - 1)).draw)).toBe(true);
     const leaving = seat(after(start + THERE + DRAW_MS));
-    expect(leaving).toMatchObject({ at: HOME, board: false });
+    expect(leaving).toMatchObject({ at: HOME });
+    expect(atBoard(leaving.draw)).toBe(false);
     expect(leaving.draw).toBeDefined();
     const back = seat(after(start + THERE + DRAW_MS + BACK));
-    expect(back).toMatchObject({ at: HOME, board: false, since: start + THERE + DRAW_MS + BACK });
+    expect(back).toMatchObject({ at: HOME, since: start + THERE + DRAW_MS + BACK });
     expect(back.draw).toBeUndefined();
   });
 
@@ -67,7 +71,7 @@ describe("a lead's draw", () => {
     expect(seat(leadsAfter(seated(in_("Plan")), alpha(in_("Plan", { phase: { phase: "Plan", at: 9, summary: "new" } })), T + 1)).draw).toBeUndefined();
     expect(seat(leadsAfter(seated(in_("Plan")), alpha(in_(null)), T + 1)).draw).toBeUndefined();
     expect(seat(seated(in_("Plan"))).draw).toBeUndefined();
-    expect(seat(seated(in_("Plan"))).board).toBe(false);
+    expect(atBoard(seat(seated(in_("Plan"))).draw)).toBe(false);
     expect(seat(leadsAfter(seated(in_(null)), alpha(in_("Plan")), T + 1)).draw).toBeDefined();
   });
 
@@ -106,7 +110,7 @@ describe("a lead's draw", () => {
     for (const quiet of [ASKING, STUCK]) {
       const before = seated(in_("Plan"));
       const asked = leadsAfter(before, alpha(in_("Build", quiet)), T + 5000);
-      expect(seat(asked), JSON.stringify(quiet)).toMatchObject({ at: HOME, board: false });
+      expect(seat(asked), JSON.stringify(quiet)).toMatchObject({ at: HOME });
       expect(seat(asked).draw).toBeUndefined();
       expect(seat(leadsAfter(asked, alpha(in_("Build", quiet)), T + 50_000)).draw).toBeUndefined();
       for (const calm of [{}, RESTING]) {
@@ -136,7 +140,7 @@ describe("a lead's draw", () => {
     let seats = leadsAfter(seated(in_("Plan"), T - 2 * MIN_STAY_MS), alpha(in_("Build")), start);
     // It wants the table by now, and has stood at its desk long enough: but it is drawing.
     seats = leadsAfter(seats, alpha(in_("Build", planning)), start + 1000);
-    expect(seat(seats)).toMatchObject({ place: "desk", board: true });
+    expect(seat(seats)).toMatchObject({ place: "desk", at: BOARD_EDGE });
     seats = leadsAfter(seats, alpha(in_("Build", planning)), back);
     expect(seat(seats)).toMatchObject({ place: "desk", since: back });
     expect(seat(leadsAfter(seats, alpha(in_("Build", planning)), back + MIN_STAY_MS - 1))).toMatchObject({ place: "desk" });
@@ -145,7 +149,7 @@ describe("a lead's draw", () => {
 
   test("a_resting_lead_draws_and_goes_home_to_rest_there", () => {
     const seats = leadsAfter(seated(in_("Plan", RESTING)), alpha(in_("Build", RESTING)), T + 1);
-    expect(seat(seats)).toMatchObject({ at: BOARD_EDGE, board: true });
+    expect(seat(seats)).toMatchObject({ at: BOARD_EDGE });
   });
 });
 

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { WAITING_ON, type Lead } from "../../server/types.ts";
 import { interior, leadSpot, type InPlaced } from "../../web/src/town/interior.ts";
-import { BOARD_EDGE, leadPlaceAt, leadsAfter, placeWords, sitsAt } from "../../web/src/town/lead-places.ts";
+import { BOARD_EDGE } from "../../web/src/town/lead-draw.ts";
+import { leadPlaceAt, leadsAfter, placeWords, sitsAt } from "../../web/src/town/lead-places.ts";
 import { DESK_BEHIND, SEAT, deskSpots, roomParts, stoolSpots } from "../../web/src/town/room.ts";
 import { colourFor } from "../../web/src/town/kit/palette.ts";
 import { house, lead } from "./fixtures.ts";
@@ -17,15 +18,14 @@ const room = (...leads: Lead[]) => {
 };
 
 describe("interior, for leads", () => {
-  test("each_lead_stands_at_its_seat_with_its_place_and_facing_and_a_lead_with_no_seat_at_its_desk", () => {
+  test("each_lead_stands_at_its_seat_with_its_place_and_facing_and_a_lead_with_no_seat_is_not_placed", () => {
     const h = house("alpha", [lead("a1", { plan: true }), lead("a2", waiting), lead("a3")]);
     const [a1, a2, a3] = leadsOf(interior(h, new Map(), leadsAfter(new Map(), h, 0)));
     expect([a1.place, a2.place, a3.place]).toEqual(["table", "watch", "desk"]);
     expect(a1.at).toEqual(leadPlaceAt("table", 0, 0).at);
     expect(a2.at).toEqual(leadPlaceAt("watch", 0, 1).at);
     expect(a3).toMatchObject({ at: leadSpot(2), facing: 0 });
-    // Without a memory every lead stands at its house's nth desk.
-    expect(leadsOf(interior(h, new Map())).map((l) => [l.place, l.at])).toEqual([0, 1, 2].map((i) => ["desk", leadSpot(i)]));
+    expect(leadsOf(interior(h, new Map(), new Map()))).toEqual([]);
   });
 
   test("a_leads_pose_and_colour_are_as_before_wherever_it_stands", () => {

@@ -22,6 +22,9 @@ export const CROSS_Z = 2.6;
 /** Where `p` meets its corridor: on the side it is on (a point in the aisle takes the side of `other`), at its own depth along the room. */
 const mouth = (p: Spot, other: Spot): Spot => ({ x: (Math.abs(p.x) < AISLE_HALF ? (other.x < 0 ? -1 : 1) : Math.sign(p.x)) * CORRIDOR_X, z: p.z });
 
+/** `stops` without any that repeats the one before it (a walk that starts on its corridor or lane has no leg to get there). */
+const distinct = (stops: Spot[]): Spot[] => stops.filter((s, i) => i === 0 || s.x !== stops[i - 1].x || s.z !== stops[i - 1].z);
+
 /**
  * The stops of a walk from `from` to `to`, any two points of the room (the door, a place, a lead's spot, a point on another
  * walk): straight out to the corridor along its side wall, along it, across the room at the back (`CROSS_Z`) when `to` is on
@@ -31,39 +34,42 @@ const mouth = (p: Spot, other: Spot): Spot => ({ x: (Math.abs(p.x) < AISLE_HALF 
 export function roomRoute(from: Spot, to: Spot): Spot[] {
   if (from.x === to.x && from.z === to.z) return [from];
   const [a, b] = [mouth(from, to), mouth(to, from)];
-  const stops = [from, a, ...(a.x === b.x ? [] : [{ x: a.x, z: CROSS_Z }, { x: b.x, z: CROSS_Z }]), b, to];
-  return stops.filter((s, i) => i === 0 || s.x !== stops[i - 1].x || s.z !== stops[i - 1].z);
+  return distinct([from, a, ...(a.x === b.x ? [] : [{ x: a.x, z: CROSS_Z }, { x: b.x, z: CROSS_Z }]), b, to]);
 }
 
 /**
- * How far from the front wall the leads' lane runs, along the front of the room: between the board's ledge (whose front is
- * at -4.19) and the desks behind the leads (at -4.175) on one side, and the planning table's front end (-3.9) on the other,
- * so it clears each by more than a step.
+ * How far from the front wall the leads' lane runs, along the front of the room: between the board's ledge and the desks
+ * behind the leads on one side, and the planning table's front end on the other, clearing each by more than a step
+ * (`tests/town/lead-walks.test.ts` checks it against the furniture).
  */
 export const LANE_Z = -4.05;
-
-/** Where the lane ends: past it (behind the planning table's stools, by the side wall) the lane would pass a step from the table's standing places. */
-export const BEHIND_X = 4.5;
 
 /**
  * The stops of a lead's walk from `from` to `to`, two points at the front of the room (its places, or a point on a walk
  * between them): straight out to the lane in front of the ledge and the desks (`LANE_Z`), along it, and straight in. Every
- * lead place lies off the stations' furniture, stools and standing places along those legs. A walk to or from a point behind
- * the planning stools (`BEHIND_X`) goes the room's way (`roomRoute`), along the side wall's corridor.
+ * lead place lies off the stations' furniture, stools and standing places along those legs.
  */
 export function leadRoute(from: Spot, to: Spot): Spot[] {
   if (from.x === to.x && from.z === to.z) return [from];
-  if (from.x > BEHIND_X || to.x > BEHIND_X) return roomRoute(from, to);
-  const stops = [from, { x: from.x, z: LANE_Z }, { x: to.x, z: LANE_Z }, to];
-  return stops.filter((s, i) => i === 0 || s.x !== stops[i - 1].x || s.z !== stops[i - 1].z);
+  return distinct([from, { x: from.x, z: LANE_Z }, { x: to.x, z: LANE_Z }, to]);
 }
+
+/** Where the lane meets the corridor along the right wall, by the door: the way in and out for a lead. */
+export const LANE_END: Spot = { x: CORRIDOR_X, z: LANE_Z };
+
+/** The stops of a lead's walk in from the door to `to`, a lead's place: along the right wall's corridor to the lane's end (`LANE_END`), then the lane. */
+export const leadInRoute = (to: Spot): Spot[] => distinct([...roomRoute(DOOR, LANE_END), ...leadRoute(LANE_END, to)]);
+
+/** The stops of a lead's walk out from `from`, a lead's place or a point on its way, to the door: along the lane to its end, then the right wall's corridor. */
+export const leadOutRoute = (from: Spot): Spot[] => distinct([...leadRoute(from, LANE_END), ...roomRoute(LANE_END, DOOR)]);
 
 /**
  * The walks going at `now` once `after` replaces `before` (what the room drew last): a lead or worker that was not drawn before
  * walks in from the door, one whose place changed walks from where it is to the new one, and one that has left (`leftAt`)
- * walks from where it is to the door. A worker's way is `roomRoute`; a lead's between its places is `leadRoute`, along the
- * front, unless it is coming in or leaving, or still on its way in from the door, which keep `roomRoute`. A walk already on its way to where its walker goes is kept. When nothing was drawn
- * before, the room has just opened and everyone is where they stand.
+ * walks from where it is to the door. A worker's way is `roomRoute`; a lead's is along the front, the lane and the right wall's
+ * corridor to the door: in from the door `leadInRoute`, out to it `leadOutRoute`, between its places (and from a point on its
+ * way in) `leadRoute`. A walk already on its way to where its walker goes is kept. When nothing was drawn before, the room has
+ * just opened and everyone is where they stand.
  */
 export function roomWalksAfter(walks: Walks, before: Drawn[], after: Drawn[], now: number): Walks {
   const was = new Map(before.flatMap((p) => (p.kind === "lead" || p.kind === "hat" ? [[keyOf(p), p] as const] : [])));
@@ -82,9 +88,10 @@ export function roomWalksAfter(walks: Walks, before: Drawn[], after: Drawn[], no
       continue;
     }
     const from = cur === undefined ? parked : stepOf(cur, now);
-    const fromDoor = prev === undefined || prev.leftAt !== undefined || (cur !== undefined && cur.route[0].x === DOOR.x && cur.route[0].z === DOOR.z);
-    const route = p.kind === "lead" && p.leftAt === undefined && !fromDoor ? leadRoute : roomRoute;
-    next.set(key, { route: route({ x: from.x, z: from.z }, goal), startedAt: now, speed: WALK_SPEED, gait: p.leftAt === undefined ? "about" : "home" });
+    const at = { x: from.x, z: from.z };
+    const atDoor = at.x === DOOR.x && at.z === DOOR.z;
+    const route = p.kind === "hat" ? roomRoute(at, goal) : p.leftAt !== undefined ? leadOutRoute(at) : atDoor ? leadInRoute(goal) : leadRoute(at, goal);
+    next.set(key, { route, startedAt: now, speed: WALK_SPEED, gait: p.leftAt === undefined ? "about" : "home" });
   }
   return next;
 }

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { Vector3 } from "three";
-import { kingsView } from "../../web/src/town/view.ts";
 import { STATIONS, type Character, type House, type Lead, type Parcel } from "../../server/types.ts";
 import type { Drawn, InPlaced } from "../../web/src/town/interior.ts";
-import { keyOf, poseOf, type Spot } from "../../web/src/town/layout.ts";
+import { keyOf, poseOf } from "../../web/src/town/layout.ts";
+import { leadsAfter } from "../../web/src/town/lead-places.ts";
 import { furnitureOf, SEAT } from "../../web/src/town/room.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";
+import { coveredBy, depthOf, figureBox, inside, onScreen } from "./screen.ts";
 
 const char = (id: string, over: Partial<Character> = {}): Character => ({ id, name: id, stage: "working", activity: null, step: null, ...over });
 const lead = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []): Lead => ({
@@ -16,45 +17,22 @@ const house = (leads: Lead[], over: Partial<House> = {}): House => ({ project: "
 const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const load = () => import("../../web/src/town/interior.ts");
+/** The places of the leads of a room just opened on `h`: every lead at the place it wants. */
+const leadsOf = (h: House) => leadsAfter(new Map(), h, 0);
 const of = <K extends InPlaced["kind"]>(all: InPlaced[], kind: K) => all.filter((p): p is Extract<InPlaced, { kind: K }> => p.kind === kind);
 
 /** The places of a room just opened on `h`: everyone seated at once. */
 const seated = async (h: House) => {
   const { interior, seatsAfter } = await load();
-  return interior(h, seatsAfter(new Map(), h, 0));
+  return interior(h, seatsAfter(new Map(), h, 0), leadsOf(h));
 };
 /** A house whose lead a1 has `n` workers at each station, sent there by the phase file's `station`. */
 const crowd = (n: number) => house([lead("a1", {}, STATIONS.flatMap((station) => Array.from({ length: n }, (_, i) => char(`${station}${i}`, { station }))))]);
 /** `h` with three more leads, four in all. */
 const withLeads = (h: House): House => ({ ...h, leads: [...h.leads, ...[2, 3, 4].map((i) => lead(`a${i}`))] });
 
-type Box = { left: number; right: number; top: number; bottom: number };
-/** Where `points` land in a `width` by `height` window (1440 by 900 unless given) from the king's place: their box, in pixels from its left and top. */
-const onScreen = (points: Vector3[], width = 1440, height = 900): Box => {
-  const { camera } = kingsView(width / height);
-  const px = points.map((p) => p.clone().project(camera)).map((v) => ({ x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height }));
-  return { left: Math.min(...px.map((p) => p.x)), right: Math.max(...px.map((p) => p.x)), top: Math.min(...px.map((p) => p.y)), bottom: Math.max(...px.map((p) => p.y)) };
-};
-/** A figure's size: about 0.6 across, its top a seated worker's head (its stool's seat and a tall animal), a standing worker's, or a lead's (a cat). */
-const RADIUS = 0.3;
+/** A figure's top: a seated worker's head (its stool's seat and a tall animal), a standing worker's, or a lead's (a cat). */
 const TOP = { seated: SEAT + 1.5, standing: 1.5, lead: 1.45 };
-/** The box of a figure standing on `at`, `tall` high, round as its body is, in a `width` by `height` window. */
-const figureBox = (at: Spot, tall: number, width = 1440, height = 900) =>
-  onScreen([0, tall].flatMap((y) => Array.from({ length: 8 }, (_, k) => new Vector3(at.x + RADIUS * Math.cos((k * Math.PI) / 4), y, at.z + RADIUS * Math.sin((k * Math.PI) / 4)))), width, height);
-/** How far `at`, `y` up, is from the king's camera at 1440 by 900: the nearer figure is drawn in front. */
-const depthOf = (at: Spot, y: number) => kingsView(1440 / 900).camera.position.distanceTo(new Vector3(at.x, y, at.z));
-/** The share of box `a` that `boxes` cover together, sampled on a 40 by 40 grid. */
-const coveredBy = (a: Box, boxes: Box[]) => {
-  let hit = 0;
-  for (let i = 0; i < 40; i++) {
-    for (let j = 0; j < 40; j++) {
-      const [x, y] = [a.left + ((i + 0.5) / 40) * (a.right - a.left), a.top + ((j + 0.5) / 40) * (a.bottom - a.top)];
-      if (boxes.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)) hit++;
-    }
-  }
-  return hit / 1600;
-};
-const inside = (b: Box, width: number, height: number) => b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= height;
 /** A house whose lead a1 has every station full to its last standing place, and `more` leads besides. */
 const full = async (more = 0) => {
   const { STOOLS, standingRoom } = await load();
@@ -287,8 +265,9 @@ describe("interior", () => {
     const { interior, seatsAfter } = await load();
     const h = house([lead("a1", {}, [char("x1", { role: "Plan" }), char("x2")]), lead("a2")], { parcels: [parcel(2), parcel(1)] });
     const seats = seatsAfter(new Map(), h, 0);
-    expect(interior(h, seats)).toEqual(interior(structuredClone(h), structuredClone(seats)));
-    expect(interior(h, seats)).toEqual(interior(h, seats));
+    const leads = leadsOf(h);
+    expect(interior(h, seats, leads)).toEqual(interior(structuredClone(h), structuredClone(seats), structuredClone(leads)));
+    expect(interior(h, seats, leads)).toEqual(interior(h, seats, leads));
   });
 });
 
@@ -339,7 +318,7 @@ describe("seatsAfter", () => {
     const { seatsAfter, interior } = await load();
     const h = room(char("__proto__", { role: "Plan" }), char("constructor", { role: "Plan" }), char("x", { role: "Plan" }));
     const seats = seatsAfter(new Map(), h, T);
-    expect(of(interior(h, seats), "hat").map((p) => [p.id, p.station, p.standing])).toEqual([["__proto__", "planning", false], ["constructor", "planning", false], ["x", "planning", false]]);
+    expect(of(interior(h, seats, leadsOf(h)), "hat").map((p) => [p.id, p.station, p.standing])).toEqual([["__proto__", "planning", false], ["constructor", "planning", false], ["x", "planning", false]]);
     expect(new Set([...seats.values()].map((s) => s.index)).size).toBe(3);
   });
 
