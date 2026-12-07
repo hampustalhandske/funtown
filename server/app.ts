@@ -318,6 +318,29 @@ export async function startServer(opts: {
     return house;
   };
 
+  /** True when `top`'s dot-git entry is a file, which is what a linked worktree has. */
+  const isLinkedWorktree = (top: string): boolean => {
+    try {
+      return statSync(join(top, ".git")).isFile();
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * The phase file of the listed session `sid` in `cwd` while it is the lead's own: the nearest one from `cwd` up to its repo
+   * top, fresh when that top is a linked worktree or the file was written after the session started (never, with no start
+   * time). `read` collects the folders read. Undefined when there is none or it is not fresh.
+   */
+  const leadPhase = (sid: string, cwd: string, read: Set<string>): PhaseFile | undefined => {
+    const top = repoTop(cwd, houseOf(cwd, projects));
+    read.add(top);
+    const phase = readPhase(top);
+    if (!phase) return undefined;
+    const startedAt = town.startedAtOf(sid);
+    return isLinkedWorktree(top) || (startedAt !== undefined && phase.at > startedAt) ? phase : undefined;
+  };
+
   /** Starts `gh pr list` for each of `cwds` whose last list is `prMs` old or that has none; forgets the PRs of other folders. */
   const pollPrs = (cwds: string[]) => {
     for (const map of [prLists, prAsked, prAt, prFailing]) for (const cwd of map.keys()) if (!cwds.includes(cwd)) map.delete(cwd);
@@ -386,8 +409,14 @@ export async function startServer(opts: {
         }
         if (newest) phases.set(cwd, newest);
       }
+      const own = new Map<string, PhaseFile>();
+      for (const [sid, cwd] of listed) {
+        const phase = leadPhase(sid, cwd, read);
+        if (phase) own.set(sid, phase);
+      }
       for (const cwd of phaseFailed.keys()) if (!read.has(cwd)) phaseFailed.delete(cwd);
       town.setPhases(phases);
+      town.setLeadPhases(own);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);
       const polled = cwds.filter((cwd) => cwd !== stewardCwd);

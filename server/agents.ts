@@ -17,6 +17,8 @@ export type Listed = {
   /** "failed" when the session's last turn failed. */
   state?: string;
   waitingFor?: string;
+  /** When the session started (ms since 1970). */
+  startedAt?: number;
 };
 
 const MIN_VERSION = "2.1.325";
