@@ -1,7 +1,7 @@
 import { useMemo, type MutableRefObject } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Pace } from "./Pace.tsx";
-import { BOARD_KEY, Classroom, roomBounds, type ClassroomProps } from "./Classroom.tsx";
+import { BOARD_KEY, Classroom, ROOM_BOUNDS, type ClassroomProps } from "./Classroom.tsx";
 import { useHover } from "./kit/actors.tsx";
 import { avatarFor } from "./kit/avatars.ts";
 import type { Drawn } from "./folk.ts";
@@ -33,7 +33,7 @@ type Props = {
 /** The canvas and its camera, with the town on its island or, when `inside` is set, a house's classroom in its own light on its own floor. */
 export function Village({ avatar, placed, drawn, walks, name, onPick, inside, doors, lost = false }: Props) {
   const look = avatarFor(avatar);
-  const bounds = useMemo(() => (inside ? roomBounds(inside.placed) : boundsOf(placed)), [inside?.placed, placed]);
+  const bounds = useMemo(() => (inside ? ROOM_BOUNDS : boundsOf(placed)), [inside, placed]);
   const [hover, setHover] = useHover(inside ? [...inside.placed.filter((p) => p.kind !== "observer").map(keyOf), BOARD_KEY] : placed.map(keyOf));
   return (
     <Canvas frameloop="never" shadows="percentage" camera={{ fov: FOV, position: [0, 30, 30] }} onPointerMissed={() => setHover(null)}>

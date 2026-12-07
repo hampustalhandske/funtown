@@ -209,6 +209,29 @@ The back of the classroom's aisle, where you stand: the camera looks at the boar
 and above it.
 _Avoid_: observer seat, back row
 
+**The Yard**:
+A house's room as a workshop: its helpers at stations along the walls, moving between them as their
+work changes, with the aisle from the king's place to the board kept clear.
+_Avoid_: classroom (its earlier look), workshop
+
+**Station**:
+Where a worker works inside a house: the bench, the test bench, the bookshelf, inspection or the
+planning table, each with three stools. Its agent type picks it (a phase file's `stations` may name
+another); the implementer goes to the test bench after a test edit and back to the bench after any
+other. A full station's next comers stand in a row past one end of its furniture.
+_Avoid_: job, desk
+
+**Minimum stay**:
+The 20 s a worker stays at a station before it moves to another; a change in between waits, and
+only the newest counts. Arriving and leaving never wait.
+_Avoid_: cooldown, debounce
+
+**Stop sign**:
+The one mark of a stuck character, in the town and in the room: a small red octagon with a white bar
+on a short post above its head, as the menu bar draws it. Every stuck character shows it, still; in
+the town the loud stuck one's rocks gently.
+_Avoid_: stars, dizzy stars
+
 **Goal (of a project)**:
 One line on where the project is heading.
 _Avoid_: intent, mission

@@ -3,7 +3,7 @@ import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
 import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
-import type { Card, Character, House, Lead, Letter, Stage, Town } from "./types.ts";
+import type { Card, Character, House, Lead, Letter, Stage, Station, Town } from "./types.ts";
 import type { PhaseFile } from "./workflow.ts";
 
 /** The hook payload fields the reducer reads. */
@@ -57,6 +57,14 @@ function editedFile(event: HookEvent): unknown {
   return ["Edit", "Write", "MultiEdit"].includes(event.tool_name ?? "") ? input?.file_path : undefined;
 }
 
+/** `edit`'s kind for the file `path`: "test" for one with a segment `test`, `tests` or `__tests__` or a name containing `.test.`, `.spec.` or `_test`, else "code". */
+function editKind(path: string): NonNullable<Character["edit"]> {
+  const segments = path.split("/");
+  const name = segments[segments.length - 1];
+  const inTests = segments.some((s) => s === "test" || s === "tests" || s === "__tests__");
+  return inTests || [".test.", ".spec.", "_test"].some((m) => name.includes(m)) ? "test" : "code";
+}
+
 /** `path` with a worktree's `/.claude/worktrees/<name>` cut off, so a worktree's files match the main tree's. */
 const mainTree = (path: string) => path.replace(/\/\.claude\/worktrees\/[^/]+/, "");
 
@@ -64,6 +72,12 @@ const mainTree = (path: string) => path.replace(/\/\.claude\/worktrees\/[^/]+/, 
 function withTags<C extends Character>(c: C, tags: Map<string, string[]> | undefined): C {
   const labels = new Set([...((c.role && tags?.get(c.role)) || []), ...(tags?.get(c.name) ?? [])]);
   return labels.size > 0 ? { ...c, tags: [...labels] } : c;
+}
+
+/** `c` with its station from the phase file: its name's, else its agent type's, else the type's last part after a `:`, or `c` itself when none matches. */
+function withStation<C extends Character>(c: C, stations: Map<string, Station> | undefined): C {
+  const station = stations?.get(c.name) ?? (c.role === undefined ? undefined : (stations?.get(c.role) ?? stations?.get(c.role.slice(c.role.lastIndexOf(":") + 1))));
+  return station ? { ...c, station } : c;
 }
 
 /** Identical tool calls in a row that make a character stuck. */
@@ -227,6 +241,7 @@ export class TownState {
         if (activity) target.step = activity;
         const file = name === "PreToolUse" ? editedFile(event) : undefined;
         if (typeof file === "string" && file !== "") {
+          if (inSubagent) target.edit = editKind(file);
           const files = this.touched.get(sid) ?? new Set();
           files.add(mainTree(resolve(typeof event.cwd === "string" ? event.cwd : "/", file)));
           this.touched.set(sid, files);
@@ -401,9 +416,10 @@ export class TownState {
         const phase = this.phases.get(cwd);
         found = { project: basename(cwd) || cwd, cwd, leads: [] };
         if (phase) {
-          // parsePhase never sets a field to undefined, so every field but the tags is shown as read.
-          const { tags, ...shown } = phase;
+          // parsePhase never sets a field to undefined, so every field but the tags and stations is shown as read.
+          const { tags, stations, ...shown } = phase;
           void tags;
+          void stations;
           found.phase = shown;
         }
         if (seen.has(cwd)) found.seen = true;
@@ -416,7 +432,7 @@ export class TownState {
       const where = this.houseOf(cwd);
       const phase = this.phases.get(where);
       const lead = this.leads.get(sid)!;
-      const shown = { ...withTags(lead, phase?.tags), subagents: lead.subagents.map((a) => withTags(a, phase?.tags)) };
+      const shown = { ...withTags(lead, phase?.tags), subagents: lead.subagents.map((a) => withStation(withTags(a, phase?.tags), phase?.stations)) };
       const overlaps = this.overlaps(sid, cwd);
       if (overlaps.length > 0) shown.overlaps = overlaps;
       house(where).leads.push(withCards(shown, cards));

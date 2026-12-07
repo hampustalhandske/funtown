@@ -1,5 +1,6 @@
 import type { Card, Character, House, Lead, Parcel, Town } from "../../server/types.ts";
-import type { Placed } from "../../web/src/town/layout.ts";
+import type { Placed, Spot } from "../../web/src/town/layout.ts";
+import { along, routeLength, type Step } from "../../web/src/town/walk.ts";
 
 /**
  * The town tests' shared State fixtures: each makes the plainest thing of its kind, with `over` laid on top. A test that needs
@@ -45,3 +46,11 @@ export type Folk = Extract<Placed, { kind: "lead" | "hat" }>;
 export const folkOf = (all: Placed[]): Folk[] => all.filter((p): p is Folk => p.kind === "lead" || p.kind === "hat");
 /** How far apart two spots on the ground are. */
 export const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+
+/** Every point of `route` in strides of a tenth, and its end, as a walk along it draws them. */
+export function samples(route: Spot[]): Step[] {
+  const out: Step[] = [];
+  for (let d = 0; d <= routeLength(route); d += 0.1) out.push(along(route, d));
+  out.push(along(route, routeLength(route)));
+  return out;
+}

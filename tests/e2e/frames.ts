@@ -3,6 +3,8 @@ import type { Page } from "@playwright/test";
 /** What one drawn frame asked of the GPU, as `watchFrames` records it. */
 export type Frame = {
   draws: number;
+  /** The things those calls drew: each instanced call's instances, one for any other call. */
+  instances: number;
   /** Full-window passes, each weighted by its framebuffer's samples per pixel. */
   passes: number;
   /** Multisampled targets larger than a quarter of the canvas. */
@@ -17,7 +19,7 @@ type Watched = { __gpu: { frames: Frame[]; timing: boolean } };
 /**
  * Records every frame the page draws in `window.__gpu`, from outside the product, by wrapping the GL context: a frame is the
  * draw calls of one task (a requestAnimationFrame callback, or a resize's draw), ended in a microtask. For each it counts the
- * draw calls and the passes, a pass being a run of draw calls into one framebuffer, full-window when a colour target of it has
+ * draw calls, the instances they drew and the passes, a pass being a run of draw calls into one framebuffer, full-window when a colour target of it has
  * the canvas's drawing-buffer size or it is the canvas (which counts as one sample: its antialiasing is the browser's). While
  * timing is on it also waits for the GPU to finish each frame (reads one pixel back) and records that wait, timed by the
  * page's `performance.now`, which must be the browser's own (Playwright's `page.clock` gives whole milliseconds).
@@ -92,7 +94,7 @@ export async function watchFrames(page: Page) {
     const close = () => {
       const f = frame!;
       frame = null;
-      const done: Frame = { draws: f.draws, passes: f.passes, bigMultisampled: f.bigMultisampled, untracked: [...f.untracked] };
+      const done: Frame = { draws: f.draws, instances: f.instances, passes: f.passes, bigMultisampled: f.bigMultisampled, untracked: [...f.untracked] };
       if (gpu.timing) {
         const start = now();
         f.gl.finish();
@@ -101,12 +103,13 @@ export async function watchFrames(page: Page) {
       }
       gpu.frames.push(done);
     };
-    const draw = (gl: WebGL2RenderingContext) => {
+    const draw = (gl: WebGL2RenderingContext, instances: number) => {
       if (!frame) {
-        frame = { gl, draws: 0, passes: 0, bigMultisampled: 0, untracked: new Set(), last: undefined, seen: new Set() };
+        frame = { gl, draws: 0, instances: 0, passes: 0, bigMultisampled: 0, untracked: new Set(), last: undefined, seen: new Set() };
         queueMicrotask(close);
       }
       frame.draws++;
+      frame.instances += instances;
       if (frame.last === drawTarget) return;
       frame.last = drawTarget;
       const canvas = { w: gl.drawingBufferWidth, h: gl.drawingBufferHeight };
@@ -123,7 +126,9 @@ export async function watchFrames(page: Page) {
         frame.bigMultisampled++;
       }
     };
-    for (const name of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) wrap(name, (gl) => draw(gl));
+    for (const name of ["drawArrays", "drawElements"]) wrap(name, (gl) => draw(gl, 1));
+    // The instance count is the last argument of both instanced calls.
+    for (const name of ["drawArraysInstanced", "drawElementsInstanced"]) wrap(name, (gl, a) => draw(gl, a[a.length - 1] as number));
   });
 }
 
@@ -131,6 +136,15 @@ export async function watchFrames(page: Page) {
 export const frameCount = (page: Page) => page.evaluate(() => (window as unknown as Watched).__gpu.frames.length);
 /** The frames drawn from the `from`th on. */
 export const framesFrom = (page: Page, from: number) => page.evaluate((i) => (window as unknown as Watched).__gpu.frames.slice(i), from);
+/**
+ * The fewest draw calls, or instances drawn, in any frame over the next `ms`: one frame alone can vary by a few, as a folk bobs
+ * in and out of the view.
+ */
+export async function fewest(page: Page, measure: "draws" | "instances" = "draws", ms = 2000) {
+  const from = await frameCount(page);
+  await page.waitForTimeout(ms);
+  return Math.min(...(await framesFrom(page, from)).map((f) => f[measure]));
+}
 /** Waits, up to 30 s, until the page has drawn a frame. */
 export const untilDrawn = (page: Page) => page.waitForFunction(() => (window as unknown as Watched).__gpu.frames.length > 0, null, { timeout: 30_000 });
 /** Turns on timing the GPU for each frame from now on. */

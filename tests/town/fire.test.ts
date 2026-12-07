@@ -105,24 +105,40 @@ describe("where a fire sits", () => {
 });
 
 describe("the lead at a handled fire", () => {
-  test("a_working_lead_of_a_handled_house_holds_the_bucket_and_faces_its_roof_and_a_subagent_keeps_working", () => {
+  test("a_working_lead_of_a_handled_house_holds_the_bucket_and_faces_its_roof_and_a_subagent_stays_inside", () => {
     const t = town([house("handled", [lead("a", {}, [char("sub", { role: "implementer" })])], [red(4)]), house("calm", [lead("b")])]);
     const all = place(t);
     expect(folk(all, "a").pose).toBe("bucket");
-    expect(folk(all, "b").pose).toBe("work");
-    expect(all.find((p) => p.kind === "hat")).toMatchObject({ pose: "work" });
-    // It stands where the working do, turned the other way: toward the house.
-    const worker = folk(place(town([house("handled", [lead("a")])])), "a");
-    expect(folk(all, "a").at).toEqual(worker.at);
-    expect(Math.cos(folk(all, "a").facing - worker.facing)).toBeCloseTo(-1);
+    expect(folk(all, "b").pose).toBe("inside");
+    expect(all.find((p) => p.kind === "hat")).toMatchObject({ pose: "inside" });
+    // It stands out in front of its house, turned the other way: toward it.
+    const building = at(all, "handled");
+    const thrower = folk(all, "a");
+    expect((thrower.at.x - building.at.x) * Math.sin(building.facing) + (thrower.at.z - building.at.z) * Math.cos(building.facing)).toBeGreaterThan(1.5);
+    expect(Math.cos(thrower.facing - building.facing)).toBeCloseTo(-1);
     expect(actOf({ pose: "bucket", animal: "cat" })).toBe("bucket");
   });
 
-  test("only_the_first_working_lead_of_a_handled_house_throws_water_and_the_other_working_leads_keep_working", () => {
+  test("the_thrower_stands_at_one_fixed_place_whoever_else_is_at_the_house", () => {
+    // Catches a thrower that moves with the crowd about it: the stuck, the resting and the other workers fill other places.
+    const alone = folk(place(town([house("handled", [lead("a")], [red(4)])])), "a");
+    const crowded = place(town([house("handled", [
+      lead("rests", { stage: "needs_you", needs: "turn ended", since: 1 }),
+      lead("a", {}, [char("sub", { role: "implementer" })]),
+      lead("stuck", { stage: "needs_you", needs: "stuck", since: 2, reason: "x" }, [char("stuck-sub", { stage: "needs_you", needs: "stuck", since: 3, reason: "x" })]),
+    ], [red(4)])]));
+    expect(folk(crowded, "a").pose).toBe("bucket");
+    expect(folk(crowded, "a").at).toEqual(alone.at);
+    expect(folk(crowded, "a").facing).toBeCloseTo(alone.facing);
+    // Nobody else stands on its place.
+    for (const f of crowded.filter((p) => (p.kind === "lead" || p.kind === "hat") && p.id !== "a" && p.pose !== "inside")) expect(Math.hypot(f.at.x - alone.at.x, f.at.z - alone.at.z)).toBeGreaterThan(0.6);
+  });
+
+  test("only_the_first_working_lead_of_a_handled_house_throws_water_and_the_other_working_leads_stay_inside", () => {
     // Catches a whole house of leads throwing buckets at one fire.
     const t = town([house("handled", [lead("rests", { stage: "needs_you", needs: "turn ended", since: 1 }), lead("a"), lead("b"), lead("c")], [red(4)])]);
     const all = place(t);
-    expect(["rests", "a", "b", "c"].map((id) => folk(all, id).pose)).toEqual(["rest", "bucket", "work", "work"]);
+    expect(["rests", "a", "b", "c"].map((id) => folk(all, id).pose)).toEqual(["rest", "bucket", "inside", "inside"]);
   });
 
   test("a_lead_that_does_not_work_holds_no_bucket_and_a_fire_nobody_handles_throws_none", () => {
@@ -134,21 +150,32 @@ describe("the lead at a handled fire", () => {
   });
 });
 
-describe("the loud stuck character", () => {
-  test("only_the_stuck_character_at_the_head_of_the_list_has_stars_and_none_while_the_page_is_lost", () => {
-    // Catches stars on every stuck character, on a stuck one behind an ask, and on one the page can no longer vouch for.
-    const stuck = (since: number): Partial<Lead> => ({ stage: "needs_you", needs: "stuck", since, reason: "loop" });
+describe("the stop sign", () => {
+  const stuck = (since: number): Partial<Lead> => ({ stage: "needs_you", needs: "stuck", since, reason: "loop" });
+  const signs = (all: Placed[]) => Object.fromEntries(all.flatMap((p) => (p.kind === "lead" || p.kind === "hat" ? [[p.id, p.sign]] : [])));
+
+  test("every_stuck_character_has_a_sign_and_only_the_one_at_the_head_of_the_list_rocks_it", () => {
+    // Catches a sign on only the loud one (the stars' old rule), and a rocking sign on every stuck character.
     const t = town([house("alpha", [lead("old", stuck(5)), lead("new", stuck(9))])]);
-    const stars = (all: Placed[]) => Object.fromEntries(all.flatMap((p) => (p.kind === "lead" ? [[p.id, p.stars]] : [])));
-    expect(stars(place(t))).toEqual({ old: true, new: false });
-    expect(stars(place(t, true))).toEqual({ old: false, new: false });
-    const behindAsk = town([house("alpha", [lead("old", stuck(5)), lead("ask", asks(9))])]);
-    expect(stars(place(behindAsk))).toEqual({ old: false, ask: false });
+    expect(signs(place(t))).toEqual({ old: "rocks", new: "still" });
   });
 
-  test("a_quiet_stuck_rate_limit_and_a_working_lead_have_no_stars", () => {
+  test("while_the_page_is_lost_or_an_ask_is_ahead_every_stuck_sign_stands_still", () => {
+    // Catches a rocking sign on a stuck one the page can no longer vouch for, or one behind an ask.
+    const t = town([house("alpha", [lead("old", stuck(5)), lead("new", stuck(9))])]);
+    expect(signs(place(t, true))).toEqual({ old: "still", new: "still" });
+    const behindAsk = town([house("alpha", [lead("old", stuck(5)), lead("ask", asks(9))])]);
+    expect(signs(place(behindAsk))).toEqual({ old: "still", ask: null });
+  });
+
+  test("a_stuck_subagent_has_a_sign_too_and_a_working_or_resting_character_has_none", () => {
+    // Catches a sign that only leads show, and one on a character that is not stuck.
+    const t = town([house("alpha", [lead("l", {}, [char("sub", { role: "implementer", ...stuck(4) })]), lead("w"), resting("r")])]);
+    expect(signs(place(t))).toEqual({ l: null, sub: "rocks", w: null, r: null });
+  });
+
+  test("a_quiet_stuck_rate_limit_has_a_still_sign", () => {
     const limited = lead("lim", { stage: "needs_you", needs: "stuck", since: 3, reason: "rate limit" });
-    const all = place(town([house("alpha", [limited, lead("w")])]));
-    expect([folk(all, "lim").stars, folk(all, "w").stars]).toEqual([false, false]);
+    expect(signs(place(town([house("alpha", [limited, lead("w")])])))).toEqual({ lim: "still", w: null });
   });
 });

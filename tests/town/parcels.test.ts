@@ -195,7 +195,8 @@ describe("the carry", () => {
 
   test("a_parcel_that_goes_back_to_its_door_or_arrives_there_is_not_carried", () => {
     expect(carry(stay(pr(1)), stay(pr(1, { checks: "running" }))).size).toBe(0);
-    expect(carry(stay(), stay(pr(1, { checks: "red", redAt: 1 }))).size).toBe(0);
+    // A red parcel at its door may send the lead out to throw water at it, but never to carry anything.
+    expect([...carry(stay(), stay(pr(1, { checks: "red", redAt: 1 }))).values()].filter((walk) => walk.carry !== undefined)).toEqual([]);
   });
 
   test("a_lead_in_the_line_or_stuck_does_not_carry_and_the_parcel_just_appears", () => {

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { STATIONS } from "../../server/types.ts";
 import { E2E_URL } from "../fake-claude.ts";
-import { frameCount, framesFrom, watchFrames } from "./frames.ts";
+import { fewest, frameCount, watchFrames } from "./frames.ts";
 import { Vector3 } from "three";
 import { coinAt, faceToWorld } from "../../web/src/town/board-pieces.ts";
 import { boardOf } from "../../web/src/town/trail.ts";
@@ -145,6 +146,52 @@ test("the_classroom_holds_this_houses_leads_working_subagents_and_parcels_and_no
   await expect(item(page, /lead-4/)).toHaveCount(0);
 });
 
+/** The demo house with lead-1's `workers` and nothing else. */
+const withWorkers = (...workers: unknown[]) => {
+  const s = state();
+  s.houses[0].leads = [lead("s1", "lead-1", {}, workers)];
+  return s;
+};
+
+test("the_rooms_list_names_each_workers_station_and_says_standing_for_one_past_the_stools", async ({ page }) => {
+  // Catches a list that says nothing of where a worker is, or one that hides that a full station's next comer stands.
+  await open(page, `/#in=${encodeURIComponent(DEMO)}`, withWorkers(
+    sub("w1", "Builder-1", "implementer"), sub("w2", "Tester-1", "test-writer"), sub("w3", "Reader-1", "Explore"),
+    sub("w4", "Planner-1", "Plan"), sub("w5", "Checker-1", "ui-reviewer"),
+    sub("w6", "Helper-1", "general-purpose"), sub("w7", "Helper-2", "general-purpose"), sub("w8", "Helper-3", "claude"),
+  ));
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the bench$/);
+  await expect(item(page, /Tester-1/)).toHaveAccessibleName(/, at the test bench$/);
+  await expect(item(page, /Reader-1/)).toHaveAccessibleName(/, at the bookshelf$/);
+  await expect(item(page, /Planner-1/)).toHaveAccessibleName(/, at the planning table$/);
+  await expect(item(page, /Checker-1/)).toHaveAccessibleName(/, at inspection$/);
+  await expect(item(page, /Helper-2/)).toHaveAccessibleName(/, at the bench$/);
+  await expect(item(page, /Helper-3/)).toHaveAccessibleName(/, at the bench, standing$/);
+});
+
+test("an_implementer_that_edits_a_test_stays_at_the_bench_for_its_20_s_then_moves_to_the_test_bench", async ({ page }) => {
+  // Catches a worker that jumps at once on every edit, and one that never moves because nothing draws the room again when its stay is over.
+  const start = new Date(2026, 10, 28, 14, 0, 0);
+  await page.clock.install({ time: start });
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withWorkers());
+  // The clock stands still from here; the implementer comes in now, so its 20 s count from this moment.
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  const builder = (edit: string) => sub("w1", "Builder-1", "implementer", { edit });
+  stream.send(withWorkers(builder("code")));
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the bench$/);
+  await page.clock.runFor(5000);
+  stream.send(withWorkers(builder("test"), sub("w2", "Helper-1", "claude")));
+  await expect(item(page, /Helper-1/), "the edit has arrived").toHaveCount(1);
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the bench$/);
+  // No state comes after this one, so only the room's own timer can move the implementer.
+  stream.lose();
+  await page.waitForEvent("requestfailed");
+  await page.clock.runFor(14_000);
+  await expect(item(page, /Builder-1/), "19 s in").toHaveAccessibleName(/, at the bench$/);
+  await page.clock.runFor(1500);
+  await expect(item(page, /Builder-1/)).toHaveAccessibleName(/, at the test bench$/);
+});
+
 test("an_empty_classroom_still_opens_with_a_canvas_and_offers_nothing_to_click_but_its_board_because_the_observer_is_not_a_button", async ({ page }) => {
   const empty = state();
   empty.houses[0].leads = [];
@@ -236,27 +283,49 @@ test("the_classroom_fetches_nothing_from_another_origin", async ({ page }) => {
   expect(outside).toEqual([]);
 });
 
-/** The fewest draw calls in any frame over the next 2 s: figures that bob move in and out of the camera's view, so one frame alone varies by a few. */
-async function fewestDraws(page: Page) {
-  const from = await frameCount(page);
-  await page.waitForTimeout(2000);
-  return Math.min(...(await framesFrom(page, from)).map((f) => f.draws));
-}
-
 test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", async ({ page }) => {
-  // Catches a raised slip in the room: each adds meshes (draw calls) that the same house working does not have. The crown on the board is the one sign.
+  // Catches a raised slip in the room: each adds parts (instances) that the same pair resting, standing and sitting still
+  // with nothing in their paws, does not have. The crown on the board is the one sign.
   await watchFrames(page);
   const room = (over: Record<string, unknown>) => {
     const s = state();
     s.houses[0].leads = [lead("s1", "lead-1", over, [sub("x1", "Explore-1", "implementer", over)])];
     return s;
   };
-  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({}));
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({ stage: "needs_you", needs: "turn ended", since: 5 }));
   await expect(item(page, /Explore-1/)).toHaveCount(1);
-  const working = await fewestDraws(page);
+  await expect(item(page, /lead-1/)).toHaveAccessibleName(/turn ended/i);
+  const resting = await fewest(page, "instances");
   stream.send(room({ stage: "needs_you", needs: "waiting", since: 5 }));
-  await expect(item(page, /lead-1/)).toHaveAccessibleName(/waiting|needs/i);
-  expect(await fewestDraws(page)).toBeLessThanOrEqual(working + 4);
+  for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/turn ended/i);
+  expect(await fewest(page, "instances")).toBe(resting);
+});
+
+test("a_stuck_worker_and_a_stuck_lead_draw_the_stop_sign_in_the_same_two_calls_however_many_are_stuck", async ({ page }) => {
+  // Catches a sign that is missing, one drawn as the kit's old stars (a mesh for each), and a sign mesh for each stuck figure.
+  // The sign is two instanced meshes (the octagons, and the posts and bars), so the first stuck figure adds two draw calls and the rest none.
+  // Only calls are counted: a stuck figure's own parts differ from a working one's (what its paws hold), so its instances do too.
+  await watchFrames(page);
+  const stuck = { stage: "needs_you", needs: "stuck", reason: "loop", since: 5 };
+  const crew = (n: number, over: Record<string, unknown>) => Array.from({ length: n }, (_, i) => sub(`w${i}`, `Builder-${i}`, "implementer", over));
+  const room = (workers: unknown[], leadOver: Record<string, unknown> = {}) => {
+    const s = state();
+    s.houses[0].leads = [lead("s1", "lead-1", leadOver, workers)];
+    return s;
+  };
+  const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room(crew(3, {})));
+  await expect(item(page, /Builder-2/)).toHaveCount(1);
+  await page.waitForTimeout(1500);
+  const drawsWorking = await fewest(page);
+  stream.send(room(crew(1, stuck).concat(crew(3, {}).slice(1)) as never));
+  await expect(item(page, /^Builder-0, /)).toHaveAccessibleName(/stuck/i);
+  const drawsOne = await fewest(page);
+  expect(drawsOne, "a stuck worker's sign: the octagons and the bars").toBe(drawsWorking + 2);
+  // Three stuck workers and a stuck lead: the same two calls.
+  stream.send(room(crew(3, stuck), stuck));
+  await expect(item(page, /^Builder-2, /)).toHaveAccessibleName(/stuck/i);
+  await expect(item(page, /^lead-1, /)).toHaveAccessibleName(/stuck/i);
+  expect(await fewest(page), "three workers and the lead stuck").toBe(drawsOne);
 });
 
 /** Counts, from the page's start, each upload of a board face's canvas (2048 by 936) to the GPU; gives the count's reader. */
@@ -337,13 +406,13 @@ test("the_rooms_draw_calls_are_the_same_with_one_and_with_six_open_prs_and_with_
   await watchFrames(page);
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withBoard(1, 0));
   await showsBoard(page);
-  const one = await fewestDraws(page);
+  const one = await fewest(page);
   stream.send(withBoard(6, 0));
   await expect(item(page, /#4305 /)).toHaveCount(1, { timeout: 5000 });
-  expect(await fewestDraws(page), "six PRs").toBe(one);
+  expect(await fewest(page), "six PRs").toBe(one);
   stream.send(withBoard(6, 140));
   await expect.poll(() => boardLines(page), { timeout: 5000 }).toContain("140 merged");
-  expect(await fewestDraws(page), "140 merged").toBe(one);
+  expect(await fewest(page), "140 merged").toBe(one);
 });
 
 test("a_house_with_a_card_shows_the_crown_on_its_current_stop_and_draws_it", async ({ page }) => {
@@ -351,14 +420,73 @@ test("a_house_with_a_card_shows_the_crown_on_its_current_stop_and_draws_it", asy
   await watchFrames(page);
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, withBoard(1, 0));
   await showsBoard(page);
-  const calm = await fewestDraws(page);
+  const calm = await fewest(page, "instances");
   const [house] = (withBoard(1, 0) as unknown as { houses: Parameters<typeof boardOf>[0][] }).houses;
   expect(boardOf(house, false, Date.now()).crown, "nothing waits on you").toBeNull();
   const carded = boardOf(house, true, Date.now());
   const current = carded.stops.find((stop) => stop.state === "now")!;
   expect(carded.crown).toEqual({ on: "stop", x: current.x, y: current.y });
   stream.send(withBoard(1, 0, [askCard("s1", "demo-app")]));
-  await expect.poll(() => fewestDraws(page), { timeout: 10_000 }).toBeGreaterThan(calm);
+  // Its parts join the board's instanced meshes: it adds instances, not draw calls.
+  await expect.poll(() => fewest(page, "instances"), { timeout: 10_000 }).toBeGreaterThan(calm);
+});
+
+test.describe("the room's cost", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  /**
+   * The room's budget of draw calls for `yard()` at 1440 by 900, pixel ratio 1: its parts are instanced, one mesh per kind, so a
+   * room of any crowd draws about 70, and the clay room with its desks and outlined figures drew 369 for the same house.
+   */
+  const MAX_ROOM_DRAW_CALLS = 100;
+  const ROLES = ["implementer", "test-writer", "Explore", "Plan", "ui-reviewer", "general-purpose"];
+  /** The demo house as the ceiling was measured: lead-1 with `workers`, six of mixed types unless given, and two open PRs. */
+  const yard = (workers = ROLES.map((role, i) => sub(`w${i}`, `Worker-${i}`, role))) => {
+    const s = withWorkers(...workers);
+    Object.assign(s.houses[0], { parcels: [pr(4217), pr(4218)] });
+    return s;
+  };
+  /** `n` test-writers spread over the five stations: one type, so they share their part kinds (a kind with no instances draws nothing). */
+  const testers = (n: number) => Array.from({ length: n }, (_, i) => sub(`t${i}`, `Tester-${i}`, "test-writer", { station: STATIONS[i % STATIONS.length] }));
+
+  test("the_rooms_draw_calls_are_the_same_with_one_and_with_twelve_workers_and_within_its_budget", async ({ page }) => {
+    // Catches a figure, a stool or a station that is a mesh of its own (its draw calls grow with the crowd), and a room that
+    // draws more calls than its budget.
+    await watchFrames(page);
+    const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, yard());
+    await expect(item(page, /Worker-5/)).toHaveCount(1);
+    await page.waitForTimeout(1000);
+    expect(await fewest(page), "the room's budget").toBeLessThanOrEqual(MAX_ROOM_DRAW_CALLS);
+    stream.send(yard(testers(1)));
+    await expect(item(page, /Worker-5/)).toHaveCount(0, { timeout: 5000 });
+    // Long enough for the five that left to walk to the door and be gone.
+    await page.waitForTimeout(9000);
+    const one = await fewest(page);
+    stream.send(yard(testers(12)));
+    await expect(item(page, /Tester-11/)).toHaveCount(1, { timeout: 5000 });
+    // Long enough for the newcomers to walk in from the door.
+    await page.waitForTimeout(5000);
+    expect(await fewest(page), "twelve workers").toBe(one);
+  });
+
+  test("the_rooms_draw_calls_are_the_same_with_one_worker_of_each_type_and_with_three_of_each", async ({ page }) => {
+    // Catches a part kind that is drawn per figure for some types (a hat, a prop, a station's tool), so a crowd of mixed
+    // types, some of them standing, draws more calls than one of each.
+    const TYPES: [string, Record<string, unknown>][] = [
+      ["implementer", { edit: "code" }], ["implementer", { edit: "test" }], ["test-writer", {}], ["Explore", {}], ["Plan", {}],
+      ["ui-reviewer", {}], ["workflow:merger", {}],
+    ];
+    const each = (n: number) => TYPES.flatMap(([role, over], t) => Array.from({ length: n }, (_, i) => sub(`m${t}-${i}`, `Mixed-${t}-${i}`, role, over)));
+    await watchFrames(page);
+    const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, yard(each(1)));
+    await expect(item(page, /Mixed-6-0/)).toHaveCount(1);
+    await page.waitForTimeout(1000);
+    const one = await fewest(page);
+    stream.send(yard(each(3)));
+    await expect(item(page, /Mixed-6-2/)).toHaveCount(1, { timeout: 5000 });
+    // Long enough for the newcomers to walk in from the door.
+    await page.waitForTimeout(6000);
+    expect(await fewest(page), "three of each type").toBe(one);
+  });
 });
 
 test("a_coin_names_its_pr_on_hover_and_a_click_opens_the_pr_pane_and_prs_past_the_sixth_stay_buttons", async ({ page }) => {

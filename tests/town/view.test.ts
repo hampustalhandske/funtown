@@ -54,11 +54,11 @@ describe("the king's place", () => {
     return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
   };
 
-  test("the_board_is_about_624_px_wide_in_a_1440_by_900_window", () => {
-    // Catches a view fitted to the room (382 px, as before) or one too near or too far to read the board from the back.
+  test("the_board_is_630_px_wide_at_its_foot_in_a_1440_by_900_window_where_the_room_needs_no_step_back", () => {
+    // Catches a view fitted to the room, one too near or too far to read the board from the back, and a 1440 by 900 window
+    // stepped back for the stations, which all fit there from the king's own place.
     const face = onScreen(1440, 900, BOARD_SIZE.width / 2, BOARD_SIZE.height / 2);
-    expect(face.right - face.left).toBeGreaterThan(624 * 0.9);
-    expect(face.right - face.left).toBeLessThan(624 * 1.1);
+    expect(face.right - face.left).toBeCloseTo(629.92, 1);
   });
 
   test("a_narrow_window_steps_back_until_the_board_and_its_ledge_fit_with_a_margin", () => {

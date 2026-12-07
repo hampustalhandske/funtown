@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Town } from "../../server/types.ts";
-import { folkOf, house as houseOf, lead, town as townOf, type Folk } from "./fixtures.ts";
+import { folkOf, house as houseOf, lead, of, samples, town as townOf, type Folk } from "./fixtures.ts";
 import { urgencyList } from "../../web/src/urgency.ts";
 import { layout, type Placed } from "../../web/src/town/layout.ts";
 import { HEAD_AT } from "../../web/src/town/court.ts";
@@ -16,14 +16,6 @@ import { along, drawnFlag, gaitOf, routeLength, routeOf, stepOf, walkEnd, walksA
 const LAND = 0.05;
 /** The door of the house on lot `i`. */
 const doorOfLot = (i: number) => doorOf({ at: lotOf(i), facing: facingOf(i) });
-/** Every point of `route` in strides of 0.1, as the walk draws it. */
-function samples(route: ReturnType<typeof routeOf>) {
-  const out = [];
-  for (let d = 0; d <= routeLength(route); d += 0.1) out.push(along(route, d));
-  out.push(along(route, routeLength(route)));
-  return out;
-}
-
 describe("the route", () => {
   test("a_climb_starts_at_the_door_ends_at_the_place_and_goes_up_the_stair_by_its_right_half_only", () => {
     // Catches a climber who cuts across the left half, where the line stands, or one who starts off the lane.
@@ -160,6 +152,45 @@ describe("the walks between two layouts", () => {
     expect(all.get(keyOf("b"))!.route).toEqual([folkNamed(before, "b").at, folkNamed(after, "b").at]);
     expect(folkNamed(after, "b").line!.place).toBe(0);
     expect(gaitOf(all, keyOf("c"), NOW)).toBe("step");
+  });
+
+  test("a_working_lead_that_starts_resting_or_gets_stuck_walks_out_of_its_door_to_its_place_and_back_in_when_it_works_again", () => {
+    // Catches a lead that pops out beside its house, or goes back to its work without passing the door.
+    const lead1 = (over: Partial<Lead>) => {
+      const t = town([house("p0", [lead("a", over)])]);
+      return layout(t, urgencyList(t, NOW), NOW, false);
+    };
+    const [working, resting, stuck] = [lead1({}), lead1({ stage: "needs_you", needs: "turn ended", since: NOW }), lead1({ stage: "needs_you", needs: "stuck", since: NOW, reason: "x" })];
+    const door = doorOf(of(working, "building")[0]);
+    expect(folkNamed(working, "a").pose).toBe("inside");
+    for (const [after, pose] of [[resting, "rest"], [stuck, "stuck"]] as const) {
+      expect(folkNamed(after, "a").pose).toBe(pose);
+      const out = walks(working, after).get(keyOf("a"))!;
+      expect(out.route[0], `${pose}: out of the door`).toEqual(door);
+      expect(out.route[out.route.length - 1]).toEqual(folkNamed(after, "a").at);
+      const back = walks(after, working).get(keyOf("a"))!;
+      expect(back.route[0]).toEqual(folkNamed(after, "a").at);
+      expect(back.route[back.route.length - 1], `${pose}: back in at the door`).toEqual(door);
+      expect(walkEnd(back)).toBeGreaterThan(NOW);
+    }
+  });
+
+  test("an_asker_answered_goes_home_to_the_door_where_it_goes_in_and_a_working_lead_that_asks_starts_from_the_door", () => {
+    const asking = placeAll([["a", 5]]);
+    const working = placeAll([["a", null]]);
+    const door = doorOf(of(working, "building")[0]);
+    const home = walks(asking, working).get(keyOf("a"))!;
+    expect(home.route[home.route.length - 1]).toEqual(door);
+    expect(gaitOf(new Map([[keyOf("a"), home]]), keyOf("a"), walkEnd(home) - 1)).toBe("home");
+    expect(gaitOf(new Map([[keyOf("a"), home]]), keyOf("a"), walkEnd(home)), "once at the door it goes in").toBeUndefined();
+    expect(walks(working, asking).get(keyOf("a"))!.route[0]).toEqual(door);
+  });
+
+  test("a_folk_inside_that_walks_is_drawn_walking_with_empty_hands_not_working_and_a_character_not_there_before_has_no_walk", () => {
+    expect(actOf({ pose: "inside", animal: "beaver" }, "about")).toBe("walk");
+    expect(actOf({ pose: "inside", animal: "cat" }, "home")).toBe("home");
+    expect(propsFor(actOf({ pose: "inside", animal: "owl" }, "about"), false)).toEqual([]);
+    expect(walks([], placeAll([["a", null]])).size).toBe(0);
   });
 
   test("a_walk_ends_when_the_route_is_walked_at_the_walking_speed_and_then_nothing_walks", () => {

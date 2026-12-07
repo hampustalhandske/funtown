@@ -17,7 +17,7 @@ const HAIR = "#5a3d2b";
 const DRESS = "#4f8f8a";
 
 /** The town's ink outline (see `shaders.ts`) round the clay mesh it is a child of: that mesh's hull, as wide as the folk's. */
-function HullInk() {
+export function HullInk() {
   const mesh = useRef<Mesh>(null);
   useLayoutEffect(() => {
     const hull = hullOf((mesh.current!.parent as Mesh).geometry);

@@ -1,8 +1,11 @@
 import { execFileAsync } from "./agents.ts";
-import type { House, Parcel } from "./types.ts";
+import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 
-/** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags. */
-export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string[]> };
+/** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
+export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string[]>; stations: Map<string, Station> };
+
+/** Whether `value` names one of the five stations. */
+const isStation = (value: unknown): value is Station => (STATIONS as readonly unknown[]).includes(value);
 
 /** The state of a PR's checks (see `Parcel`). */
 export type Checks = Parcel["checks"];
@@ -58,7 +61,8 @@ function readTickets(raw: unknown): PhaseFile["tickets"] {
  * The phase file's `text`, last written at `at` (ms): its phase, its note when that is a string, its `steps` when that is a
  * list of at most 24 strings, its `goal`, `spec` and `summary` when each is a string, its `tickets` counts that are whole
  * numbers of 0 or more, its `parked.newest` when that is a string, and under `tags` each role or name whose value is a
- * list, with its string labels. Throws when the text isn't JSON or has no string `phase`; other fields, and a field of
+ * list, with its string labels, and under `stations` each role or name whose value is one of the five stations (a value
+ * that is not, or a `stations` that is not a plain object, is dropped). Throws when the text isn't JSON or has no string `phase`; other fields, and a field of
  * the wrong type, are ignored.
  */
 export function parsePhase(text: string, at: number): PhaseFile {
@@ -68,6 +72,12 @@ export function parsePhase(text: string, at: number): PhaseFile {
   if (typeof raw.tags === "object" && raw.tags !== null) {
     for (const [key, labels] of Object.entries(raw.tags)) {
       if (Array.isArray(labels)) tags.set(key, labels.filter((l) => typeof l === "string"));
+    }
+  }
+  const stations = new Map<string, Station>();
+  if (typeof raw.stations === "object" && raw.stations !== null && !Array.isArray(raw.stations)) {
+    for (const [key, station] of Object.entries(raw.stations)) {
+      if (isStation(station)) stations.set(key, station);
     }
   }
   const steps = Array.isArray(raw.steps) && raw.steps.length <= MAX_STEPS && raw.steps.every((s) => typeof s === "string");
@@ -84,6 +94,7 @@ export function parsePhase(text: string, at: number): PhaseFile {
     ...(typeof newest === "string" ? { parked: { newest } } : {}),
     at,
     tags,
+    stations,
   };
 }
 

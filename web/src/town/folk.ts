@@ -44,6 +44,12 @@ function downTheLane(from: Spot): Spot {
   return { x: from.x + dx * k, z: from.z + dz * k };
 }
 
-/** `placed` as the town draws it now: a character that left it walks `LANE` down the lane toward the square with pose `leave`. Pure. */
+/**
+ * `placed` as the town draws it now: a character that left it while it stood outside walks `LANE` down the lane toward the square
+ * with pose `leave`. One that left while it was inside is dropped at once: it leaves the room, not the lane. Pure.
+ */
 export const departed = (before: Drawn[], placed: Placed[], now: number): Drawn[] =>
-  withLeavers<Drawn>(before, placed, now, (p, leftAt) => (p.leftAt === undefined ? { ...p, pose: "leave", at: downTheLane(p.at), leftAt } : p));
+  withLeavers<Drawn>(
+    before.filter((p) => (p.kind !== "lead" && p.kind !== "hat") || p.pose !== "inside"),
+    placed, now, (p, leftAt) => (p.leftAt === undefined ? { ...p, pose: "leave", at: downTheLane(p.at), leftAt } : p),
+  );

@@ -20,7 +20,8 @@ test("a_new_ask_opens_its_card_at_once_while_its_character_walks_up_and_it_waves
   test.setTimeout(60_000);
   const stream = await stubStream(page, state([]));
   await page.goto("/");
-  await expect(item(page, /^lead-alpha,/)).toBeVisible();
+  // Working, it is inside its house; the ask brings it out of the door, up to the castle.
+  await expect(item(page, /^lead-alpha,/)).toHaveAccessibleName(/, inside$/);
   stream.send(state(["alpha"]));
   await expect(item(page, /^lead-alpha,/)).toHaveAccessibleName(/, walking up$/, { timeout: 10_000 });
   await item(page, /^lead-alpha,/).click();
@@ -38,6 +39,8 @@ test("an_answered_character_walks_home_and_the_next_one_is_at_the_table_at_once"
   stream.send(state(["beta", "gamma"]));
   await expect(item(page, /^lead-alpha,/)).toHaveAccessibleName(/, walking home$/, { timeout: 10_000 });
   await expect(item(page, /^lead-alpha,/)).not.toHaveAccessibleName(/in the line|at the table/);
+  // Home is the door, where it goes in: once the walk is over the list says it is inside.
+  await expect(item(page, /^lead-alpha,/)).toHaveAccessibleName(/, inside$/, { timeout: 40_000 });
   await expect(item(page, /^lead-beta,/)).toHaveAccessibleName(/, at the table, waving the flag$/);
   await expect(item(page, /^lead-gamma,/)).toHaveAccessibleName(/, in the line, 2nd$/);
 });

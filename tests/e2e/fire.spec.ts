@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { lead, red, stubStream, town, visibleWords, waiting, watchProblems, withPrs } from "./stream.ts";
+import { fewest, watchFrames } from "./frames.ts";
+import { item, lead, red, stubStream, town, visibleWords, waiting, watchProblems, withPrs } from "./stream.ts";
 
 const NOW = Date.now();
 const resting = (id: string) => lead({ id, name: id, stage: "needs_you", needs: "turn ended", since: 1 });
@@ -41,4 +42,28 @@ test("a_burning_house_that_is_not_the_head_is_named_burning_on_the_hidden_list_a
   stream.send(town([withPrs("burning", [resting("b1")], [red(7, 30)]), withPrs("asker", [waiting("a1", "a1", NOW - 60_000, { needs: "permission" })], [])]));
   await expect(house("burning")).toHaveAccessibleName(/burning/);
   await expect(house("asker")).not.toHaveAccessibleName(/burning|handled/);
+});
+
+test("stuck_leads_on_their_doorstep_draw_the_stop_sign_in_the_same_two_calls_however_many_are_stuck", async ({ page }) => {
+  // Catches a stuck lead with no sign, one drawn as stars (a mesh for each, moving), and a sign mesh for each stuck character.
+  // The sign is two instanced meshes (the octagons, and the posts and bars): the first stuck lead adds two draw calls and the rest none.
+  await watchFrames(page);
+  const stuck = { stage: "needs_you", needs: "stuck", reason: "loop", since: 1 };
+  const crowd = (n: number) => town([withPrs("alpha", [0, 1, 2].map((i) => lead({ id: `s${i}`, name: `lead-${i}`, ...(i < n ? stuck : { stage: "needs_you", needs: "turn ended", since: 1 }) })), [])]);
+  const stream = await stubStream(page, crowd(0));
+  await page.goto("/");
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await expect(item(page, /^lead-2, /)).toBeVisible();
+  const settled = async () => {
+    await page.waitForTimeout(2000);
+    return fewest(page);
+  };
+  const resting = await settled();
+  stream.send(crowd(1));
+  await expect(item(page, /^lead-0, /)).toHaveAccessibleName(/stuck/i);
+  expect(await settled(), "one stuck lead").toBe(resting + 2);
+  // A resting lead stays, so the stuck ones' own parts do not change which part kinds are drawn.
+  stream.send(crowd(2));
+  await expect(item(page, /^lead-1, /)).toHaveAccessibleName(/stuck/i);
+  expect(await settled(), "two stuck leads").toBe(resting + 2);
 });
