@@ -6,9 +6,10 @@ import { Figure } from "./kit/parts.tsx";
 import { ClayInk } from "./kit/clay.tsx";
 import { boardParts } from "./kit/classroom.tsx";
 import {
-  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, nextMoveAt, seatsAfter, wallOf, type Drawn, type InPlaced, type Seats,
+  AISLE_END, BOARD, BOARD_HEIGHT, BOARD_SIZE, DOOR, FACE_Z, OBSERVER, PRESSED, PRESS_MS, ROOM, drawn, wallOf, type Drawn, type InPlaced,
 } from "./interior.ts";
-import { SEAT, SIDE_WALL_HEIGHT, WALL_HEIGHT, deskSpots, roomParts } from "./room.ts";
+import { SEAT, SIDE_WALL_HEIGHT, WALL_HEIGHT, deskSpots, roomParts, stoolSpots } from "./room.ts";
+import { sitsAt } from "./lead-places.ts";
 import { Parts } from "./parts.tsx";
 import { roomActOf } from "./acts.ts";
 import { Animal, FolkLayer } from "./Folk.tsx";
@@ -69,7 +70,7 @@ const COIN_PLATE = 0.4;
 
 /** How high a lead's or worker's head is: its body's top, raised by its stool when it sits. */
 const topOf = (p: Extract<InPlaced, { kind: "lead" | "hat" }>) =>
-  hitOf(p.kind === "lead" ? LEAD.animal : p.animal).height + (p.kind === "hat" && !p.standing ? SEAT : 0);
+  hitOf(p.kind === "lead" ? LEAD.animal : p.animal).height + ((p.kind === "lead" ? sitsAt(p) : !p.standing) ? SEAT : 0);
 
 /**
  * The whiteboard's painted face: the trail on one canvas texture, on a plain unlit plane just in front of the board's white
@@ -145,28 +146,6 @@ function King({ look, pressed }: { look: Avatar; pressed: boolean }) {
 }
 
 /**
- * The seats of `house`'s room (`seatsAfter`), kept from one state to the next while the same house is shown, and worked
- * out afresh when another is (everyone at once in their places). It renders again when the next waiting move comes due.
- */
-export function useSeats(house: House | undefined): Seats {
-  const kept = useRef<{ cwd?: string; seats: Seats }>({ seats: new Map() });
-  const [tick, redraw] = useState(0);
-  // `tick` is the clock reaching a waiting move.
-  const seats = useMemo(
-    () => (house ? seatsAfter(kept.current.cwd === house.cwd ? kept.current.seats : new Map(), house, Date.now()) : new Map()),
-    [house, tick],
-  );
-  kept.current = { cwd: house?.cwd, seats };
-  const due = house ? nextMoveAt(seats, house, Date.now()) : Infinity;
-  useEffect(() => {
-    if (due === Infinity) return;
-    const timer = setTimeout(() => redraw((n) => n + 1), due - Date.now());
-    return () => clearTimeout(timer);
-  }, [due, tick]);
-  return seats;
-}
-
-/**
  * `placed` as the room draws it now, and the walks going (`roomWalksAfter`): a lead or worker that has left stays drawn, where it
  * stood, until its walk to the door is over. The room draws again when a walk ends (`nextChange`), which drops a leaver and sits
  * an arrival down.
@@ -195,23 +174,26 @@ function useByValue<T>(value: T): T {
 }
 
 /**
- * A house's room, on its fixed floor (`ROOM`): leads at the front left, workers at their stations along the walls (`useSeats`), the
+ * A house's room, on its fixed floor (`ROOM`): leads at their places (`useLeads`: the desks at the front left, the watch spot, the
+ * planning table), workers at their stations along the walls (`useSeats`), the
  * whiteboard behind with its clay pieces (the cap, the crown, a coin for each open PR, the chest) and the observer at the back.
  * The room, its furniture and the board are the town's instanced parts (`Parts`, one mesh a kind) and its leads and workers
- * the town's animal folk (`FolkLayer`), so it draws as many calls however many are in it: leads standing, workers seated on
- * their stools behind their work, facing it and the room, doing their animal's work with their arms, or standing past a full
+ * the town's animal folk (`FolkLayer`), so it draws as many calls however many are in it: leads standing, or sitting on a stool at
+ * their desk while they rest, workers seated on their stools behind their work, facing it and the room, doing their animal's work with their arms, or standing past a full
  * station's end.
  * Whoever is there when the room first shows sits or stands at their place; a lead or subagent that comes later walks in from
  * the door, and one that goes walks to the door holding its letter, out of reach of the pointer, and is dropped when it gets
- * there. A worker that changes station walks there. All walk the town's way (`Walker`) along `roomRoute`, and set `motion.walking`.
+ * there. A worker that changes station, or a lead that changes place, walks there. All walk the town's way (`Walker`) along `roomRoute`
+ * (a lead between its places along `leadRoute`, the front of the room), and set `motion.walking`.
  */
 export function Classroom({ house, placed, board: given, pressed, onPress, name, onPick, look, hover, onHover }: ClassroomProps & SceneProps) {
   const { words: givenWords, ...givenPicture } = given;
   const picture = useByValue(givenPicture);
   const words = useByValue(givenWords);
   const desks = useByValue(deskSpots(placed));
+  const stools = useByValue(stoolSpots(placed));
   const colour = colourFor(house.project);
-  const room = useMemo(() => [...boardParts([BOARD.x, BOARD_HEIGHT, BOARD.z]), ...roomParts(colour, desks)], [colour, desks]);
+  const room = useMemo(() => [...boardParts([BOARD.x, BOARD_HEIGHT, BOARD.z]), ...roomParts(colour, desks, stools)], [colour, desks, stools]);
   const parts = useMemo(() => [...room, ...Object.values(piecesOf(picture, pressed)).flat()], [room, picture, pressed]);
   // Each open PR's place in the room, which its coin on the board is picked and hovered as.
   const parcels = new Map(placed.flatMap((p) => (p.kind === "parcel" ? [[p.number, p] as const] : [])));
@@ -234,11 +216,11 @@ export function Classroom({ house, placed, board: given, pressed, onPress, name,
         const costume = lead ? LEAD : p;
         const leaving = p.leftAt !== undefined;
         const walking = gaitOf(walks, keyOf(p), now) !== undefined;
-        const seat = !lead && !p.standing && !leaving ? SEAT : undefined;
-        // A lead faces the room; a worker faces the room too, from the wall side of its station, its work in front of it, and
-        // turns a little toward the king while it asks.
-        const work = lead ? 0 : (-wallOf(p.station) * Math.PI) / 2;
-        const facing = lead ? 0 : p.pose === "queue" ? work - Math.sign(work) * ASK_TURN : work;
+        const seat = (lead ? sitsAt(p) : !p.standing) && !leaving ? SEAT : undefined;
+        // A lead faces where its place says; a worker faces the room, from the wall side of its station, its work in front of
+        // it, and turns a little toward the king while it asks.
+        const work = lead ? p.facing : (-wallOf(p.station) * Math.PI) / 2;
+        const facing = lead ? work : p.pose === "queue" ? work - Math.sign(work) * ASK_TURN : work;
         return (
           <Walker at={leaving ? DOOR : p.at} facing={facing} walk={walks.get(keyOf(p))} flat>
             {pick(p, <Animal costume={costume} colour={p.colour} act={leaving ? "rest" : walking ? "walk" : roomActOf({ pose: p.pose, animal: costume.animal, lead })} seed={hash(p.id)} seat={seat} />)}

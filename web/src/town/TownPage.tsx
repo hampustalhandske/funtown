@@ -10,7 +10,8 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
-import { useSeats } from "./Classroom.tsx";
+import { useLeads, useSeats } from "./room-memory.ts";
+import { placeWords } from "./lead-places.ts";
 import { linesOf } from "./board-words.ts";
 import { boardOf } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
@@ -111,7 +112,7 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
   const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
   const walking = walkWords(gait);
-  const station = "station" in p ? [STATION_WORDS[p.station], ...(p.standing ? ["standing"] : [])] : [];
+  const station = "station" in p ? [STATION_WORDS[p.station], ...(p.standing ? ["standing"] : [])] : "place" in p && p.kind === "lead" ? [placeWords(p)] : [];
   // A folk inside its house is not on the screen; the list still keeps it, and says so unless it is walking out or in.
   const inside = "pose" in p && p.pose === "inside" && gait === undefined;
   const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : []), ...station].map((w) => `, ${w}`).join("");
@@ -298,14 +299,15 @@ export function TownPage() {
     [go, openParcel, setSelection],
   );
 
-  // Where the room's workers sit, kept while the room shows.
+  // Where the room's workers sit and its leads stand, kept while the room shows.
   const seats = useSeats(classroom);
+  const leads = useLeads(classroom);
   // The board is judged again once a minute, for the file's age, and whenever the house or its cards change.
   const minute = useNow(60_000);
   const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
   const inside = useMemo(
-    () => (classroom ? { house: classroom, placed: interior(classroom, seats), board: boardOf(classroom, carded, minute), pressed, onPress: togglePress, name, onPick: pick } : undefined),
-    [classroom, seats, carded, minute, pressed, togglePress, name, pick],
+    () => (classroom ? { house: classroom, placed: interior(classroom, seats, leads), board: boardOf(classroom, carded, minute), pressed, onPress: togglePress, name, onPick: pick } : undefined),
+    [classroom, seats, leads, carded, minute, pressed, togglePress, name, pick],
   );
 
   return (

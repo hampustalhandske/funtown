@@ -36,9 +36,33 @@ export function roomRoute(from: Spot, to: Spot): Spot[] {
 }
 
 /**
+ * How far from the front wall the leads' lane runs, along the front of the room: between the board's ledge (whose front is
+ * at -4.19) and the desks behind the leads (at -4.175) on one side, and the planning table's front end (-3.9) on the other,
+ * so it clears each by more than a step.
+ */
+export const LANE_Z = -4.05;
+
+/** Where the lane ends: past it (behind the planning table's stools, by the side wall) the lane would pass a step from the table's standing places. */
+export const BEHIND_X = 4.5;
+
+/**
+ * The stops of a lead's walk from `from` to `to`, two points at the front of the room (its places, or a point on a walk
+ * between them): straight out to the lane in front of the ledge and the desks (`LANE_Z`), along it, and straight in. Every
+ * lead place lies off the stations' furniture, stools and standing places along those legs. A walk to or from a point behind
+ * the planning stools (`BEHIND_X`) goes the room's way (`roomRoute`), along the side wall's corridor.
+ */
+export function leadRoute(from: Spot, to: Spot): Spot[] {
+  if (from.x === to.x && from.z === to.z) return [from];
+  if (from.x > BEHIND_X || to.x > BEHIND_X) return roomRoute(from, to);
+  const stops = [from, { x: from.x, z: LANE_Z }, { x: to.x, z: LANE_Z }, to];
+  return stops.filter((s, i) => i === 0 || s.x !== stops[i - 1].x || s.z !== stops[i - 1].z);
+}
+
+/**
  * The walks going at `now` once `after` replaces `before` (what the room drew last): a lead or worker that was not drawn before
  * walks in from the door, one whose place changed walks from where it is to the new one, and one that has left (`leftAt`)
- * walks from where it is to the door. A walk already on its way to where its walker goes is kept. When nothing was drawn
+ * walks from where it is to the door. A worker's way is `roomRoute`; a lead's between its places is `leadRoute`, along the
+ * front, unless it is coming in or leaving, or still on its way in from the door, which keep `roomRoute`. A walk already on its way to where its walker goes is kept. When nothing was drawn
  * before, the room has just opened and everyone is where they stand.
  */
 export function roomWalksAfter(walks: Walks, before: Drawn[], after: Drawn[], now: number): Walks {
@@ -58,7 +82,9 @@ export function roomWalksAfter(walks: Walks, before: Drawn[], after: Drawn[], no
       continue;
     }
     const from = cur === undefined ? parked : stepOf(cur, now);
-    next.set(key, { route: roomRoute({ x: from.x, z: from.z }, goal), startedAt: now, speed: WALK_SPEED, gait: p.leftAt === undefined ? "about" : "home" });
+    const fromDoor = prev === undefined || prev.leftAt !== undefined || (cur !== undefined && cur.route[0].x === DOOR.x && cur.route[0].z === DOOR.z);
+    const route = p.kind === "lead" && p.leftAt === undefined && !fromDoor ? leadRoute : roomRoute;
+    next.set(key, { route: route({ x: from.x, z: from.z }, goal), startedAt: now, speed: WALK_SPEED, gait: p.leftAt === undefined ? "about" : "home" });
   }
   return next;
 }

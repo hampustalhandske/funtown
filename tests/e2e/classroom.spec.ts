@@ -5,6 +5,7 @@ import { fewest, frameCount, watchFrames } from "./frames.ts";
 import { Vector3 } from "three";
 import { coinAt, faceToWorld } from "../../web/src/town/board-pieces.ts";
 import { boardOf } from "../../web/src/town/trail.ts";
+import { roomParts } from "../../web/src/town/room.ts";
 import { boardView, kingsView } from "../../web/src/town/view.ts";
 import { askCard, pr, stubStream, visibleWords } from "./stream.ts";
 
@@ -285,7 +286,8 @@ test("the_classroom_fetches_nothing_from_another_origin", async ({ page }) => {
 
 test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", async ({ page }) => {
   // Catches a raised slip in the room: each adds parts (instances) that the same pair resting, standing and sitting still
-  // with nothing in their paws, does not have. The crown on the board is the one sign.
+  // with nothing in their paws, does not have. The crown on the board is the one sign. The resting lead sits on a stool at its
+  // desk, which an asking lead does not: those parts, drawn in the light pass and the shadow pass, are the one difference.
   await watchFrames(page);
   const room = (over: Record<string, unknown>) => {
     const s = state();
@@ -298,7 +300,8 @@ test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", asyn
   const resting = await fewest(page, "instances");
   stream.send(room({ stage: "needs_you", needs: "waiting", since: 5 }));
   for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/turn ended/i);
-  expect(await fewest(page, "instances")).toBe(resting);
+  const stool = 2 * (roomParts("#abc", [], [{ x: 0, z: 0 }]).length - roomParts("#abc", [], []).length);
+  expect(await fewest(page, "instances")).toBe(resting - stool);
 });
 
 test("a_stuck_worker_and_a_stuck_lead_draw_the_stop_sign_in_the_same_two_calls_however_many_are_stuck", async ({ page }) => {

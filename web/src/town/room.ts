@@ -1,7 +1,8 @@
 import { STATIONS, type Station } from "../../../server/types.ts";
 import { GOLD } from "./colours.ts";
 import { TONES } from "./kit/clay.tsx";
-import { DOOR, FRONT, ROOM, STOOL_GAP, STOOLS, placeOf, wallOf, type InPlaced } from "./interior.ts";
+import { DOOR, FRONT, ROOM, STOOL_GAP, STOOLS, leadSpot, placeOf, wallOf, type InPlaced } from "./interior.ts";
+import { sitsAt } from "./lead-places.ts";
 import type { Spot } from "./layout.ts";
 import { PartList, type Part } from "./parts.tsx";
 
@@ -25,8 +26,8 @@ const PALE = "#d9b98a";
 const REACH = 0.7;
 const LENGTH = (STOOLS - 1) * STOOL_GAP + 0.3;
 /** Where a lead's desk stands, behind a front lead's place, and how wide and deep it is: two front leads' desks stand side by side. */
-const DESK_BEHIND = 0.55;
-const DESK = { width: 0.7, depth: 0.45 };
+export const DESK_BEHIND = 0.55;
+export const DESK = { width: 0.7, depth: 0.45 };
 /** How far each station's furniture reaches from its middle toward and away from its wall, and how tall it stands. */
 const HALF_DEPTH: Record<Station, number> = { bench: 0.24, "test-bench": 0.24, bookshelf: 0.2, inspection: 0.3, planning: 0.4 };
 const HEIGHT: Record<Station, number> = { bench: 0.66, "test-bench": 0.87, bookshelf: 1.07, inspection: 1.12, planning: 0.82 };
@@ -118,12 +119,15 @@ function desk(l: PartList, colour: string) {
   l.put("cone", [-0.17, 0.66, -0.08], { r: [0, 0, -0.3], s: [0.025, 0.28, 0.025], c: TONES.white });
 }
 
-/** Where each lead's desk stands: behind every lead in the front row. */
+/** Where each lead's desk stands: behind the desk place (`leadSpot`) of each of the house's leads in the front row, wherever the lead stands. */
 export const deskSpots = (placed: InPlaced[]): Spot[] =>
-  placed.flatMap((p) => (p.kind === "lead" && p.at.z === FRONT.z ? [{ x: p.at.x, z: p.at.z - DESK_BEHIND }] : []));
+  placed.flatMap((p) => (p.kind === "lead" ? [p] : [])).flatMap((_, i) => (leadSpot(i).z === FRONT.z ? [{ x: leadSpot(i).x, z: leadSpot(i).z - DESK_BEHIND }] : []));
 
-/** The room's fixed parts for a house in `colour` with a desk at each of `desks`. */
-export function roomParts(colour: string, desks: Spot[]): Part[] {
+/** Where a stool stands for a lead: at the place of each lead that sits (`sitsAt`: it rests at its desk). */
+export const stoolSpots = (placed: InPlaced[]): Spot[] => placed.flatMap((p) => (p.kind === "lead" && sitsAt(p) ? [p.at] : []));
+
+/** The room's fixed parts for a house in `colour` with a desk at each of `desks` and a stool at each of `stools`. */
+export function roomParts(colour: string, desks: Spot[], stools: Spot[]): Part[] {
   const { minX, maxX, minZ, maxZ } = ROOM;
   const [width, middleZ] = [maxX - minX, (minZ + maxZ) / 2];
   const l = new PartList().at(0, 0, 0);
@@ -147,6 +151,7 @@ export function roomParts(colour: string, desks: Spot[]): Part[] {
   }
   l.at(maxX + 0.1, 0, DOOR.z - 0.55, -1.15).put("box", [0, 0.6, 0.45], { s: [0.06, 1.2, 0.9], c: TONES.wood });
   for (const { x, z } of desks) desk(l.at(x, 0, z), colour);
+  for (const { x, z } of stools) stool(l.at(x, 0, z));
   for (const station of STATIONS) {
     const { x0, x1, z0, z1 } = furnitureOf(station);
     // Turned so its workers, on the wall side, face it and the room: its +z runs toward the aisle and its length along the wall.

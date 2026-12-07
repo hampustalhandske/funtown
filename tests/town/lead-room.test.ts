@@ -1,0 +1,81 @@
+import { describe, expect, test } from "vitest";
+import { WAITING_ON, type Lead } from "../../server/types.ts";
+import { interior, leadSpot, type InPlaced } from "../../web/src/town/interior.ts";
+import { leadPlaceAt, leadsAfter, placeWords, sitsAt } from "../../web/src/town/lead-places.ts";
+import { DESK_BEHIND, SEAT, deskSpots, roomParts, stoolSpots } from "../../web/src/town/room.ts";
+import { colourFor } from "../../web/src/town/kit/palette.ts";
+import { house, lead } from "./fixtures.ts";
+
+const RESTING = { stage: "needs_you", needs: "turn ended", since: 5 } as const;
+const STUCK = { stage: "needs_you", needs: "stuck", reason: "rate limit", since: 5 } as const;
+const waiting = { activity: `${WAITING_ON}2 agents` };
+const leadsOf = (all: InPlaced[]) => all.flatMap((p) => (p.kind === "lead" ? [p] : []));
+/** The room of `leads` just opened: every lead at the place it wants. */
+const room = (...leads: Lead[]) => {
+  const h = house("alpha", leads);
+  return interior(h, new Map(), leadsAfter(new Map(), h, 0));
+};
+
+describe("interior, for leads", () => {
+  test("each_lead_stands_at_its_seat_with_its_place_and_facing_and_a_lead_with_no_seat_at_its_desk", () => {
+    const h = house("alpha", [lead("a1", { plan: true }), lead("a2", waiting), lead("a3")]);
+    const [a1, a2, a3] = leadsOf(interior(h, new Map(), leadsAfter(new Map(), h, 0)));
+    expect([a1.place, a2.place, a3.place]).toEqual(["table", "watch", "desk"]);
+    expect(a1.at).toEqual(leadPlaceAt("table", 0, 0).at);
+    expect(a2.at).toEqual(leadPlaceAt("watch", 0, 1).at);
+    expect(a3).toMatchObject({ at: leadSpot(2), facing: 0 });
+    // Without a memory every lead stands at its house's nth desk.
+    expect(leadsOf(interior(h, new Map())).map((l) => [l.place, l.at])).toEqual([0, 1, 2].map((i) => ["desk", leadSpot(i)]));
+  });
+
+  test("a_leads_pose_and_colour_are_as_before_wherever_it_stands", () => {
+    const [a1, a2] = leadsOf(room(lead("a1", { ...STUCK, plan: true }), lead("a2", { ...RESTING })));
+    expect([a1.pose, a2.pose]).toEqual(["stuck", "idle"]);
+    expect(a1.colour).toBe(colourFor("alpha"));
+  });
+});
+
+describe("the desks and stools", () => {
+  test("the_first_two_desks_stand_behind_the_front_desk_places_wherever_the_leads_stand", () => {
+    // Catches a desk that follows its lead to the planning table or the watch spot, leaving the front empty.
+    const desks = deskSpots(room(lead("a1", { plan: true }), lead("a2", waiting), lead("a3")));
+    expect(desks).toEqual([0, 1].map((i) => ({ x: leadSpot(i).x, z: leadSpot(i).z - DESK_BEHIND })));
+    expect(deskSpots(room(lead("a1")))).toEqual([{ x: leadSpot(0).x, z: leadSpot(0).z - DESK_BEHIND }]);
+    expect(deskSpots(room())).toEqual([]);
+  });
+
+  test("a_resting_lead_at_its_desk_sits_on_a_stool_there_and_no_other_lead_does", () => {
+    const all = room(lead("a1", RESTING), lead("a2"), lead("a3", { ...STUCK }), lead("a4", { stage: "done" }));
+    expect(stoolSpots(all)).toEqual([leadSpot(0), leadSpot(3)]);
+    expect(leadsOf(all).map(sitsAt)).toEqual([true, false, false, true]);
+  });
+
+  test("a_resting_lead_that_stands_elsewhere_stands_at_rest_with_no_stool", () => {
+    // A lead rests where it was: at the planning table or the watch spot it stands.
+    const [working, resting] = [house("alpha", [lead("a1", { plan: true }), lead("a2", waiting)]), house("alpha", [lead("a1", { ...RESTING, plan: true }), lead("a2", RESTING)])];
+    const seats = leadsAfter(leadsAfter(new Map(), working, 0), resting, 1000);
+    expect(leadsOf(interior(resting, new Map(), seats)).map((l) => [l.place, l.pose])).toEqual([["table", "idle"], ["watch", "idle"]]);
+    expect(stoolSpots(interior(resting, new Map(), seats))).toEqual([]);
+  });
+
+  test("the_stool_is_drawn_at_the_leads_place_only_while_it_sits", () => {
+    const [base, stooled] = [roomParts("#abc", [], []), roomParts("#abc", [], [leadSpot(0)])];
+    const near = (parts: typeof base) => parts.filter((part) => Math.hypot(part.matrix.elements[12] - leadSpot(0).x, part.matrix.elements[14] - leadSpot(0).z) < 0.2);
+    expect(stooled.length).toBe(base.length + 4);
+    expect(near(base)).toHaveLength(0);
+    expect(near(stooled)).toHaveLength(4);
+    expect(Math.max(...near(stooled).map((part) => part.matrix.elements[13]))).toBeLessThanOrEqual(SEAT);
+  });
+});
+
+describe("what the room's list says of a lead", () => {
+  test("each_place_has_its_words_and_a_resting_lead_at_its_desk_says_so", () => {
+    expect(placeWords({ place: "desk", pose: "work" })).toBe("at its desk");
+    expect(placeWords({ place: "desk", pose: "idle" })).toBe("resting at its desk");
+    expect(placeWords({ place: "desk", pose: "queue" })).toBe("at its desk");
+    expect(placeWords({ place: "desk", pose: "stuck" })).toBe("at its desk");
+    expect(placeWords({ place: "watch", pose: "work" })).toBe("at the watch spot");
+    expect(placeWords({ place: "table", pose: "work" })).toBe("at the planning table");
+    expect(placeWords({ place: "watch", pose: "idle" })).toBe("at the watch spot");
+  });
+});
