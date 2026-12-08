@@ -15,7 +15,7 @@ import { funtownToken } from "./token.ts";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
-import { WhatNext } from "./WhatNext.tsx";
+import { SETUP_HINT, WhatNext } from "./WhatNext.tsx";
 
 // The terminal and the reply box load with the page, so Show terminal never waits on a download.
 // Only the letters' Markdown renderer is lazy, which keeps it out of the first page load.
@@ -302,8 +302,6 @@ export async function removeProject(house: House): Promise<Failure | null> {
   if (!window.confirm(`Remove ${house.project} from Funtown? Its shell ends; sessions keep running.`)) return null;
   return post("/projects/remove", { cwd: house.cwd }, [204, 404]);
 }
-
-const SETUP_HINT = "First time here? Run `claude` once in its Shell tab and accept the trust prompt.";
 
 /** The "Add project" form: an absolute folder path; shows the server's reason when it refuses. */
 export function AddProject() {
@@ -629,24 +627,23 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   const [selection, setSelectionOnly] = useState<{ lead: string; id: string; review?: Review } | null>(null);
   const [prTarget, setPrTarget] = useState<PrTarget | null>(null);
   const [nextCwd, setNextCwd] = useState<string | null>(null);
-  // One pane at a time: a character's panel, a PR's pane and a house's What next pane replace each other. `setSelectionOnly` leaves the others be.
-  const setSelection = useCallback((next: { lead: string; id: string; review?: Review } | null) => {
-    setSelectionOnly(next);
-    if (next) {
-      setPrTarget(null);
-      setNextCwd(null);
-    }
+  // The town page's Settings pane; the work page never opens it.
+  const [settings, setSettings] = useState(false);
+  // One pane at a time: a character's panel, a PR's pane and a house's What next pane replace each other, and Settings and What next replace each other. `setSelectionOnly` leaves the others be.
+  const show = useCallback((pane: { selection?: { lead: string; id: string; review?: Review }; pr?: PrTarget; next?: string }) => {
+    setSelectionOnly(pane.selection ?? null);
+    setPrTarget(pane.pr ?? null);
+    setNextCwd(pane.next ?? null);
+    if (pane.next !== undefined) setSettings(false);
   }, []);
-  const openPr = useCallback((cwd: string, number: number) => {
-    setSelectionOnly(null);
+  const setSelection = useCallback((next: { lead: string; id: string; review?: Review } | null) => (next ? show({ selection: next }) : setSelectionOnly(null)), [show]);
+  const openPr = useCallback((cwd: string, number: number) => show({ pr: { cwd, number } }), [show]);
+  const openNext = useCallback((cwd: string) => show({ next: cwd }), [show]);
+  const toggleSettings = useCallback(() => {
+    setSettings((open) => !open);
     setNextCwd(null);
-    setPrTarget({ cwd, number });
   }, []);
-  const openNext = useCallback((cwd: string) => {
-    setSelectionOnly(null);
-    setPrTarget(null);
-    setNextCwd(cwd);
-  }, []);
+  const closeSettings = useCallback(() => setSettings(false), []);
   const closeNext = useCallback(() => setNextCwd(null), []);
   const closePr = useCallback(() => setPrTarget(null), []);
   const onClose = useCallback(() => setSelectionOnly(null), []);
@@ -683,7 +680,7 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   }, [setSelection, openPr]);
   // While the page has lost the server nothing alerts; what the list held before stays "seen", so it doesn't alert again on return.
   const { toasts, drop } = useAlerts(waiting, town !== null && lostAt === null, muted, openWaiting);
-  return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop };
+  return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop };
 }
 
 /** The key `#need=<key>` in the page's address names, or null when the address holds none ("" when it can't be decoded). */

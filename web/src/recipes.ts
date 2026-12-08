@@ -1,17 +1,6 @@
+import type { Recipe } from "../../server/recipes.ts";
 import type { House } from "../../server/types.ts";
 import { isOldPhase } from "./phase-words.ts";
-
-/** One recipe as `GET /recipes` gives it. */
-export type Recipe = {
-  label: string;
-  prompt: string;
-  /** Where it starts; absent means "run" (its own worktree). */
-  where?: "house" | "run";
-  /** Phase names it fits. */
-  phases?: string[];
-  /** The agents it says it sends, shown as written. */
-  sends?: string[];
-};
 
 /** One row of the What next pane: a recipe (`fits` its house's phase now) or the user's own prompt. */
 export type Row = { kind: "recipe"; recipe: Recipe; fits: boolean } | { kind: "own" };

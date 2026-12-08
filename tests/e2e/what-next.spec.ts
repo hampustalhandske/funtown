@@ -69,7 +69,7 @@ test("next_step_replaces_background_run_and_opens_the_pane_with_the_rows_ordered
     "3 Plain step own worktree",
     "4 Your own prompt own worktree",
   ]);
-  await expect(pane(page)).toContainText("From ~/.funtown/recipes.json, written by you or your workflow.");
+  await expect(pane(page)).toContainText(`From ${RECIPES}, written by you or your workflow.`);
 });
 
 test("esc_closes_the_pane", async ({ page }) => {
@@ -221,6 +221,23 @@ test("a_bad_request_shows_its_reason_too", async ({ page }) => {
   await expect(own.getByRole("alert")).toHaveText(/\S/);
   await expect(pane(page)).toBeVisible();
   expect(fake.started()).toEqual([]);
+});
+
+test("the_setup_hint_shows_under_the_reason_only_after_a_500_and_goes_when_the_next_start_is_tried", async ({ page }) => {
+  // Catches a pane that drops the first-time hint a failed start has shown, one that shows it for a refused prompt (400), and one that keeps it into the next try.
+  await openPane(page);
+  await page.keyboard.press("1");
+  const own = row(page, "Your own prompt");
+  const hint = own.getByText(/First time here\?.*Shell tab.*trust prompt/s);
+  await own.getByRole("textbox", { name: "Prompt" }).fill("do it");
+  fake.failBg();
+  await own.getByRole("button", { name: "Start" }).click();
+  await expect(own.getByRole("alert")).toContainText("bg failed");
+  await expect(hint).toBeVisible();
+  await own.getByRole("textbox", { name: "Prompt" }).fill("-refused");
+  await own.getByRole("button", { name: "Start" }).click();
+  await expect(own.getByRole("alert")).toContainText("can't start with -");
+  await expect(hint).toHaveCount(0);
 });
 
 for (const [width, height] of [[390, 800], [1280, 800]] as const) {

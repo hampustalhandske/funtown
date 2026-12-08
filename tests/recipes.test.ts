@@ -9,7 +9,7 @@ async function recipesServer() {
   const s = await start({ recipes: file });
   const token = await tokenOf(s.url);
   const get = (headers: Record<string, string> = { "x-funtown-token": token }) => fetch(`${s.url}/recipes`, { headers });
-  const answer = async () => (await (await get()).json()) as { recipes: unknown[]; problem?: string };
+  const answer = async () => (await (await get()).json()) as { recipes: unknown[]; problem?: string; file?: string };
   const write = (body: unknown) => writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body));
   return { ...s, file, get, answer, write };
 }
@@ -19,14 +19,24 @@ it("no_recipes_file_gives_an_empty_list_and_no_problem", async () => {
   const res = await s.get();
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toContain("application/json");
-  expect(await res.json()).toEqual({ recipes: [] });
+  expect(await res.json()).toEqual({ recipes: [], file: s.file });
+});
+
+it("the_reply_names_the_file_it_read_whether_it_is_missing_good_or_bad", async () => {
+  // Catches a pane footer that names ~/.funtown/recipes.json while FUNTOWN_RECIPES points elsewhere.
+  const s = await recipesServer();
+  expect((await s.answer()).file).toBe(s.file);
+  s.write({ recipes: [{ label: "A", prompt: "a" }] });
+  expect((await s.answer()).file).toBe(s.file);
+  s.write("recipes: [");
+  expect((await s.answer()).file).toBe(s.file);
 });
 
 it("a_good_file_gives_its_recipes_in_order_with_where_absent_staying_absent", async () => {
   const s = await recipesServer();
   const full = { label: "Plan", prompt: "Plan {topic}", where: "house", phases: ["plan"], sends: ["planner"] };
   s.write({ recipes: [full, { label: "Build", prompt: "Build it" }] });
-  expect(await s.answer()).toEqual({ recipes: [full, { label: "Build", prompt: "Build it" }] });
+  expect(await s.answer()).toEqual({ recipes: [full, { label: "Build", prompt: "Build it" }], file: s.file });
 });
 
 it("a_request_without_the_page_token_gets_403", async () => {
@@ -100,7 +110,7 @@ it("the_edges_of_the_rules_are_kept_a_label_of_60_after_trimming_and_a_prompt_of
   const label = "x".repeat(60);
   const prompt = "y".repeat(16 * 1024);
   s.write({ recipes: [{ label: `  ${label}  `, prompt, where: "run" }] });
-  expect(await s.answer()).toEqual({ recipes: [{ label, prompt, where: "run" }] });
+  expect(await s.answer()).toEqual({ recipes: [{ label, prompt, where: "run" }], file: s.file });
 });
 
 it("a_bad_phases_or_sends_is_dropped_alone_and_the_entry_kept_and_named_in_the_problem", async () => {
@@ -127,5 +137,5 @@ it("a_bad_phases_or_sends_is_dropped_alone_and_the_entry_kept_and_named_in_the_p
 it("unknown_fields_are_ignored_and_a_clean_file_has_no_problem", async () => {
   const s = await recipesServer();
   s.write({ extra: 1, recipes: [{ label: "A", prompt: "a", colour: "red" }] });
-  expect(await s.answer()).toEqual({ recipes: [{ label: "A", prompt: "a" }] });
+  expect(await s.answer()).toEqual({ recipes: [{ label: "A", prompt: "a" }], file: s.file });
 });

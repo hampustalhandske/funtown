@@ -1,26 +1,30 @@
 import { useEffect, useState } from "react";
-import type { House } from "../../server/types.ts";
+import type { Recipes } from "../../server/recipes.ts";
+import { MODELS, type House } from "../../server/types.ts";
 import { useKey, useLayer } from "./keys.ts";
-import { blanksOf, fillPrompt, orderRows, OWN_LABEL, startWait, type Recipe, type Row } from "./recipes.ts";
+import { blanksOf, fillPrompt, orderRows, OWN_LABEL, startWait, type Row } from "./recipes.ts";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
 
+/** What a house card and this pane say after a start that failed with a 500: the likely cause on a first run. */
+export const SETUP_HINT = "First time here? Run `claude` once in its Shell tab and accept the trust prompt.";
+
 /** The model choices: the value `/runs` takes ("" is Standard, which adds nothing) and the word shown. */
-const MODELS = [["", "Standard"], ["opus", "Opus"], ["sonnet", "Sonnet"], ["haiku", "Haiku"]] as const;
+const CHOICES: (readonly [string, string])[] = [["", "Standard"], ...MODELS.map((m) => [m, m[0].toUpperCase() + m.slice(1)] as const)];
 
 /** The keys that pick the first nine rows. */
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-/** What the pane lists: the rows in their order, the phase name the fitting ones fit, and the file's `problem` as written. */
-type Loaded = { rows: Row[]; phase?: string; problem?: string };
+/** What the pane lists: the rows in their order, the phase name the fitting ones fit, the file's `problem` as written and the `file` it read. */
+type Loaded = { rows: Row[]; phase?: string; problem?: string; file?: string };
 
 /** Reads `/recipes` and orders its rows for `house` at `now`; a failed read leaves only the own prompt, with the reason as the problem. */
 async function load(house: House, now: number): Promise<Loaded> {
   try {
     const reply = await fetch("/recipes", { headers: { "x-funtown-token": funtownToken() } });
     if (!reply.ok) throw new Error(`Funtown answered ${reply.status}`);
-    const { recipes, problem } = (await reply.json()) as { recipes: Recipe[]; problem?: string };
-    return { rows: orderRows(recipes, house.phase, now), phase: house.phase?.phase, problem };
+    const { recipes, problem, file } = (await reply.json()) as Recipes & { file?: string };
+    return { rows: orderRows(recipes, house.phase, now), phase: house.phase?.phase, problem, file };
   } catch (err) {
     return { rows: orderRows([], undefined, now), problem: `Couldn't read the recipes: ${(err as Error).message}` };
   }
@@ -42,7 +46,7 @@ function Choice({ label, value, onChange }: { label: string; value: string; onCh
     <label className="choice">
       {label}{" "}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {MODELS.map(([model, word]) => <option key={model} value={model}>{word}</option>)}
+        {CHOICES.map(([model, word]) => <option key={model} value={model}>{word}</option>)}
       </select>
     </label>
   );
@@ -51,7 +55,7 @@ function Choice({ label, value, onChange }: { label: string; value: string; onCh
 /**
  * The open row's body: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
  * Run on and Agents on (not for the own prompt), where it starts, and Start. A new pick mounts this again, so
- * everything starts afresh. `onStarted` runs once `/runs` answered 201; a failure shows its reason and keeps everything.
+ * everything starts afresh. `onStarted` runs once `/runs` answered 201; a failure shows its reason (with the setup hint after a 500) and keeps everything.
  */
 function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: () => void }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
@@ -60,7 +64,7 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
   const [model, setModel] = useState("");
   const [agentsModel, setAgentsModel] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; setup: boolean } | null>(null);
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
   const wait = startWait(row, text);
   async function start() {
@@ -71,9 +75,9 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
     try {
       const reply = await fetch("/runs", { method: "POST", headers: { "content-type": "application/json", "x-funtown-token": funtownToken() }, body: JSON.stringify(body) });
       if (reply.status === 201) return onStarted();
-      setError((await reply.text()) || `Request failed (${reply.status}).`);
+      setError({ message: (await reply.text()) || `Request failed (${reply.status}).`, setup: reply.status === 500 });
     } catch {
-      setError("Couldn't reach Funtown.");
+      setError({ message: "Couldn't reach Funtown.", setup: false });
     }
     setPending(false);
   }
@@ -110,7 +114,8 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
         <button type="button" className="start" disabled={pending || wait !== undefined} onClick={() => void start()}>Start</button>
         <span className={`wait${wait === undefined ? " ok" : ""}`}>{wait ?? "Cmd+Enter in the prompt starts too"}</span>
       </div>
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && <p role="alert" className="error">{error.message}</p>}
+      {error?.setup && <p className="hint">{SETUP_HINT}</p>}
     </div>
   );
 }
@@ -167,7 +172,7 @@ export function WhatNext({ house, now, onClose }: { house: House; now: number; o
         <ol>{rows.map(item)}</ol>
       )}
       {loaded?.problem && <p className="problem">{loaded.problem}</p>}
-      <p className="from">From ~/.funtown/recipes.json, written by you or your workflow.</p>
+      <p className="from">From {loaded?.file ?? "your recipes file"}, written by you or your workflow.</p>
     </aside>
   );
 }

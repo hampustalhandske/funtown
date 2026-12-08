@@ -2,9 +2,9 @@ import { expect, it } from "vitest";
 import { leadsOf, listed, listedBg, realDir, start, townWhere, postPage } from "./helpers.ts";
 
 /** A server with one house (a listed session) in a real folder. */
-async function withHouse() {
+async function withHouse(options: { unlistedMs?: number } = {}) {
   const cwd = realDir();
-  const s = await start({ statusLine: "/my/line.sh" }); // which a run must not get
+  const s = await start({ statusLine: "/my/line.sh", ...options }); // which a run must not get
   s.fake.list([listed("s1", cwd)]);
   await townWhere(s.url, (t) => leadsOf(t).length === 1);
   return { ...s, cwd };
@@ -124,6 +124,21 @@ it("a_started_recipe_shows_on_its_lead_until_the_session_leaves_the_list", async
   s.fake.list([listed("s1", s.cwd), entry]);
   const back = await townWhere(s.url, (t) => leadsOf(t).length === 2);
   expect(leadsOf(back).find((l) => l.shortId === run.shortId)?.started).toBeUndefined();
+});
+
+it("a_start_whose_session_is_never_listed_is_forgotten_after_unlistedMs", async () => {
+  // Catches a start kept for ever when its session never appears, then shown on an unrelated session that gets the same short id.
+  const s = await withHouse({ unlistedMs: 200 });
+  s.fake.unlistedBg();
+  const sent = Date.now();
+  const res = await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", recipe: "Plan", model: "opus" });
+  expect(res.status).toBe(201);
+  const { id } = (await res.json()) as { id: string };
+  // A list the town applied after the expiry has run the expiry.
+  await townWhere(s.url, (t) => (t.listedAt ?? 0) > sent + 200, 10_000);
+  s.fake.list([listed("s1", s.cwd), listedBg(id, s.cwd)]);
+  const town = await townWhere(s.url, (t) => leadsOf(t).length === 2);
+  expect(leadsOf(town).find((l) => l.shortId === id)?.started).toBeUndefined();
 });
 
 it("a_run_without_a_recipe_sets_no_started_line", async () => {

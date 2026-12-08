@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { OLD_PHASE_MS } from "../../web/src/phase-words.ts";
-import { blanksOf, fillPrompt, orderRows, startWait, type Recipe } from "../../web/src/recipes.ts";
+import type { Recipe } from "../../server/recipes.ts";
+import { blanksOf, fillPrompt, orderRows, startWait } from "../../web/src/recipes.ts";
 
 const NOW = 10 * OLD_PHASE_MS;
 const fresh = (phase: string, over: { at?: number } = {}) => ({ phase, at: NOW - 1000, ...over });

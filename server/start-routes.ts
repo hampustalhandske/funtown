@@ -1,16 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { startBackground, stopBackground } from "./agents.ts";
 import type { LogError } from "./errors.ts";
-import { readRecipes } from "./recipes.ts";
+import { MAX_LABEL, promptProblem, readRecipes } from "./recipes.ts";
 import { MODELS, type Lead, type Model } from "./types.ts";
 
-const MAX_PROMPT = 16 * 1024;
-const MAX_RECIPE = 60;
 const text = { "content-type": "text/plain; charset=utf-8" };
 
 /** What the routes take from the server: the page's body readers, the start folders, the town, the logger and the `claude` settings. */
 export interface StartRoutesDeps {
-  /** True when `given` is the page's token. */
   tokenOk: (given: unknown) => boolean;
   /** The recipes file's path; none means no recipes. */
   recipes: string | undefined;
@@ -27,7 +24,6 @@ export interface StartRoutesDeps {
     noteStart: (shortId: string, started: NonNullable<Lead["started"]>) => void;
   };
   logError: LogError;
-  /** The `claude` command. */
   claude: string;
   /** The status line command a started lead runs, split into words. */
   statusLine: string[];
@@ -101,17 +97,14 @@ export function createStartRoutes(deps: StartRoutesDeps) {
       if (
         typeof cwd !== "string" || typeof prompt !== "string" ||
         (where !== "house" && where !== "run") || !modelOk(model) || !modelOk(agentsModel) ||
-        (recipe !== undefined && (typeof recipe !== "string" || recipe.length < 1 || recipe.length > MAX_RECIPE))
+        (recipe !== undefined && (typeof recipe !== "string" || recipe.length < 1 || recipe.length > MAX_LABEL))
       ) {
         res.writeHead(400).end();
         return true;
       }
-      let problem: string | undefined;
-      if (prompt.trim() === "") problem = "The prompt is empty.";
-      else if (Buffer.byteLength(prompt) > MAX_PROMPT) problem = "The prompt is over 16 KB.";
-      else if (prompt.startsWith("-")) problem = "The prompt can't start with -.";
+      const problem = promptProblem(prompt);
       if (problem) {
-        res.writeHead(400, text).end(problem);
+        res.writeHead(400, text).end(`The prompt ${problem}.`);
         return true;
       }
       if (!startCwds().includes(cwd)) {

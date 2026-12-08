@@ -28,4 +28,5 @@
 .what-next .wait { font-size: 0.8rem; color: #b0363b; }
 .what-next .wait.ok { color: var(--muted); }
 .what-next .error, .what-next .problem { margin: 0.4rem 0 0; font-size: 0.85rem; color: #b0363b; overflow-wrap: anywhere; }
-.what-next .from { margin: 0.6rem 0 0; font-size: 0.75rem; color: var(--muted); }
+.what-next .hint { margin: 0.3rem 0 0; font-size: 0.85rem; color: var(--muted); }
+.what-next .from { margin: 0.6rem 0 0; font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }

@@ -197,9 +197,7 @@ function Settings({ town, muted, onMute, open, onClose }: SettingsProps) {
 /** The town page: the village in one canvas, a row of icon buttons, panels on demand, and a hidden list for screen readers. */
 export function TownPage() {
   const [town, restarted, lostAt] = useTown();
-  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
-  const [settings, setSettings] = useState(false);
-  const closeSettings = useCallback(() => setSettings(false), []);
+  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop } = useSelection(town, lostAt);
   const lost = fog?.why === "lost";
   // The house the keys last reached: it shows its name plate, as a hover does. Gone with its house.
   const [marked, setMarked] = useState<string | null>(null);
@@ -287,11 +285,11 @@ export function TownPage() {
       if (steward && index.characters.has(steward)) {
         setSelection({ lead: steward, id: steward, review: ready?.letter === undefined ? undefined : { pr: number, letter: ready.letter } });
       } else if (parcel) {
-        setSettings(false);
+        closeSettings();
         openPr(cwd, number);
       }
     },
-    [index, setSelection, openPr],
+    [index, setSelection, openPr, closeSettings],
   );
 
   /** Opens what `p` stands for: a character's panel, a parcel's review panel, letter or PR, a building's classroom. */
@@ -358,10 +356,7 @@ export function TownPage() {
           aria-label="Settings"
           title="Settings"
           aria-expanded={settings}
-          onClick={() => {
-            if (!settings) closeNext();
-            setSettings(!settings);
-          }}>
+          onClick={toggleSettings}>
           {ICONS.settings}
         </button>
       </nav>

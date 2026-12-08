@@ -128,8 +128,8 @@ export async function listAgents(claude: string): Promise<Listed[]> {
  * A lead has no worktree and its status line also runs `statusLine` (see `leadSettings`); it is
  * empty, or starts with `prompt` as its first message. A run has only a `prompt` and gets its
  * own worktree, Claude Code's default isolation. The prompt is always the last argument, one word.
- * `model` adds `--model`; `agentsModel` adds `CLAUDE_CODE_SUBAGENT_MODEL` and its `_FORCE` to the
- * `--settings` argument's `env`, which then also exists for a run. The call may take `ms`.
+ * `agentsModel` is forced on the subagents through the `--settings` argument's `env`, so a run then
+ * gets that argument too. The call may take `ms`.
  */
 export async function startBackground(
   claude: string,

@@ -1,18 +1,27 @@
 import { readIfExists } from "./files.ts";
 import { isObject } from "./json.ts";
 
-const MAX_LABEL = 60;
+/** The most characters a recipe's label (and the recipe name `/runs` is given) may have. */
+export const MAX_LABEL = 60;
 const MAX_PROMPT = 16 * 1024;
 
-/**
- * One recipe of the recipes file. The page mirrors this shape in `web/src/recipes.ts`.
- * An absent `where` stays absent and means "run".
- */
+/** What is wrong with `prompt`, worded to follow "The prompt ", or undefined when it can start a run: empty, over 16 KB, or starting with `-` (it would read as an option). */
+export function promptProblem(prompt: string): string | undefined {
+  if (prompt.trim() === "") return "is empty";
+  if (Buffer.byteLength(prompt) > MAX_PROMPT) return "is over 16 KB";
+  if (prompt.startsWith("-")) return "can't start with -";
+  return undefined;
+}
+
+/** One recipe of the recipes file, as `GET /recipes` gives it. */
 export type Recipe = {
   label: string;
   prompt: string;
+  /** Where it starts; absent means "run" (its own worktree). */
   where?: "house" | "run";
+  /** Phase names it fits. */
   phases?: string[];
+  /** The agents it says it sends, shown as written. */
   sends?: string[];
 };
 
@@ -42,14 +51,11 @@ export function parseRecipes(text: string, file: string): Recipes {
     }
     const { label, prompt, where, phases, sends } = entry;
     const name = typeof label === "string" ? label.trim() : "";
+    const wrong = typeof prompt === "string" ? promptProblem(prompt) : "is empty";
     if (name.length < 1 || name.length > MAX_LABEL) {
       notes.push(`${at} dropped, its label isn't 1 to ${MAX_LABEL} characters`);
-    } else if (typeof prompt !== "string" || prompt.trim() === "") {
-      notes.push(`${at} dropped, its prompt is empty`);
-    } else if (Buffer.byteLength(prompt) > MAX_PROMPT) {
-      notes.push(`${at} dropped, its prompt is over 16 KB`);
-    } else if (prompt.startsWith("-")) {
-      notes.push(`${at} dropped, its prompt starts with -`);
+    } else if (typeof prompt !== "string" || wrong) {
+      notes.push(`${at} dropped, its prompt ${wrong}`);
     } else if (where !== undefined && where !== "house" && where !== "run") {
       notes.push(`${at} dropped, its where isn't "house" or "run"`);
     } else {
@@ -66,13 +72,13 @@ export function parseRecipes(text: string, file: string): Recipes {
   return notes.length === 0 ? { recipes } : { recipes, problem: `${file}: ${notes.join("; ")}.` };
 }
 
-/** The recipes in the file at `path`, read fresh; no file gives no recipes and no problem, one that can't be read gives a problem. */
-export function readRecipes(path: string): Recipes {
+/** The recipes in the file at `path`, read fresh, with `file` naming it; no file gives no recipes and no problem, one that can't be read gives a problem. */
+export function readRecipes(path: string): Recipes & { file: string } {
   let text: string | undefined;
   try {
     text = readIfExists(path);
   } catch (err) {
-    return { recipes: [], problem: `Couldn't read ${path}: ${(err as Error).message}` };
+    return { recipes: [], problem: `Couldn't read ${path}: ${(err as Error).message}`, file: path };
   }
-  return text === undefined ? { recipes: [] } : parseRecipes(text, path);
+  return { ...(text === undefined ? { recipes: [] } : parseRecipes(text, path)), file: path };
 }
