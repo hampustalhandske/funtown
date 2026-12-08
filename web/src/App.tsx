@@ -15,6 +15,7 @@ import { funtownToken } from "./token.ts";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
+import { WhatNext } from "./WhatNext.tsx";
 
 // The terminal and the reply box load with the page, so Show terminal never waits on a download.
 // Only the letters' Markdown renderer is lazy, which keeps it out of the first page load.
@@ -332,6 +333,7 @@ function HouseCard({
   open,
   onSelect,
   onNew,
+  onNext,
   notice,
 }: {
   house: House;
@@ -342,13 +344,13 @@ function HouseCard({
   open: Open;
   onSelect: Select;
   onNew: (cwd: string) => Promise<Failure | null>;
+  /** Opens the What next pane of this house. */
+  onNext: () => void;
   notice?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [shell, setShell] = useState(false);
-  const [runOpen, setRunOpen] = useState(false);
-  const [prompt, setPrompt] = useState("");
   const [failed, setFailed] = useState(false);
   /** Clears the last error, runs `fn`, shows its failure, and flags a 500 so the setup hint can appear. */
   async function attempt(fn: () => Promise<Failure | null>) {
@@ -362,15 +364,6 @@ function HouseCard({
   async function start() {
     setPending(true);
     await attempt(() => onNew(house.cwd));
-    setPending(false);
-  }
-  async function run(event: FormEvent) {
-    event.preventDefault();
-    setPending(true);
-    if (!(await attempt(() => post("/runs", { cwd: house.cwd, prompt }, [201])))) {
-      setPrompt("");
-      setRunOpen(false);
-    }
     setPending(false);
   }
   async function closeShell() {
@@ -421,8 +414,8 @@ function HouseCard({
       <button type="button" onClick={start} disabled={pending}>
         New session
       </button>
-      <button type="button" aria-expanded={runOpen} onClick={() => setRunOpen(!runOpen)}>
-        Background run
+      <button type="button" onClick={onNext}>
+        Next step...
       </button>
       <button type="button" role="tab" aria-selected={shell} onClick={() => setShell(!shell)}>
         Shell
@@ -431,12 +424,6 @@ function HouseCard({
         <button type="button" onClick={remove}>
           Remove project
         </button>
-      )}
-      {runOpen && (
-        <form className="run" onSubmit={run}>
-          <textarea aria-label="Prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-          <button type="submit" disabled={pending || prompt.trim() === ""}>Start run</button>
-        </form>
       )}
       {shell && (
         <div role="tabpanel" aria-label="Shell">
@@ -641,15 +628,26 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
 export function useSelection(town: Town | null, lostAt: number | null) {
   const [selection, setSelectionOnly] = useState<{ lead: string; id: string; review?: Review } | null>(null);
   const [prTarget, setPrTarget] = useState<PrTarget | null>(null);
-  // One pane at a time: a character's panel and a PR's pane replace each other. `setSelectionOnly` leaves the PR pane be.
+  const [nextCwd, setNextCwd] = useState<string | null>(null);
+  // One pane at a time: a character's panel, a PR's pane and a house's What next pane replace each other. `setSelectionOnly` leaves the others be.
   const setSelection = useCallback((next: { lead: string; id: string; review?: Review } | null) => {
     setSelectionOnly(next);
-    if (next) setPrTarget(null);
+    if (next) {
+      setPrTarget(null);
+      setNextCwd(null);
+    }
   }, []);
   const openPr = useCallback((cwd: string, number: number) => {
     setSelectionOnly(null);
+    setNextCwd(null);
     setPrTarget({ cwd, number });
   }, []);
+  const openNext = useCallback((cwd: string) => {
+    setSelectionOnly(null);
+    setPrTarget(null);
+    setNextCwd(cwd);
+  }, []);
+  const closeNext = useCallback(() => setNextCwd(null), []);
   const closePr = useCallback(() => setPrTarget(null), []);
   const onClose = useCallback(() => setSelectionOnly(null), []);
   const lead = selection ? town?.houses.flatMap((house) => house.leads).find((l) => l.id === selection.lead) : undefined;
@@ -666,6 +664,11 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   useEffect(() => {
     if (town && prTarget && !pr) setPrTarget(null);
   }, [town, prTarget, pr]);
+  // The What next pane follows the town: its house gone closes it.
+  const next = nextCwd ? town?.houses.find((h) => h.cwd === nextCwd) : undefined;
+  useEffect(() => {
+    if (town && nextCwd && !next) setNextCwd(null);
+  }, [town, nextCwd, next]);
   /** The open pane's key in the urgency list: a character's `lead/id` or a PR's `<cwd>#<number>`; null with none open. */
   const current = selection ? `${selection.lead}/${selection.id}` : prTarget && `${prTarget.cwd}#${prTarget.number}`;
   // The page's clock, judging every frame by the time it arrives; the pages and their panes take it from here.
@@ -680,7 +683,7 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   }, [setSelection, openPr]);
   // While the page has lost the server nothing alerts; what the list held before stays "seen", so it doesn't alert again on return.
   const { toasts, drop } = useAlerts(waiting, town !== null && lostAt === null, muted, openWaiting);
-  return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, current, toasts, drop };
+  return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop };
 }
 
 /** The key `#need=<key>` in the page's address names, or null when the address holds none ("" when it can't be decoded). */
@@ -740,7 +743,7 @@ function hashedHouse(): string {
 /** The town page: one house per project, its leads and their subagents, with a list of everyone waiting for you. */
 export function App() {
   const [town, restarted, lostAt] = useTown();
-  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, current, toasts, drop } = useSelection(town, lostAt);
+  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openWaiting, "/");
   useNeedLink(town, waiting, openWaiting);
   // The selection when each New session was clicked; a session opens itself only if that is still it (or nothing is open).
@@ -836,12 +839,14 @@ export function App() {
             open={selection}
             onSelect={(leadId, id, review) => setSelection({ lead: leadId, id, review })}
             onNew={startSession}
+            onNext={() => openNext(house.cwd)}
             notice={missing.includes(house.cwd) ? "The new session didn't appear." : undefined}
           />
         ))}
       </main>
       {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} steward={stewardOf(town)} review={selection?.review} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}
       <Toasts
         toasts={toasts}

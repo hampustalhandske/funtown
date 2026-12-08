@@ -44,6 +44,8 @@ export default defineConfig({
       SHELL: fake.shell,
       FUNTOWN_PROJECTS: join(E2E_FAKE_DIR, "projects.json"),
       FUNTOWN_AVATAR: join(E2E_FAKE_DIR, "avatar.json"),
+      // What next's recipes: the specs write this file, never the home folder's.
+      FUNTOWN_RECIPES: join(E2E_FAKE_DIR, "recipes.json"),
     },
     reuseExistingServer: false,
   },

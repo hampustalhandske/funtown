@@ -1,0 +1,31 @@
+/* The What next pane: one look on the town and in the plain list. It is a .panel, which each page places on the right. */
+.panel.what-next { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --amber: #f0c26a;
+  width: min(30rem, calc(100vw - 2rem)); overflow: auto; display: block; color: var(--ink); font-size: 15px; line-height: 1.35; }
+.what-next h2 { margin: 0 2.5rem 0.4rem 0; }
+.what-next h3 { margin: 0.7rem 0 0.25rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.what-next ol { list-style: none; margin: 0; padding: 0; }
+.what-next li { margin-bottom: 0.35rem; border: 1.5px solid var(--edge); border-radius: 0.55rem; background: #fff; }
+.what-next li.on { border-color: var(--ink); box-shadow: 0 0 0 3px var(--amber); }
+.what-next .pick { display: block; width: 100%; box-sizing: border-box; padding: 0.35rem 0.55rem; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
+.what-next .pick kbd { min-width: 0; margin-right: 0.3rem; padding: 0 0.3rem; font-size: 0.72rem; line-height: 1.3; }
+.what-next .label { font-weight: 700; }
+.what-next .meta { display: block; margin: 0.1rem 0 0 1.5rem; font-size: 0.8rem; color: var(--muted); }
+.what-next .where { margin-right: 0.3rem; padding: 0 0.4rem; border-radius: 0.6rem; font-size: 0.72rem; color: var(--ink); }
+.what-next .where.house { background: #e3efdf; }
+.what-next .where.run { background: #dbe7ff; }
+.what-next .detail { padding: 0 0.55rem 0.5rem 2rem; }
+.what-next .blank { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0; font-size: 0.8rem; color: var(--muted); }
+.what-next .blank input { flex: 1; min-width: 0; box-sizing: border-box; padding: 0.15rem 0.4rem; font: inherit; font-size: 0.85rem; color: var(--ink); background: #fff; border: 1.5px solid #bbb; border-radius: 0.4rem; }
+.what-next .blank input:disabled { background: #eee; color: #999; }
+.what-next .prompt { display: block; margin-top: 0.4rem; font-size: 0.8rem; color: var(--muted); }
+.what-next textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 0.15rem; padding: 0.35rem 0.5rem; font: 0.8rem/1.35 ui-monospace, Menlo, monospace; color: var(--ink); background: #fff; border: 1.5px solid #999; border-radius: 0.4rem; resize: vertical; }
+.what-next .choices { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.4rem; font-size: 0.85rem; }
+.what-next select { font: inherit; font-size: 0.85rem; }
+.what-next .starts { margin: 0.35rem 0 0; font-size: 0.8rem; color: var(--muted); }
+.what-next .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.4rem; }
+.what-next .start { padding: 0.15rem 1rem; font: inherit; font-weight: 700; color: var(--ink); background: var(--amber); border: 2px solid var(--ink); border-radius: 0.5rem; cursor: pointer; }
+.what-next .start:disabled { color: #888; background: #ddd; border-color: #aaa; cursor: default; }
+.what-next .wait { font-size: 0.8rem; color: #b0363b; }
+.what-next .wait.ok { color: var(--muted); }
+.what-next .error, .what-next .problem { margin: 0.4rem 0 0; font-size: 0.85rem; color: #b0363b; overflow-wrap: anywhere; }
+.what-next .from { margin: 0.6rem 0 0; font-size: 0.75rem; color: var(--muted); }
