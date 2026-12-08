@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "n
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { TownState, type HookEvent } from "./town.ts";
 import type { Letter, Town } from "./types.ts";
-import { checkVersion, execFileAsync, listAgents, startBackground, stopBackground, type Listed } from "./agents.ts";
+import { checkVersion, execFileAsync, listAgents, type Listed } from "./agents.ts";
 import { createTerminals, isSize } from "./terminal.ts";
 import { createHolds } from "./holds.ts";
 import { describe, serverLogger } from "./errors.ts";
@@ -18,6 +18,7 @@ import { createMerged } from "./merged.ts";
 import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
 import { createRecorder } from "./recorder.ts";
+import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../web/dist/", import.meta.url));
@@ -68,7 +69,6 @@ const defaultRun = async (file: string, args: string[]) => {
 
 const MAX_PAGE_BODY = 64 * 1024;
 const MAX_REASON = 1_000;
-const MAX_PROMPT = 16 * 1024;
 
 /** The command that brings a lead's terminal to the front, or null for an unknown terminal. */
 function jumpCommand(termProgram: string | null, tty: string | null): [string, string[]] | null {
@@ -530,6 +530,7 @@ export async function startServer(opts: {
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; ` +
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
   const text = { "content-type": "text/plain; charset=utf-8" };
+  const startRoutes = createStartRoutes({ pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs });
 
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
@@ -642,74 +643,7 @@ export async function startServer(opts: {
       return;
     }
 
-    if (req.method === "POST" && path === "/sessions") {
-      const cwd = await pageField(req, res, "cwd");
-      if (cwd === null) return;
-      if (!startCwds().includes(cwd)) {
-        res.writeHead(404).end();
-        return;
-      }
-      try {
-        const id = await startBackground(claude, cwd, { statusLine }, startMs);
-        res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
-      } catch (err) {
-        logError("start session", err, cwd);
-        res.writeHead(500, text).end(`Couldn't start a session: ${(err as Error).message}`);
-      }
-      return;
-    }
-
-    if (req.method === "POST" && path === "/sessions/stop") {
-      const leadId = await pageField(req, res, "lead");
-      if (leadId === null) return;
-      const lead = town.lead(leadId);
-      if (!lead) {
-        res.writeHead(404).end();
-        return;
-      }
-      if (lead.shortId === null) {
-        res.writeHead(409, text).end("Funtown can only close a background session.");
-        return;
-      }
-      try {
-        await stopBackground(claude, lead.shortId);
-        res.writeHead(204).end();
-      } catch (err) {
-        logError("stop session", err, town.cwds().get(lead.id));
-        res.writeHead(500, text).end(`Couldn't close the session: ${(err as Error).message}`);
-      }
-      return;
-    }
-
-    if (req.method === "POST" && path === "/runs") {
-      const body = await pageBody(req, res);
-      if (body === null) return;
-      const { cwd, prompt } = body;
-      if (typeof cwd !== "string" || typeof prompt !== "string") {
-        res.writeHead(400).end();
-        return;
-      }
-      let problem: string | undefined;
-      if (prompt.trim() === "") problem = "The prompt is empty.";
-      else if (Buffer.byteLength(prompt) > MAX_PROMPT) problem = "The prompt is over 16 KB.";
-      else if (prompt.startsWith("-")) problem = "The prompt can't start with -.";
-      if (problem) {
-        res.writeHead(400, text).end(problem);
-        return;
-      }
-      if (!startCwds().includes(cwd)) {
-        res.writeHead(404).end();
-        return;
-      }
-      try {
-        const id = await startBackground(claude, cwd, { prompt }, startMs);
-        res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
-      } catch (err) {
-        logError("start run", err, cwd);
-        res.writeHead(500, text).end(`Couldn't start a run: ${(err as Error).message}`);
-      }
-      return;
-    }
+    if (await startRoutes(req, res, path)) return;
 
     if (req.method === "POST" && path === "/projects") {
       const given = await pageField(req, res, "cwd");
