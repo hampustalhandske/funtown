@@ -7,6 +7,9 @@ export type Station = (typeof STATIONS)[number];
  */
 export const WAITING_ON = "waiting on ";
 export type Stage = "working" | "needs_you" | "done";
+/** A model a start may name, as `claude --model` and `CLAUDE_CODE_SUBAGENT_MODEL` take it; no model means Claude Code's own choice ("Standard"). */
+export const MODELS = ["opus", "sonnet", "haiku"] as const;
+export type Model = (typeof MODELS)[number];
 export type Character = {
   id: string;
   name: string;
@@ -85,6 +88,11 @@ export type Lead = Character & {
   phase?: NonNullable<House["phase"]>;
   /** True while the newest of the session's events (its own or a subagent's) that carries a `permission_mode` says "plan"; absent otherwise and after a restart until such an event. */
   plan?: true;
+  /**
+   * What the start that gave this session said: the recipe's label and the models chosen (absent = Standard). Only on a session
+   * started through `POST /runs` with a `recipe`; kept in memory, so it is gone once the session leaves the list and after a restart.
+   */
+  started?: { recipe: string; model?: Model; agentsModel?: Model };
 };
 /** An open pull request of a house's project. */
 export type Parcel = {

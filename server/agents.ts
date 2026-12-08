@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { shellQuote } from "./shell-quote.ts";
-import type { Town } from "./types.ts";
+import type { Model, Town } from "./types.ts";
 
 export const execFileAsync = promisify(execFile);
 
@@ -125,12 +125,26 @@ export async function listAgents(claude: string): Promise<Listed[]> {
 
 /**
  * Starts `claude --bg` in `cwd` and gives the short id it prints; rejects with the reason.
- * A lead is an empty session with no worktree, whose status line also runs `statusLine` (see
- * `leadSettings`); a run gets its `prompt` (one argument) in its own worktree, Claude Code's
- * default isolation. The call may take `ms`.
+ * A lead has no worktree and its status line also runs `statusLine` (see `leadSettings`); it is
+ * empty, or starts with `prompt` as its first message. A run has only a `prompt` and gets its
+ * own worktree, Claude Code's default isolation. The prompt is always the last argument, one word.
+ * `model` adds `--model`; `agentsModel` adds `CLAUDE_CODE_SUBAGENT_MODEL` and its `_FORCE` to the
+ * `--settings` argument's `env`, which then also exists for a run. The call may take `ms`.
  */
-export async function startBackground(claude: string, cwd: string, as: { statusLine: string[] } | { prompt: string }, ms: number): Promise<string> {
-  const out = await run(claude, "prompt" in as ? ["--bg", as.prompt] : ["--bg", "--settings", JSON.stringify(leadSettings(as.statusLine))], cwd, ms);
+export async function startBackground(
+  claude: string,
+  cwd: string,
+  as: { statusLine: string[]; prompt?: string } | { prompt: string },
+  ms: number,
+  { model, agentsModel }: { model?: Model; agentsModel?: Model } = {},
+): Promise<string> {
+  const settings = "statusLine" in as ? leadSettings(as.statusLine) : {};
+  const withEnv = agentsModel ? { ...settings, env: { CLAUDE_CODE_SUBAGENT_MODEL: agentsModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" } } : settings;
+  const args = ["--bg"];
+  if (model) args.push("--model", model);
+  if (Object.keys(withEnv).length > 0) args.push("--settings", JSON.stringify(withEnv));
+  if (as.prompt !== undefined) args.push(as.prompt);
+  const out = await run(claude, args, cwd, ms);
   const id = /\b[0-9a-f]{8}\b/.exec(out)?.[0];
   if (!id) throw new Error(`claude --bg printed no session id: ${out.trim()}`);
   return id;

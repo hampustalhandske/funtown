@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { startBackground, stopBackground } from "./agents.ts";
 import type { LogError } from "./errors.ts";
-import type { Lead } from "./types.ts";
+import { MODELS, type Lead, type Model } from "./types.ts";
 
 const MAX_PROMPT = 16 * 1024;
+const MAX_RECIPE = 60;
 const text = { "content-type": "text/plain; charset=utf-8" };
 
 /** What the routes take from the server: the page's body readers, the start folders, the town, the logger and the `claude` settings. */
@@ -17,6 +18,8 @@ export interface StartRoutesDeps {
   town: {
     lead: (sessionId: string) => Lead | undefined;
     cwds: () => ReadonlyMap<string, string>;
+    /** Remembers what a start with a recipe said, for the lead that gets this short id. */
+    noteStart: (shortId: string, started: NonNullable<Lead["started"]>) => void;
   };
   logError: LogError;
   /** The `claude` command. */
@@ -29,7 +32,8 @@ export interface StartRoutesDeps {
 
 /**
  * The routes that start and stop sessions: `POST /sessions` starts a lead in a start folder,
- * `POST /sessions/stop` closes a background lead and `POST /runs` starts a run with a prompt.
+ * `POST /sessions/stop` closes a background lead and `POST /runs` starts a run (or, with `where: "house"`, a lead)
+ * with a prompt, the models it names and the recipe it came from.
  * Gives a handler that answers a request for one of them and returns true, or returns false
  * for any other, leaving it unanswered.
  */
@@ -81,8 +85,13 @@ export function createStartRoutes(deps: StartRoutesDeps) {
     if (path === "/runs") {
       const body = await pageBody(req, res);
       if (body === null) return true;
-      const { cwd, prompt } = body;
-      if (typeof cwd !== "string" || typeof prompt !== "string") {
+      const { cwd, prompt, where = "run", model, agentsModel, recipe } = body;
+      const modelOk = (m: unknown) => m === undefined || (MODELS as readonly unknown[]).includes(m);
+      if (
+        typeof cwd !== "string" || typeof prompt !== "string" ||
+        (where !== "house" && where !== "run") || !modelOk(model) || !modelOk(agentsModel) ||
+        (recipe !== undefined && (typeof recipe !== "string" || recipe.length < 1 || recipe.length > MAX_RECIPE))
+      ) {
         res.writeHead(400).end();
         return true;
       }
@@ -99,7 +108,9 @@ export function createStartRoutes(deps: StartRoutesDeps) {
         return true;
       }
       try {
-        const id = await startBackground(claude, cwd, { prompt }, startMs);
+        const models = { model: model as Model | undefined, agentsModel: agentsModel as Model | undefined };
+        const id = await startBackground(claude, cwd, where === "house" ? { statusLine, prompt } : { prompt }, startMs, models);
+        if (recipe !== undefined) town.noteStart(id, { recipe, ...(models.model && { model: models.model }), ...(models.agentsModel && { agentsModel: models.agentsModel }) });
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start run", err, cwd);

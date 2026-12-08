@@ -465,6 +465,12 @@ function endOf(code: number, lastLine: string): { failed: string } | "detached" 
   return { failed: unknown };
 }
 
+/** The started line of a lead's panel: the recipe, then the model each part ran on ("Standard" when none was chosen). */
+function startedWords({ recipe, model, agentsModel }: NonNullable<Lead["started"]>): string {
+  const name = (m?: string) => (m ? m[0].toUpperCase() + m.slice(1) : "Standard");
+  return `${recipe} · Run on ${name(model)} · Agents on ${name(agentsModel)}`;
+}
+
 /**
  * Details of one character of `lead` in `house`: stage, need, its cards, a steward's `review` fetched by its letter id
  * (so a later letter never hides it), its letters, its subagents (for a lead) and a button that focuses its terminal.
@@ -558,6 +564,7 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
               {character.tags?.map((tag) => <span key={tag} className="badge tag">{tag}</span>)}
             </p>
           )}
+          {character.id === lead.id && lead.started && <p className="started">{startedWords(lead.started)}</p>}
           {character.id === lead.id && <Overlaps overlaps={lead.overlaps} />}
           <Cards lead={lead} house={house} cards={cards} steward={steward} only={character.id} pane onLetter={() => column.current?.querySelector(".letters")?.scrollIntoView({ block: "nearest" })} />
           {character.id === lead.id && lead.subagents.length > 0 && (

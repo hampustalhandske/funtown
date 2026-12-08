@@ -125,6 +125,27 @@ test("equal_subagent_ids_under_two_leads_open_the_right_panel", async ({ page })
   await expect.poll(() => jumps).toEqual([{ lead: "b" }]);
 });
 
+test("a_started_lead_shows_its_recipe_and_models_in_its_panel_and_no_other_lead_does", async ({ page }) => {
+  const started = { recipe: "Plan the next ticket", model: "opus" };
+  const lead = { ...town.houses[1].leads[0], id: "s3", name: "lead-3", started };
+  const both = { ...lead, id: "s4", name: "lead-4", started: { recipe: "Review", model: "sonnet", agentsModel: "haiku" } };
+  await open(page, { status: 204 }, { ...town, houses: [town.houses[0], { ...town.houses[1], leads: [...town.houses[1].leads, lead, both] }] });
+  const panelOf = async (name: string) => {
+    await page.locator('section[aria-label="other-app"] .character').filter({ hasText: name }).click();
+    return page.getByRole("dialog", { name: `${name} details` });
+  };
+  const first = await panelOf("lead-3");
+  await expect(first.locator(".started")).toHaveText("Plan the next ticket · Run on Opus · Agents on Standard");
+  await page.keyboard.press("Escape");
+  const second = await panelOf("lead-4");
+  await expect(second.locator(".started")).toHaveText("Review · Run on Sonnet · Agents on Haiku");
+  await page.keyboard.press("Escape");
+  const plain = await panelOf("lead-2");
+  await expect(plain).toBeVisible();
+  await expect(plain.locator(".started")).toHaveCount(0);
+  await expect(plain).not.toContainText("Run on");
+});
+
 test("a_new_session_does_not_take_over_a_panel_opened_after_it_was_started", async ({ page }) => {
   const claude = { version: "2.1.325", problems: [] };
   const stream = await open(page);

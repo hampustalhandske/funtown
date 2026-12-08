@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { leadsOf, listed, realDir, start, townWhere, postPage } from "./helpers.ts";
+import { leadsOf, listed, listedBg, realDir, start, townWhere, postPage } from "./helpers.ts";
 
 /** A server with one house (a listed session) in a real folder. */
 async function withHouse() {
@@ -49,4 +49,86 @@ it("runs_gets_500_with_a_text_reason_when_claude_bg_fails", async () => {
   expect(res.status).toBe(500);
   expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
   expect((await res.text()).length).toBeGreaterThan(0);
+});
+
+const ENV = (m: string) => ({ CLAUDE_CODE_SUBAGENT_MODEL: m, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" });
+
+/** The one `--bg` call's argv with its `--settings` word parsed, so a test reads the JSON and not its text. */
+function onlyCall(s: { fake: { started(): { argv: string[] }[] } }) {
+  const [call, ...more] = s.fake.started();
+  expect(more).toEqual([]);
+  const at = call.argv.indexOf("--settings");
+  return { argv: call.argv, settings: at < 0 ? undefined : JSON.parse(call.argv[at + 1]) };
+}
+
+it("runs_where_run_with_a_model_adds_model_before_the_prompt_and_no_settings", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", where: "run", model: "opus" })).status).toBe(201);
+  expect(onlyCall(s).argv).toEqual(["--bg", "--model", "opus", "go"]);
+});
+
+it("runs_with_an_agents_model_puts_the_forced_env_pair_alone_in_settings_for_a_run", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", agentsModel: "haiku" })).status).toBe(201);
+  const { argv, settings } = onlyCall(s);
+  expect(settings).toEqual({ env: ENV("haiku") });
+  expect(argv).toEqual(["--bg", "--settings", JSON.stringify(settings), "go"]);
+});
+
+it("runs_where_house_starts_a_lead_in_the_folder_with_its_settings_and_the_prompt_last", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "/plan it; $HOME", where: "house" })).status).toBe(201);
+  const { argv, settings } = onlyCall(s);
+  expect(Object.keys(settings).sort()).toEqual(["statusLine", "worktree"]);
+  expect(settings.worktree).toEqual({ bgIsolation: "none" });
+  expect(settings.statusLine.command).toContain("funtown-status-line.ts");
+  expect(settings.statusLine.command).toContain("/my/line.sh");
+  expect(argv).toEqual(["--bg", "--settings", JSON.stringify(settings), "/plan it; $HOME"]);
+});
+
+it("runs_where_house_with_both_models_merges_env_into_the_lead_settings", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", where: "house", model: "sonnet", agentsModel: "opus" })).status).toBe(201);
+  const { argv, settings } = onlyCall(s);
+  expect(Object.keys(settings).sort()).toEqual(["env", "statusLine", "worktree"]);
+  expect(settings.env).toEqual(ENV("opus"));
+  expect(argv).toEqual(["--bg", "--model", "sonnet", "--settings", JSON.stringify(settings), "go"]);
+});
+
+it("runs_refuses_a_bad_where_model_agents_model_recipe_or_field_type_with_400_and_starts_nothing", async () => {
+  const s = await withHouse();
+  const bad: Record<string, unknown>[] = [
+    { where: "elsewhere" }, { where: "" }, { where: 1 }, { where: null },
+    { model: "fable" }, { model: "Opus" }, { model: "gpt" }, { model: 3 }, { model: null },
+    { agentsModel: "fable" }, { agentsModel: "" }, { agentsModel: ["opus"] },
+    { recipe: "" }, { recipe: "x".repeat(61) }, { recipe: 5 }, { recipe: null },
+  ];
+  for (const extra of bad) {
+    expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", ...extra })).status, JSON.stringify(extra)).toBe(400);
+  }
+  expect(s.fake.started()).toEqual([]);
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", recipe: "x".repeat(60), model: "haiku", agentsModel: "sonnet", where: "run" })).status).toBe(201);
+});
+
+it("a_started_recipe_shows_on_its_lead_until_the_session_leaves_the_list", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", recipe: "Plan", model: "opus" })).status).toBe(201);
+  const town = await townWhere(s.url, (t) => leadsOf(t).some((l) => l.kind === "background"));
+  const run = leadsOf(town).find((l) => l.kind === "background")!;
+  expect(run.started).toEqual({ recipe: "Plan", model: "opus" });
+  expect(leadsOf(town).find((l) => l.kind === "terminal")?.started).toBeUndefined();
+  // It leaves the list and, later, a session with that short id is listed again: the line is gone.
+  const entry = listedBg(run.id, s.cwd);
+  s.fake.list([listed("s1", s.cwd)]);
+  await townWhere(s.url, (t) => leadsOf(t).length === 1);
+  s.fake.list([listed("s1", s.cwd), entry]);
+  const back = await townWhere(s.url, (t) => leadsOf(t).length === 2);
+  expect(leadsOf(back).find((l) => l.shortId === run.shortId)?.started).toBeUndefined();
+});
+
+it("a_run_without_a_recipe_sets_no_started_line", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", model: "opus", agentsModel: "haiku" })).status).toBe(201);
+  const town = await townWhere(s.url, (t) => leadsOf(t).some((l) => l.kind === "background"));
+  expect(leadsOf(town).find((l) => l.kind === "background")).not.toHaveProperty("started");
 });
