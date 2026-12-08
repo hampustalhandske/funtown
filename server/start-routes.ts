@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { startBackground, stopBackground } from "./agents.ts";
 import type { LogError } from "./errors.ts";
+import { readRecipes } from "./recipes.ts";
 import { MODELS, type Lead, type Model } from "./types.ts";
 
 const MAX_PROMPT = 16 * 1024;
@@ -9,6 +10,10 @@ const text = { "content-type": "text/plain; charset=utf-8" };
 
 /** What the routes take from the server: the page's body readers, the start folders, the town, the logger and the `claude` settings. */
 export interface StartRoutesDeps {
+  /** True when `given` is the page's token. */
+  tokenOk: (given: unknown) => boolean;
+  /** The recipes file's path; none means no recipes. */
+  recipes: string | undefined;
   /** The JSON object body of a POST from the page, or null once it has answered 403, 400 or 413. */
   pageBody: (req: IncomingMessage, res: ServerResponse) => Promise<Record<string, unknown> | null>;
   /** The string `field` of a POST body from the page, or null once it has answered 403, 400 or 413. */
@@ -33,14 +38,20 @@ export interface StartRoutesDeps {
 /**
  * The routes that start and stop sessions: `POST /sessions` starts a lead in a start folder,
  * `POST /sessions/stop` closes a background lead and `POST /runs` starts a run (or, with `where: "house"`, a lead)
- * with a prompt, the models it names and the recipe it came from.
+ * with a prompt, the models it names and the recipe it came from; `GET /recipes` (page token alone) gives the recipes file's recipes.
  * Gives a handler that answers a request for one of them and returns true, or returns false
  * for any other, leaving it unanswered.
  */
 export function createStartRoutes(deps: StartRoutesDeps) {
-  const { pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs } = deps;
+  const { tokenOk, recipes, pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs } = deps;
 
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> => {
+    if (req.method === "GET" && path === "/recipes") {
+      if (!tokenOk(req.headers["x-funtown-token"])) res.writeHead(403).end();
+      else res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(recipes ? readRecipes(recipes) : { recipes: [] }));
+      return true;
+    }
+
     if (req.method !== "POST") return false;
 
     if (path === "/sessions") {

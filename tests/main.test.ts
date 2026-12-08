@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { crashArgs, errorLines, hold, houseAt, jsonLines, listed, mainEnv, pastes, post, postPage, pr, realDir, sleep, startMain, townWhere, until } from "./helpers.ts";
+import { crashArgs, errorLines, hold, houseAt, jsonLines, listed, mainEnv, pastes, post, postPage, pr, realDir, sleep, startMain, tokenOf, townWhere, until } from "./helpers.ts";
 import { expectLeadSettings } from "./lead-settings.ts";
 
 const MAIN = resolve(import.meta.dirname, "../server/main.ts");
@@ -224,4 +224,24 @@ it("the_recorder_file_is_under_funtown_in_the_home_it_runs_with_by_default", asy
 it("FUNTOWN_RECORDER_names_the_recorder_file_instead", async () => {
   const file = await mainRecording(() => join(realDir(), "mine.jsonl"), true);
   expect(jsonLines(file)).toEqual([expect.objectContaining({ event: "SessionStart", session: 1 })]);
+}, 15_000);
+
+/** The labels GET /recipes gives from a main started with HOME a temp folder, with the recipes file at `file(home)` (named by FUNTOWN_RECIPES when `named`). */
+async function mainRecipes(file: (home: string) => string, named: boolean) {
+  const m = mainEnv();
+  const path = file(m.home);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ recipes: [{ label: "From file", prompt: "go" }] }));
+  const main = startMain(MAIN, named ? { ...m.env, FUNTOWN_RECIPES: path } : m.env);
+  await main.running();
+  const res = await fetch(`${main.url()}/recipes`, { headers: { "x-funtown-token": await tokenOf(main.url()) } });
+  return ((await res.json()) as { recipes: { label: string }[] }).recipes.map((r) => r.label);
+}
+
+it("the_recipes_file_is_under_funtown_in_the_home_it_runs_with_by_default", async () => {
+  expect(await mainRecipes((home) => join(home, ".funtown", "recipes.json"), false)).toEqual(["From file"]);
+}, 15_000);
+
+it("FUNTOWN_RECIPES_names_the_recipes_file_instead", async () => {
+  expect(await mainRecipes(() => join(realDir(), "mine.json"), true)).toEqual(["From file"]);
 }, 15_000);

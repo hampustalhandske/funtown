@@ -140,7 +140,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * spaces = none), which each lead and the steward started here runs. `recorder` (a path) is the
  * opt-in recorder's file: while it exists, each `/events` post from a session in an added
  * project (not a `StatusLine`) appends one line of names to it (see `createRecorder`); the
- * server never creates it.
+ * server never creates it. `recipes` (a path) is the recipes file `GET /recipes` (page token)
+ * reads on every call; the server never writes it.
  */
 export async function startServer(opts: {
   port: number;
@@ -166,6 +167,7 @@ export async function startServer(opts: {
   projects?: string;
   avatar?: string;
   recorder?: string;
+  recipes?: string;
   shell?: string;
   statusLine?: string;
 }): Promise<{ url: string; claude: Town["claude"]; close(): Promise<void> }> {
@@ -530,7 +532,7 @@ export async function startServer(opts: {
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; ` +
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
   const text = { "content-type": "text/plain; charset=utf-8" };
-  const startRoutes = createStartRoutes({ pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs });
+  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs });
 
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
