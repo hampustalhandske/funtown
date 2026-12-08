@@ -23,7 +23,7 @@ export default defineConfig({
   use: {
     baseURL: E2E_URL,
     launchOptions: { args: ["--use-angle=metal"] },
-    trace: process.env.CI ? { mode: "retain-on-failure", screenshots: false, snapshots: false, sources: false } : "off",
+    trace: process.env.CI ? { mode: "retain-on-failure", screenshots: true, snapshots: false, sources: false } : "off",
   },
   webServer: {
     command: "vite build && node server/main.ts",

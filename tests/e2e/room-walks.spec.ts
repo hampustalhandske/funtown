@@ -53,12 +53,17 @@ async function openStill(page: Page, initial: unknown) {
   return stream;
 }
 /** Lets the room's clock run `ms` in steps of 50, the pointer on `p` after each: whether `name`'s plate showed at some step. */
+const debugSteps: string[] = [];
 async function seenOnWhile(page: Page, p: { x: number; y: number; z: number }, name: string, ms: number) {
   let seen = false;
   for (let t = 0; t < ms; t += 50) {
     await page.clock.runFor(50);
     seen = (await plateAt(page, p, name)) || seen;
+    // Debug for the CI-only failure: what the page shows at each step.
+    debugSteps.push(`${t} ${await page.evaluate(() => `${document.body.style.cursor || "-"} [${[...document.querySelectorAll(".plate")].map((e) => e.textContent).join("|")}]`)}`);
   }
+  const steps = debugSteps.splice(0);
+  if (!seen) console.log(steps.join("\n"));
   return seen;
 }
 
