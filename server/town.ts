@@ -3,8 +3,8 @@ import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
 import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
-import type { Card, Character, House, Lead, Letter, Stage, Station, Town } from "./types.ts";
-import type { PhaseFile } from "./workflow.ts";
+import { WAITING_ON, type Card, type Character, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
+import { shownPhase, type PhaseFile } from "./workflow.ts";
 
 /** The hook payload fields the reducer reads. */
 export type HookEvent = {
@@ -15,6 +15,8 @@ export type HookEvent = {
   tool_use_id?: string;
   /** On a PermissionRequest: the rules Claude Code offers to always allow, as sent. */
   permission_suggestions?: unknown;
+  /** The session's permission mode ("plan", "default", ...); on most events but not SessionStart or SubagentStart. */
+  permission_mode?: string;
   cwd?: string;
   agent_id?: string;
   agent_type?: string;
@@ -39,7 +41,7 @@ function runningIds(tasks: HookEvent["background_tasks"]): Set<string> {
 }
 
 function waitingOn(n: number): string {
-  return `waiting on ${n} ${n === 1 ? "agent" : "agents"}`;
+  return `${WAITING_ON}${n} ${n === 1 ? "agent" : "agents"}`;
 }
 
 /** Text shown for a tool call: "Bash: <command>" for Bash, the tool name otherwise. */
@@ -145,6 +147,10 @@ export class TownState {
   private touched = new Map<string, Set<string>>();
   // house folder -> its project's phase file
   private phases = new Map<string, PhaseFile>();
+  // listed session id -> its own fresh phase file
+  private leadPhases = new Map<string, PhaseFile>();
+  // listed session id -> when the session started, from the list (ms); kept here only, never on the State
+  private startedAt = new Map<string, number>();
   // the folders the user added as projects, in the order added
   private projects: readonly string[] = [];
   // the folders where a shell runs
@@ -196,6 +202,10 @@ export class TownState {
     if (!lead) {
       lead = this.newLead(sid);
       this.heard.set(sid, Date.now());
+    }
+    if (typeof event.permission_mode === "string") {
+      if (event.permission_mode === "plan") lead.plan = true;
+      else delete lead.plan;
     }
     if (event.funtown?.tty) lead.tty = event.funtown.tty;
     if (event.funtown?.term_program) lead.termProgram = event.funtown.term_program;
@@ -282,7 +292,7 @@ export class TownState {
       case "SubagentStop": {
         const sub = this.agent(lead, event);
         set(sub, "done", null);
-        if (lead.stage === "working" && lead.activity?.startsWith("waiting on ") && this.turnEnded.has(sid)) {
+        if (lead.stage === "working" && lead.activity?.startsWith(WAITING_ON) && this.turnEnded.has(sid)) {
           const left = runningAgents(event.background_tasks, event.agent_id);
           set(lead, "working", left > 0 ? waitingOn(left) : null);
         }
@@ -306,6 +316,8 @@ export class TownState {
       const lead = this.leads.get(s.sessionId) ?? this.newLead(s.sessionId);
       this.heard.delete(s.sessionId);
       lead.cwd = s.cwd;
+      if (typeof s.startedAt === "number") this.startedAt.set(s.sessionId, s.startedAt);
+      else this.startedAt.delete(s.sessionId);
       lead.name = s.name || lead.name || `lead-${this.nextNumber(`${s.cwd}\0lead`)}`;
       lead.kind = s.kind === "interactive" ? "terminal" : "background";
       lead.shortId = lead.kind === "background" ? (s.id ?? null) : null;
@@ -371,6 +383,16 @@ export class TownState {
     this.phases = phases;
   }
 
+  /** Sets each listed lead's own fresh phase file by session id; a session not in `phases` has none. */
+  setLeadPhases(phases: Map<string, PhaseFile>): void {
+    this.leadPhases = phases;
+  }
+
+  /** When the listed session `sessionId` started (ms since 1970), or undefined when the list gave none. */
+  startedAtOf(sessionId: string): number | undefined {
+    return this.startedAt.get(sessionId);
+  }
+
   /** The phase file of the house in the folder `house`, if it has one. */
   phase(house: string): PhaseFile | undefined {
     return this.phases.get(house);
@@ -415,13 +437,7 @@ export class TownState {
       if (!found) {
         const phase = this.phases.get(cwd);
         found = { project: basename(cwd) || cwd, cwd, leads: [] };
-        if (phase) {
-          // parsePhase never sets a field to undefined, so every field but the tags and stations is shown as read.
-          const { tags, stations, ...shown } = phase;
-          void tags;
-          void stations;
-          found.phase = shown;
-        }
+        if (phase) found.phase = shownPhase(phase);
         if (seen.has(cwd)) found.seen = true;
         houses.set(cwd, found);
       }
@@ -433,6 +449,8 @@ export class TownState {
       const phase = this.phases.get(where);
       const lead = this.leads.get(sid)!;
       const shown = { ...withTags(lead, phase?.tags), subagents: lead.subagents.map((a) => withStation(withTags(a, phase?.tags), phase?.stations)) };
+      const own = this.leadPhases.get(sid);
+      if (own) shown.phase = shownPhase(own);
       const overlaps = this.overlaps(sid, cwd);
       if (overlaps.length > 0) shown.overlaps = overlaps;
       house(where).leads.push(withCards(shown, cards));
@@ -458,6 +476,8 @@ export class TownState {
   private forget(sessionId: string): void {
     this.leads.delete(sessionId);
     this.touched.delete(sessionId);
+    this.startedAt.delete(sessionId);
+    this.leadPhases.delete(sessionId);
     this.heard.delete(sessionId);
     this.leadHeardAt.delete(sessionId);
     this.turnEnded.delete(sessionId);

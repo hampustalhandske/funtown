@@ -2,10 +2,12 @@ import type { Character, House, Station } from "../../../server/types.ts";
 import { keyOf, poseOf, type Placed, type Pose, type Spot } from "./layout.ts";
 import { colourFor } from "./kit/palette.ts";
 import { costumeOf, type Costume } from "./folk.ts";
+import type { DrawPart } from "./lead-draw.ts";
+import type { LeadSeats, LeadWhere } from "./lead-places.ts";
 
 /** A place in a classroom; +z faces the camera, the front of the room (leads, whiteboard) is at -z. */
 export type InPlaced =
-  | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot }
+  | { kind: "lead"; id: string; colour: string; pose: Pose; at: Spot; place: LeadWhere; facing: number }
   | ({ kind: "hat"; id: string; lead: string; colour: string; pose: Pose; at: Spot; station: Station; standing: boolean } & Costume)
   | { kind: "parcel"; cwd: string; number: number }
   | { kind: "observer"; at: Spot };
@@ -126,7 +128,7 @@ export const STOOL_GAP = 0.5;
  */
 const HALF = 0.275;
 const ROUND = 0.16;
-const again = (at: Spot, wall: -1 | 1, round: number): Spot =>
+export const again = (at: Spot, wall: -1 | 1, round: number): Spot =>
   round === 0 ? at : { x: at.x + wall * HALF * (round % 2), z: at.z + ROUND * round };
 
 /** A station's row of standing places across the room at depth `z`, in the order its crowd takes them. */
@@ -177,18 +179,25 @@ const LEADS: Spot[] = [FRONT, { x: -5.0, z: FRONT.z }, { x: -4.25, z: -3.2 }];
 /** The i-th lead's place. */
 export const leadSpot = (i: number): Spot => again(LEADS[i % LEADS.length], -1, Math.floor(i / LEADS.length));
 
+/** Whether a lead whose draw is `draw` stands at the board's edge: it is walking there or drawing, not walking back. */
+export const atBoard = (draw?: { part: DrawPart }): boolean => draw !== undefined && draw.part !== "back";
+
 /**
- * Where everyone in `house` stands: its leads at the front left in its colour, each working subagent at its seat in
- * `seats` (`seatsAfter`) with its station and whether it stands, every open parcel (drawn as a coin on the board, with no
+ * Where everyone in `house` stands: its leads in its colour, each at its seat in `leads` (`leadsAfter`: its desk, the watch
+ * spot, the planning table or, while it draws, the board's edge), each working subagent at its seat in `seats` (`seatsAfter`) with
+ * its station and whether it stands, every open parcel (drawn as a coin on the board, with no
  * spot on the floor: its place is what the coin is picked and hovered as, and its button in the accessible list), and the
- * observer at the back of the aisle. Done subagents, and any subagent `seats` has no seat for, are not placed; a
+ * observer at the back of the aisle. Done subagents, and any lead or subagent the seats have no seat for, are not placed; a
  * needs-you or stuck subagent keeps its seat with its pose.
  * Pure: the same House and seats always give the same places.
  */
-export function interior(house: House, seats: Seats): InPlaced[] {
+export function interior(house: House, seats: Seats, leads: LeadSeats): InPlaced[] {
   const colour = colourFor(house.project);
   const placed: InPlaced[] = [];
-  house.leads.forEach((lead, i) => placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: leadSpot(i) }));
+  for (const lead of house.leads) {
+    const seat = leads.get(lead.id);
+    if (seat) placed.push({ kind: "lead", id: lead.id, colour, pose: poseOf(lead), at: seat.at, place: atBoard(seat.draw) ? "board" : seat.place, facing: seat.facing });
+  }
   for (const lead of house.leads) {
     for (const sub of lead.subagents) {
       const seat = seats.get(sub.id);

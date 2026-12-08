@@ -1,6 +1,11 @@
 /** Where a subagent works in the house's room: the five stations a phase file's `stations` map may name. */
 export const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"] as const;
 export type Station = (typeof STATIONS)[number];
+/**
+ * The start of the activity a lead shows when its turn has ended with subagents still out, followed by their count
+ * ("waiting on 2 agents"). The server builds the text from it and the page reads it, so the two cannot drift.
+ */
+export const WAITING_ON = "waiting on ";
 export type Stage = "working" | "needs_you" | "done";
 export type Character = {
   id: string;
@@ -72,6 +77,14 @@ export type Lead = Character & {
   overlaps?: { file: string; with: string; withName: string }[];
   /** True on the listed session the steward module tracks as the steward; absent on every other lead. */
   steward?: true;
+  /**
+   * The lead's own phase file, in the house phase's shape: the nearest `.claude/phase.json` from its `cwd` up to its repo top
+   * (the house folder when no folder holds `.git`). Present only while fresh: a linked worktree's file always, any other file
+   * only when written after the session started.
+   */
+  phase?: NonNullable<House["phase"]>;
+  /** True while the newest of the session's events (its own or a subagent's) that carries a `permission_mode` says "plan"; absent otherwise and after a restart until such an event. */
+  plan?: true;
 };
 /** An open pull request of a house's project. */
 export type Parcel = {

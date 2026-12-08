@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -359,6 +359,37 @@ export async function postPage(s: { url: string }, path: string, body: unknown, 
 
 /** A path for a projects file in a fresh temp folder; the file itself does not exist yet. */
 export const projectsPath = () => join(realDir(), "projects.json");
+
+/** A folder named `name` inside `parent`, made. */
+export const folder = (parent: string, ...name: string[]) => {
+  const dir = join(parent, ...name);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+/** A projects file holding `list`, in a fresh temp folder, as the path to give `start`. */
+export const projectsFile = (list: string[]) => {
+  const path = projectsPath();
+  writeFileSync(path, JSON.stringify(list));
+  return path;
+};
+
+/**
+ * Writes `<dir>/.claude/phase.json`, last modified at `ms` since 1970: `body` as text (so a broken file can be written) or as
+ * JSON, else a phase `phase` with a tag.
+ */
+export const phaseAt = (dir: string, ms: number, phase: string, body: string | object = { phase, tags: { alpha: [phase] } }) => {
+  const file = join(folder(dir, ".claude"), "phase.json");
+  writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body));
+  utimesSync(file, ms / 1000, ms / 1000);
+};
+
+/** A run's worktree under `project`: a folder holding a `.git` file, as git writes one. */
+export const worktreeOf = (project: string, name: string) => {
+  const dir = folder(project, ".claude", "worktrees", name);
+  writeFileSync(join(dir, ".git"), "gitdir: /elsewhere\n");
+  return dir;
+};
 
 /** An open /term socket: the output so far, the `shared` counts heard, whether it closed, and a frame sender. */
 /** An open /term socket: `closed` says whether it has closed, and `code` the close code it got (null until then). */

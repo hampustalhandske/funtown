@@ -5,9 +5,9 @@ import { framePace } from "./pace.ts";
 
 /**
  * What moved in the frame just drawn, which the next frame's pace reads. A part that moves sets its flag while it moves; the
- * frame loop clears both before each frame it draws. This is the one place the town learns that someone walks or the camera eases.
+ * frame loop clears both before each frame it draws. This is the one place the town learns that someone walks, the camera eases or the board draws on.
  */
-export const motion = { walking: false, easing: false };
+export const motion = { walking: false, easing: false, drawing: false };
 
 /** How far a tick may fall short of a frame's interval and still draw: a 60 Hz screen's ticks land 16.7 ms apart, give or take. */
 const SLACK_MS = 4;
@@ -38,7 +38,7 @@ export function Pace({ lost }: { lost: boolean }) {
       const pace = framePace({ now, hidden: document.visibilityState === "hidden", lost: lostNow.current, ...motion, pointerAt, key: lastPress() });
       if (pace === 0 || now - last < 1000 / pace - SLACK_MS) return;
       last = now;
-      motion.walking = motion.easing = false;
+      motion.walking = motion.easing = motion.drawing = false;
       advance(now / 1000);
     };
     tick = requestAnimationFrame(loop);

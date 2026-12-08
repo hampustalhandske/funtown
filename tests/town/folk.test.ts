@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Character, Town } from "../../server/types.ts";
 import { urgencyList } from "../../web/src/urgency.ts";
 import { costumeOf, departed } from "../../web/src/town/folk.ts";
-import { propsFor, roomActOf } from "../../web/src/town/acts.ts";
+import { pose, propsFor, restAngles, roomActOf } from "../../web/src/town/acts.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { SQUARE } from "../../web/src/town/island.ts";
 
@@ -87,6 +87,20 @@ describe("the room's acts", () => {
     expect(propsFor(roomActOf({ pose: "queue", animal: "beaver", lead: false }), false)).toEqual([]);
     expect(propsFor(roomActOf({ pose: "queue", animal: "cat", lead: true }), false)).toEqual([]);
     expect(roomActOf({ pose: "stuck", animal: "hedgehog", lead: false })).toBe("stuck");
+  });
+
+  test("a_lead_at_the_board_draws_with_the_stick_in_its_raised_right_arm_whatever_its_pose_and_no_one_else_does", () => {
+    // Catches a lead that plays its clipboard at the board, a draw with no marker in its paw, or an arm that stays down.
+    for (const p of ["work", "idle", "queue", "stuck"] as const) expect(roomActOf({ pose: p, animal: "cat", lead: true, place: "board" }), p).toBe("draw");
+    expect(roomActOf({ pose: "work", animal: "cat", lead: true, place: "desk" })).toBe("clipboard");
+    expect(roomActOf({ pose: "work", animal: "owl", lead: false, place: "board" })).toBe("glass");
+    expect(propsFor("draw", false)).toEqual(propsFor("track", false));
+    expect(propsFor("draw", false)).toEqual(["stick"]);
+    const [drawing, still] = [restAngles(), restAngles()];
+    pose(drawing, "draw", 0.7, 0.2);
+    pose(still, "stand", 0.7, 0.2);
+    expect(drawing.armR.up).toBeLessThan(-1.2);
+    expect(drawing.legL).toBe(0);
   });
 
   test("a_seated_worker_keeps_what_it_holds_but_not_what_stands_on_the_ground_where_its_station_is", () => {

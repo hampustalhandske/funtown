@@ -2,6 +2,7 @@ import type { Animal } from "./folk.ts";
 import type { Prop } from "./folk-dress.ts";
 import type { FolkPose, Pose } from "./layout.ts";
 import type { InLine } from "./line.ts";
+import type { LeadWhere } from "./lead-places.ts";
 import type { Gait } from "./walk.ts";
 
 /**
@@ -9,7 +10,7 @@ import type { Gait } from "./walk.ts";
  * planes at a bench, the beaver hammers, the hedgehog ticks a clipboard, the hare walks its track, the owl reads through a
  * glass) and move, and a lead at a handled fire swings its bucket; every other act is still, whatever the time. A new pose is a new act: a name, its props and its angles.
  */
-export type Act = "plane" | "hammer" | "clipboard" | "track" | "glass" | "bucket" | "stand" | "rest" | "stuck" | "wait" | "walk" | "home" | "carry" | "wave" | "tap" | "sit" | "asleep";
+export type Act = "plane" | "hammer" | "clipboard" | "track" | "draw" | "glass" | "bucket" | "stand" | "rest" | "stuck" | "wait" | "walk" | "home" | "carry" | "wave" | "tap" | "sit" | "asleep";
 
 /** Each animal's work. */
 const WORK: Record<Animal, Act> = { cat: "plane", beaver: "hammer", hedgehog: "clipboard", hare: "track", owl: "glass" };
@@ -23,16 +24,16 @@ export const actOf = ({ pose, animal, line }: { pose: FolkPose; animal: Animal; 
   gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" || pose === "inside" ? "walk" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
 
 /**
- * The act a figure in a house's room draws: a working worker its animal's work, a working lead its clipboard, a stuck one
- * slumped, and any other (asking, or resting) standing or sitting still with nothing raised: the crown on the board is the
+ * The act a figure in a house's room draws: a lead at the board `draw`, a working worker its animal's work, a working lead its
+ * clipboard, a stuck one slumped, and any other (asking, or resting) standing or sitting still with nothing raised: the crown on the board is the
  * room's one "your move" sign.
  */
-export const roomActOf = ({ pose, animal, lead }: { pose: Pose; animal: Animal; lead: boolean }): Act =>
-  pose === "stuck" ? "stuck" : pose !== "work" ? "stand" : lead ? "clipboard" : WORK[animal];
+export const roomActOf = ({ pose, animal, lead, place }: { pose: Pose; animal: Animal; lead: boolean; place?: LeadWhere }): Act =>
+  lead && place === "board" ? "draw" : pose === "stuck" ? "stuck" : pose !== "work" ? "stand" : lead ? "clipboard" : WORK[animal];
 
 /** What each act holds or works at. */
 const PROPS: Record<Act, Prop[]> = {
-  plane: ["bench", "plane"], hammer: ["hammer", "crate"], clipboard: ["clipboard"], track: ["stick"], glass: ["glass"],
+  plane: ["bench", "plane"], hammer: ["hammer", "crate"], clipboard: ["clipboard"], track: ["stick"], draw: ["stick"], glass: ["glass"],
   bucket: ["bucket"], stand: [], rest: ["letter"], stuck: [], wait: ["slip"], walk: [], home: [], carry: ["parcel"], wave: ["slip"], tap: ["slip"], sit: ["slip"], asleep: ["slip"],
 };
 
@@ -165,6 +166,12 @@ export function pose(p: Angles, act: Act, t: number, sitDrop: number) {
       p.yaw = Math.cos(t * 0.5) >= 0 ? Math.PI / 2 : -Math.PI / 2;
       walkLegs(p, t);
       p.armR = { up: -0.3, out: 0.3 };
+      return;
+    case "draw":
+      // Stands at the board, its right paw raised to it with the marker, drawing in small strokes, its left paw at its side.
+      p.armR = { up: -2 + Math.sin(t * 7) * 0.1, out: 0.1 };
+      p.lean = 0.08;
+      p.nod = 0.15;
       return;
     case "home":
       // Walking home empty-handed but for the furled flag, held like a staff in the right paw.

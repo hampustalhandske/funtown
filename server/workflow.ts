@@ -4,6 +4,15 @@ import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 /** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
 export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string[]>; stations: Map<string, Station> };
 
+/** `phase` as a house or a lead shows it: without the tags and stations. */
+export function shownPhase(phase: PhaseFile): NonNullable<House["phase"]> {
+  // parsePhase never sets a field to undefined, so every field but the tags and stations is shown as read.
+  const { tags, stations, ...shown } = phase;
+  void tags;
+  void stations;
+  return shown;
+}
+
 /** Whether `value` names one of the five stations. */
 const isStation = (value: unknown): value is Station => (STATIONS as readonly unknown[]).includes(value);
 

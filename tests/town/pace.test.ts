@@ -3,7 +3,7 @@ import { ACTIVE_MS, framePace, type Activity } from "../../web/src/town/pace.ts"
 
 const NOW = 100_000;
 /** A calm, visible, connected town at NOW, with `over` laid on top. */
-const calm = (over: Partial<Activity> = {}): Activity => ({ now: NOW, hidden: false, lost: false, walking: false, easing: false, pointerAt: null, key: null, ...over });
+const calm = (over: Partial<Activity> = {}): Activity => ({ now: NOW, hidden: false, lost: false, walking: false, easing: false, drawing: false, pointerAt: null, key: null, ...over });
 /** A press of `name` `ago` milliseconds before NOW; `elsewhere` when a typing place, a pane or a card takes it. */
 const press = (name: string, ago = 10, elsewhere = false) => ({ at: NOW - ago, name, elsewhere });
 
@@ -25,6 +25,13 @@ describe("the frame pace", () => {
   test("a_walker_or_the_camera_easing_draws_60", () => {
     expect(framePace(calm({ walking: true }))).toBe(60);
     expect(framePace(calm({ easing: true }))).toBe(60);
+  });
+
+  test("a_board_drawing_on_draws_60_and_a_hidden_window_or_lost_server_still_draws_nothing", () => {
+    // Catches a drawn-on trail that stutters at the calm 30, and a hidden window drawing for it.
+    expect(framePace(calm({ drawing: true }))).toBe(60);
+    expect(framePace(calm({ drawing: true, hidden: true }))).toBe(0);
+    expect(framePace(calm({ drawing: true, lost: true }))).toBe(0);
   });
 
   test("the_pointer_or_a_key_on_the_town_draws_60_for_a_short_while_and_then_the_town_calms", () => {

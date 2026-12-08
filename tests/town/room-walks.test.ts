@@ -139,7 +139,7 @@ describe("roomWalksAfter", () => {
   });
 
   test("a_lead_walks_in_and_out_the_same_way", () => {
-    const lead = (at: Spot, over = {}): Drawn => ({ kind: "lead", id: "a1", colour: "#abc", pose: "work", at, ...over });
+    const lead = (at: Spot, over = {}): Drawn => ({ kind: "lead", id: "a1", colour: "#abc", pose: "work", at, place: "desk", facing: 0, ...over });
     const walks = roomWalksAfter(new Map(), [observer], [lead(FRONT), observer], 0);
     expect(walks.get("character:a1")!.route[0]).toEqual(DOOR);
   });
