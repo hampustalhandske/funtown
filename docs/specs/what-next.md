@@ -334,3 +334,7 @@ gets requests" holds. `~/.funtown/` is Funtown's folder, not Claude's.
   (a Read there is a permission card in default mode, silent in auto mode).
 - The take pages' board still shows a "working" count and a parked count, since dropped; the board
   is spec 6's treasure trail, and the pane opens over it.
+- **From the end review (taken on recommendation):** `GET /recipes` also gives `file`, the path it
+  read, and the pane's footer names that file, since a fixed `~/.funtown/recipes.json` was untrue
+  under `FUNTOWN_RECIPES`; a 500 from a start shows the setup hint in the pane, as the old run form
+  did; a start whose session is never listed within the unlisted wait drops its started line.
