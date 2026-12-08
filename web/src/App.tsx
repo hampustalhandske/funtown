@@ -474,7 +474,11 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
   const [end, setEnd] = useState<{ failed: string } | "detached" | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const early = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onEnd = useCallback((code: number, lastLine: string) => {
+    // The early attach's timer goes now: the effect's cleanup only runs after the render, and a timer that fires
+    // before it would start the ended terminal again, hidden and with no client.
+    clearTimeout(early.current);
     // the terminal that held the keyboard is about to go, so Show terminal takes it
     if (screen.current?.contains(document.activeElement)) toggle.current?.focus();
     setEnd(endOf(code, lastLine));
@@ -485,8 +489,8 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
   useEffect(() => {
     // A client that ends before the timer does leaves it no say: only Show terminal attaches again.
     if (!background || EARLY_ATTACH === false || end) return;
-    const timer = setTimeout(() => setStarted(true), EARLY_ATTACH);
-    return () => clearTimeout(timer);
+    early.current = setTimeout(() => setStarted(true), EARLY_ATTACH);
+    return () => clearTimeout(early.current);
   }, [background, end]);
   const column = useRef<HTMLDivElement>(null);
   const leaveTerminal = useCallback(() => column.current?.focus(), []);
