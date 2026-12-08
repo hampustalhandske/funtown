@@ -7,6 +7,7 @@ import { KeySheet } from "../KeySheet.tsx";
 import { useKey, useLayer } from "../keys.ts";
 import { MorningButton } from "../Morning.tsx";
 import { SwitchButton, type OpenSession } from "../Switch.tsx";
+import { WhatNext } from "../WhatNext.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
@@ -196,7 +197,7 @@ function Settings({ town, muted, onMute, open, onClose }: SettingsProps) {
 /** The town page: the village in one canvas, a row of icon buttons, panels on demand, and a hidden list for screen readers. */
 export function TownPage() {
   const [town, restarted, lostAt] = useTown();
-  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, current, toasts, drop } = useSelection(town, lostAt);
+  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
   const [settings, setSettings] = useState(false);
   const closeSettings = useCallback(() => setSettings(false), []);
   const lost = fog?.why === "lost";
@@ -252,8 +253,10 @@ export function TownPage() {
   useLayer("press", showing && pressed, () => setPressed(false));
   useLayer("classroom", showing, () => go(null));
 
-  // The arrows and Enter are the town's alone: not in a classroom, with a pane open (a panel, Settings, a pull request's, the key sheet).
-  const keysOn = !showing && !shown && !settings && !pr && !sheet;
+  // No pane is open (a panel, Settings, a pull request's, What next, the key sheet): then the arrows, Enter and N act.
+  const free = !shown && !settings && !pr && !next && !sheet;
+  // The arrows and Enter move the mark in the town alone.
+  const keysOn = !showing && free;
   /** Moves the mark one house `direction` on the screen as the camera is now, or puts it on the first house. */
   const move = (direction: Direction) => {
     const points = doors.current?.() ?? [];
@@ -270,7 +273,10 @@ export function TownPage() {
   useKey("ArrowDown", () => move("down"), keysOn);
   useKey("Enter", () => marked !== null && go(marked), keysOn && hasMark);
   // In a classroom Enter presses the board, unless a pane (and so a card) or the key sheet has it.
-  useKey("Enter", () => setPressed(true), showing && !shown && !settings && !pr && !sheet);
+  useKey("Enter", () => setPressed(true), showing && free);
+  // N opens What next for the room's house, else the marked one.
+  const nextCwd = classroom?.cwd ?? (hasMark ? marked : null);
+  useKey("n", () => nextCwd !== null && openNext(nextCwd), free && nextCwd !== null);
 
   /** Opens parcel `number` of `cwd`: the Queen's review when it is ready, else the PR pane (never GitHub). */
   const openParcel = useCallback(
@@ -352,7 +358,10 @@ export function TownPage() {
           aria-label="Settings"
           title="Settings"
           aria-expanded={settings}
-          onClick={() => setSettings(!settings)}>
+          onClick={() => {
+            if (!settings) closeNext();
+            setSettings(!settings);
+          }}>
           {ICONS.settings}
         </button>
       </nav>
@@ -360,6 +369,7 @@ export function TownPage() {
       {sheet && <KeySheet onClose={hideSheet} />}
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} onClose={closeNext} />}
       {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} steward={stewardOf(town)} review={selection?.review} onClose={onClose} />}
       <Toasts
         toasts={toasts}

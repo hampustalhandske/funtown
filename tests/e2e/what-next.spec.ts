@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_FAKE_DIR, FakeClaude } from "../fake-claude.ts";
-import { addProjectFolder, removeProjectFolder, stubStream, town } from "./stream.ts";
+import { addProjectFolder, pr, removeProjectFolder, stubStream, town } from "./stream.ts";
 
 const fake = FakeClaude.at(E2E_FAKE_DIR);
 /** The recipes file the e2e server reads (`FUNTOWN_RECIPES` in playwright.config.ts). */
@@ -260,4 +260,122 @@ test("one_pane_on_the_right_at_a_time_a_characters_panel_and_what_next_replace_e
   await nextButton(page).click();
   await expect(pane(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(1);
+});
+
+/** The town with house "alpha" in the temp folder: a resting lead and a green PR #13, its phase `build`. */
+async function openTown(page: Page, path = "/") {
+  recipes([PLAIN]);
+  await addProjectFolder(cwd);
+  const resting = { id: "r1", name: "rester", stage: "done", activity: null, step: null, tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [] };
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [resting], phase: phase(), parcels: [pr(13)], parcelsAt: Date.now() }]));
+  await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  await page.goto(path);
+  await expect(page.locator("ul.town-list button").first()).toBeAttached();
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await page.waitForTimeout(1200); // the camera settles on the scene the arrows read
+}
+const plate = (page: Page) => page.locator(".plate");
+const townButton = (page: Page, name: RegExp) => page.getByRole("list", { name: "Town" }).getByRole("button", { name });
+
+test("n_opens_what_next_for_the_marked_house_and_does_nothing_without_a_mark", async ({ page }) => {
+  // Catches N opening a pane for no house, and N ignoring the mark.
+  await openTown(page);
+  await page.keyboard.press("n");
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await expect(plate(page)).toHaveText("alpha");
+  await page.keyboard.press("n");
+  await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText("What next in alpha");
+  // Esc closes the pane and leaves the mark.
+  await page.keyboard.press("Escape");
+  await expect(pane(page)).toHaveCount(0);
+  await expect(plate(page)).toHaveText("alpha");
+});
+
+test("n_in_a_room_opens_the_rooms_house_over_the_room_and_esc_closes_the_pane_then_the_press_then_the_room", async ({ page }) => {
+  // Catches N ignoring the room, the pane closing the room or the press on open, and Esc skipping a layer.
+  await openTown(page, `/#in=${encodeURIComponent(cwd)}`);
+  const board = page.getByRole("button", { name: "alpha board" });
+  await expect(board).toBeAttached();
+  await page.keyboard.press("Enter");
+  await expect(board).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("n");
+  await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText("What next in alpha");
+  await expect(board).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(pane(page)).toHaveCount(0);
+  await expect(board).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(board).toHaveAttribute("aria-pressed", "false");
+  expect(new URL(page.url()).hash).toBe(`#in=${encodeURIComponent(cwd)}`);
+  await page.keyboard.press("Escape");
+  expect(new URL(page.url()).hash).toBe("");
+});
+
+test("with_a_pane_open_n_and_the_arrows_do_nothing_and_in_a_room_enter_does_not_press_the_board", async ({ page }) => {
+  // Catches N opening over a panel, the PR pane, Settings or the key sheet, and a key acting under What next.
+  await openTown(page);
+  await page.keyboard.press("ArrowLeft");
+  await expect(plate(page)).toHaveText("alpha");
+  await townButton(page, /^rester/).click();
+  await expect(page.getByRole("dialog", { name: "rester details" })).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await townButton(page, /^#13/).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 13" })).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.keyboard.press("n");
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("?");
+  await page.keyboard.press("n");
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // With What next open the arrows leave the mark, and Enter does not go into the house.
+  await page.keyboard.press("n");
+  await expect(pane(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  expect(new URL(page.url()).hash).toBe("");
+  // In the room the board stays unpressed under it.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => new URL(page.url()).hash).toBe(`#in=${encodeURIComponent(cwd)}`);
+  await page.keyboard.press("n");
+  await expect(pane(page)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "alpha board" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("settings_a_prs_pane_and_a_characters_panel_each_close_what_next", async ({ page }) => {
+  // Catches two panes on the right, whichever opened last.
+  await openTown(page);
+  await page.keyboard.press("ArrowLeft");
+  for (const open of [
+    () => page.getByRole("button", { name: "Settings" }).click(),
+    () => townButton(page, /^#13/).click(),
+    () => townButton(page, /^rester/).click(),
+  ]) {
+    await page.keyboard.press("n");
+    await expect(pane(page)).toBeVisible();
+    await open();
+    await expect(pane(page)).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+});
+
+test("a_start_from_the_town_posts_the_run_and_closes_the_pane", async ({ page }) => {
+  await openTown(page);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("n");
+  await expect(row(page, "Plain step")).toBeVisible(); // the rows come with the recipes file
+  await page.keyboard.press("1");
+  await row(page, "Plain step").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await expect.poll(() => fake.started().map((s) => ({ cwd: s.cwd, argv: s.argv }))).toEqual([{ cwd, argv: ["--bg", "Do the plain thing"] }]);
 });
