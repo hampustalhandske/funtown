@@ -138,7 +138,35 @@ One project in the town, holding every session in its folder or a folder inside 
 _Avoid_: building (the look's word for the model, not the idea)
 
 **Run**:
-A background session started from Funtown with a prompt; it works in its own worktree.
+A background session started from Funtown with a prompt; it works in its own worktree. A recipe with
+`where: "house"` starts a lead, not a run.
+
+**Recipe**:
+A named next step for a house: a label, a prompt with blanks, where it starts (the house's folder or
+a run's own worktree), the phases it fits and the agents it says it sends. Kept in
+`~/.funtown/recipes.json`, which the user or the workflow writes; Funtown ships none.
+_Avoid_: template, preset, lineup
+
+**Blank**:
+A `{name}` in a recipe's prompt that you fill before starting, one field per name. `{house}` is
+filled with the house's folder and has no field.
+_Avoid_: variable, placeholder
+
+**What next (pane)**:
+The pane that lists a house's recipes, the ones that fit its phase first and "Your own prompt" last,
+and starts one.
+_Avoid_: launcher, run form
+
+**Run on, Agents on**:
+The two model choices in the What next pane: the session's own model (`--model`), and every agent it
+sends (`CLAUDE_CODE_SUBAGENT_MODEL` with `_FORCE`). Opus, Sonnet or Haiku; Standard adds no flag, so
+the workflow's own models stand.
+_Avoid_: lineup
+
+**The lineup**:
+The agents a recipe says it sends, and the model choices it starts with. No order: a run's agents
+start at once.
+_Avoid_: team, pipeline
 
 **Worktree**:
 A second checkout of the same repo on its own branch; a run's sits inside its project folder, so
