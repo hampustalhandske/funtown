@@ -10,13 +10,15 @@ question until the user answers on a card. Each one exits 0, even when the serve
   `/events`. It has 800 ms in all, and logs a failure to the error log instead of failing.
 - `funtown-hold.ts`: sync, up to 2 h, for PermissionRequest, AskUserQuestion and ExitPlanMode. It waits on `/hold` and
   prints the hook output the server answers with (204 means released).
-- `funtown-status-line.ts`: a lead's status line. It posts the session id, the two usage windows and the request count
+- `funtown-status-line.ts`: the status line of every session, through the user's settings (wrapped by `install.ts`) or a lead's. It posts the session id, the two usage windows and the request count
   to `/events` and prints nothing of its own. Given arguments, it runs them as the user's own command and passes on
   its output.
   It posts only when the session's request count differs from the last one it posted, kept in
   `~/.funtown/posted.json` (`FUNTOWN_POSTED`); an unchanged count posts nothing and starts no posting copy.
 - `install.ts`: writes the scripts into Claude's `settings.json` (`~/.claude`, or `CLAUDE_CONFIG_DIR`). `npm run install-hooks` and `npm run uninstall-hooks` run it.
   The background server also reinstalls the hooks from its own checkout on every start.
+  It also wraps the `statusLine` in the same file in `funtown-status-line.ts`, recording the user's own in
+  `~/.funtown/installed.json`; uninstall puts it back.
 - `letter.md` and `ask.md`: the letter text and the ask text, printed at SessionStart. A file of the same name in
   `~/.funtown/` replaces each one; an empty file turns it off.
 

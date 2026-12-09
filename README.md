@@ -104,13 +104,13 @@ session in `~/.funtown/steward` to review the pull requests you ask it to (an em
 turns that off). Nothing is sent to it unless you ask. Sessions come from
 `claude agents --json`, terminals from `claude attach`; the server never reads Claude
 Code's own files. The only Claude Code file Funtown touches is `settings.json`, where the
-installer adds and removes its own hook entries. `npm run install-server` writes one more
-file, the Launch Agent plist in `~/Library/LaunchAgents`. Every lead Funtown starts, and the steward,
+installer adds and removes its own hook entries and wraps your own `statusLine` command there
+(`uninstall-hooks` puts it back as it was). `npm run install-server` writes one more
+file, the Launch Agent plist in `~/Library/LaunchAgents`. Every session on this Mac, and the steward,
 runs a small status line script (`hooks/funtown-status-line.ts`) that sends this Mac's own
 server the session id, the two usage windows (the share used and when each resets), the
 session's request count and the time the script started, nothing else. It prints only what
-your own status line command prints, if you named one. Leads you start elsewhere don't
-report. Each ask of a session you've added adds a line
+your own status line command prints, if you have one. Each ask of a session you've added adds a line
 to `~/.funtown/answers.jsonl`: where it was answered (on a card in Funtown, in Funtown's own
 terminal, elsewhere, or never shown because it came from a terminal session or no page was
 open), with its kind, how serious it was and whether you asked the Queen for her word.

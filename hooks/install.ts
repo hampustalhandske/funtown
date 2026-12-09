@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { isObject } from "../server/json.ts";
 import { shellQuote } from "../server/shell-quote.ts";
 
 const EVENTS = [
@@ -20,12 +21,33 @@ const HOLD = "funtown-hold.ts";
 const LETTER = "funtown-letter";
 const ASK = "funtown-ask";
 const MARKERS = [MARKER, HOLD, LETTER, ASK];
+const STATUS_LINE = "funtown-status-line.ts";
+/** Ends the command of a status line this installer wrapped. */
+const STATUS_LINE_MARK = "# funtown-status-line";
 
 type Command = { type?: string; command?: string; timeout?: number; async?: boolean };
 type Group = { matcher?: string; hooks?: Command[] };
-type Settings = { hooks?: Record<string, Group[]> };
+type Settings = { hooks?: Record<string, Group[]>; statusLine?: unknown };
 
-type InstallRecord = { createdHooksKey: boolean; createdEvents: string[] };
+/** What install did to a settings file. `statusLine` is the user's own one as it was, or null when there was none; absent when the file was never wrapped. */
+type InstallRecord = { createdHooksKey: boolean; createdEvents: string[]; statusLine?: unknown };
+
+const isWrapped = (statusLine: unknown) =>
+  isObject(statusLine) && typeof statusLine.command === "string" && statusLine.command.trimEnd().endsWith(STATUS_LINE_MARK);
+
+/**
+ * The status line that runs Funtown's script on the user's own `command`, with the other fields of `own` kept. A
+ * `/bin/sh` line, so a moved checkout or a missing `node` falls through to the user's command alone, and every
+ * inserted word is one quoted word. The user's command is a shell string, so it runs through `/bin/sh -c`.
+ */
+function wrapStatusLine(own: unknown): Record<string, unknown> {
+  const fields = isObject(own) ? own : {};
+  const script = shellQuote(join(import.meta.dirname, STATUS_LINE));
+  const user = typeof fields.command === "string" && fields.command.trim() !== "" ? `/bin/sh -c ${shellQuote(fields.command)}` : undefined;
+  const runScript = `[ -f ${script} ] && command -v node >/dev/null 2>&1 && exec node ${script}`;
+  const command = user ? `${runScript} ${user}; exec ${user} ${STATUS_LINE_MARK}` : `${runScript}; exit 0 ${STATUS_LINE_MARK}`;
+  return { ...fields, type: "command", command };
+}
 
 /**
  * Removes Funtown's hook commands and the groups that held only those. An event, or the
@@ -92,7 +114,20 @@ if (action === "install") {
   printed("letter.md", LETTER);
   printed("ask.md", ASK);
   state[key] = { createdHooksKey, createdEvents };
+  // Wrapped already: the recorded original stands and only the wrapper is written again (the checkout may have moved).
+  // A command the user edited since, or none, becomes the original.
+  const wrapped = isWrapped(settings.statusLine);
+  if (!wrapped || previous?.statusLine !== undefined) {
+    const own = wrapped ? previous?.statusLine : (settings.statusLine ?? null);
+    settings.statusLine = wrapStatusLine(own);
+    state[key].statusLine = own;
+  }
 } else {
+  // Only a status line this installer wrapped is put back; one the user edited since stays as it is.
+  if (isWrapped(settings.statusLine) && previous?.statusLine !== undefined) {
+    if (previous.statusLine === null) delete settings.statusLine;
+    else settings.statusLine = previous.statusLine;
+  }
   delete state[key];
 }
 if (action === "install" || existsSync(path)) {

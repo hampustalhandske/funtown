@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
@@ -37,7 +37,8 @@ function setup(start: unknown = original) {
     expect(r.status, r.stderr).toBe(0);
     return JSON.parse(readFileSync(path, "utf8"));
   };
-  return { run };
+  const record = () => JSON.parse(readFileSync(state, "utf8"))[path];
+  return { run, record, path };
 }
 
 const funtownEntries = (list: unknown[]) => list.filter((e) => JSON.stringify(e).includes("funtown-hook.ts"));
@@ -289,4 +290,120 @@ it("hooks_installed_from_a_checkout_whose_path_holds_shell_characters_still_run"
   const letter = sh(command("SessionStart", "letter.md"));
   expect(letter.status, letter.stderr).toBe(0);
   expect(letter.stdout).toBe(readFileSync(join(repo, "hooks", "letter.md"), "utf8"));
+});
+
+// The status line: install wraps the user's own in Funtown's script, uninstall puts it back.
+const MARK = "# funtown-status-line";
+const own = { type: "command", command: "echo mine", padding: 2, refreshInterval: 7, other: { a: [1] } };
+const statusLineOf = (after: { statusLine?: { command: string } }) => after.statusLine as { command: string } & Record<string, unknown>;
+
+it("install_records_the_whole_status_line_wraps_its_command_in_a_marked_sh_line_and_keeps_its_other_fields", () => {
+  const s = setup({ ...original, statusLine: own });
+  const wrapped = statusLineOf(s.run("install"));
+  expect(s.record().statusLine).toEqual(own);
+  expect(wrapped).toMatchObject({ type: "command", padding: 2, refreshInterval: 7, other: { a: [1] } });
+  expect(wrapped.command).toMatch(/funtown-status-line\.ts' \/bin\/sh -c 'echo mine'/);
+  expect(wrapped.command.trimEnd().endsWith(MARK)).toBe(true);
+});
+
+it("install_without_a_status_line_writes_one_that_runs_the_script_alone_and_uninstall_deletes_it", () => {
+  const s = setup(original);
+  const wrapped = statusLineOf(s.run("install"));
+  expect(s.record().statusLine).toBeNull();
+  expect(wrapped.type).toBe("command");
+  expect(wrapped.command).toMatch(/funtown-status-line\.ts'/);
+  expect(wrapped.command).not.toContain("/bin/sh -c");
+  expect(wrapped.command.trimEnd().endsWith(MARK)).toBe(true);
+  expect(s.run("uninstall")).toEqual(original);
+});
+
+it("install_twice_wraps_the_status_line_once", () => {
+  const s = setup({ ...original, statusLine: own });
+  const first = s.run("install");
+  const record = s.record();
+  expect(s.run("install")).toEqual(first);
+  expect(s.record()).toEqual(record);
+  expect(record.statusLine).toEqual(own);
+});
+
+it("a_hand_edited_status_line_is_rewrapped_as_the_new_original_and_is_what_uninstall_restores", () => {
+  const s = setup({ ...original, statusLine: own });
+  const wrapped = statusLineOf(s.run("install"));
+  const edited = { type: "command", command: "echo edited", padding: 0 };
+  writeFileSync(s.path, JSON.stringify({ ...original, statusLine: edited }));
+  const again = statusLineOf(s.run("install"));
+  expect(again.command).toContain("/bin/sh -c 'echo edited'");
+  expect(again.command).not.toContain("echo mine");
+  expect(again.command).not.toContain(wrapped.command);
+  expect(s.record().statusLine).toEqual(edited);
+  expect(s.run("uninstall")).toEqual({ ...original, statusLine: edited });
+});
+
+it("uninstall_leaves_a_hand_edited_status_line_alone_and_drops_the_record", () => {
+  const s = setup({ ...original, statusLine: own });
+  s.run("install");
+  const edited = { type: "command", command: "echo edited later" };
+  writeFileSync(s.path, JSON.stringify({ ...original, statusLine: edited }));
+  expect(s.run("uninstall")).toEqual({ ...original, statusLine: edited });
+  expect(s.record()).toBeUndefined();
+});
+
+it("uninstall_restores_the_original_status_line_exactly", () => {
+  const s = setup({ ...original, statusLine: own });
+  s.run("install");
+  s.run("install");
+  expect(s.run("uninstall")).toEqual({ ...original, statusLine: own });
+});
+
+/** A copy of this checkout's hooks under a path with spaces, quotes and `$`, the settings it installed there and the env to run them in. */
+async function wrappedIn(statusLine: unknown) {
+  const repo = join(realDir(), `it's a $repo "with" \`ticks\``);
+  for (const part of ["app", "hooks", "server", "package.json"]) copyFromCheckout(part, repo);
+  const dir = realDir();
+  const settings = join(dir, "settings.json");
+  writeFileSync(settings, JSON.stringify(statusLine === undefined ? {} : { statusLine }));
+  // Every file the script writes or posts to is in the temp folder, and the server it posts to isn't running.
+  const env = {
+    ...process.env, HOME: dir, FUNTOWN_STATE: join(dir, "installed.json"), FUNTOWN_LOG: join(dir, "errors.log"),
+    FUNTOWN_POSTED: join(dir, "posted.json"), FUNTOWN_URL: await refusedUrl(),
+  };
+  const r = spawnSync(process.execPath, [join(repo, "hooks", "install.ts"), "install", "--settings", settings], { encoding: "utf8", env });
+  expect(r.status, r.stderr).toBe(0);
+  const command = JSON.parse(readFileSync(settings, "utf8")).statusLine.command as string;
+  /** Runs the installed command the way Claude Code does, through `/bin/sh`, with the session's JSON on stdin. */
+  const run = (extra: Record<string, string> = {}) =>
+    spawnSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { ...env, ...extra }, cwd: dir, input: JSON.stringify({ session_id: "s1", prompt_cache: { requests: 1 } }) });
+  return { run, repo, posted: join(dir, "posted.json") };
+}
+
+it("the_installed_status_line_from_a_path_with_shell_characters_prints_the_users_output_and_exit_code_through_the_script", async () => {
+  const w = await wrappedIn({ type: "command", command: "printf 'it'\\''s $HOME;'; exit 3" });
+  const r = w.run();
+  expect({ out: r.stdout, code: r.status, err: r.stderr }).toEqual({ out: "it's $HOME;", code: 3, err: "" });
+  expect(existsSync(w.posted)).toBe(true); // the script ran: it kept this session's count
+});
+
+it("the_installed_status_line_prints_the_users_output_alone_when_node_is_off_the_path", async () => {
+  const w = await wrappedIn({ type: "command", command: "echo mine; exit 4" });
+  const r = w.run({ PATH: mkdtempSync(join(tmpdir(), "funtown-nopath-")) });
+  expect({ out: r.stdout, code: r.status }).toEqual({ out: "mine\n", code: 4 });
+  expect(existsSync(w.posted)).toBe(false);
+});
+
+it("the_installed_status_line_prints_the_users_output_alone_when_the_script_is_gone", async () => {
+  const w = await wrappedIn({ type: "command", command: "echo mine; exit 4" });
+  rmSync(join(w.repo, "hooks", "funtown-status-line.ts"));
+  const r = w.run();
+  expect({ out: r.stdout, code: r.status }).toEqual({ out: "mine\n", code: 4 });
+  expect(existsSync(w.posted)).toBe(false);
+});
+
+it("with_no_user_command_the_installed_status_line_prints_nothing_and_exits_0_with_the_script_there_or_not", async () => {
+  const w = await wrappedIn(undefined);
+  const r = w.run();
+  expect({ out: r.stdout, code: r.status, err: r.stderr }).toEqual({ out: "", code: 0, err: "" });
+  expect(existsSync(w.posted)).toBe(true);
+  expect(w.run({ PATH: mkdtempSync(join(tmpdir(), "funtown-nopath-")) })).toMatchObject({ stdout: "", status: 0 });
+  rmSync(join(w.repo, "hooks", "funtown-status-line.ts"));
+  expect(w.run()).toMatchObject({ stdout: "", status: 0 });
 });
