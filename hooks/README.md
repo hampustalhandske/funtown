@@ -13,6 +13,8 @@ question until the user answers on a card. Each one exits 0, even when the serve
 - `funtown-status-line.ts`: a lead's status line. It posts the session id, the two usage windows and the request count
   to `/events` and prints nothing of its own. Given arguments, it runs them as the user's own command and passes on
   its output.
+  It posts only when the session's request count differs from the last one it posted, kept in
+  `~/.funtown/posted.json` (`FUNTOWN_POSTED`); an unchanged count posts nothing and starts no posting copy.
 - `install.ts`: writes the scripts into Claude's `settings.json` (`~/.claude`, or `CLAUDE_CONFIG_DIR`). `npm run install-hooks` and `npm run uninstall-hooks` run it.
   The background server also reinstalls the hooks from its own checkout on every start.
 - `letter.md` and `ask.md`: the letter text and the ask text, printed at SessionStart. A file of the same name in

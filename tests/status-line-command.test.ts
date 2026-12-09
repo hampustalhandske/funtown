@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { alive, refusedUrl, until } from "./helpers.ts";
+import { alive, realDir, refusedUrl, sleep, until } from "./helpers.ts";
 import { hangingServer, input, leftovers, recordingServer, run, startScript } from "./status-line.ts";
 
 it("status_line_gives_the_command_the_exact_bytes_it_read_even_when_they_are_not_json_or_utf_8", async () => {
@@ -157,4 +157,27 @@ it.each(["SIGKILL", "SIGSTOP"])("status_line_passes_on_the_line_and_logs_one_lin
   expect(s.out().toString()).toBe("line\n");
   expect(s.lines()).toEqual([expect.objectContaining({ source: "hook", step: "status line" })]);
   expect(got).toEqual([]);
+});
+
+it("status_line_with_a_command_starts_no_posting_copy_for_an_unchanged_count_and_passes_on_the_line_and_exit_code", async () => {
+  // Breaks if every refresh of an idle session starts a second Node, or the check changes what the command gives Claude Code.
+  const { url, got } = await recordingServer();
+  const env = { FUNTOWN_POSTED: join(realDir(), "posted.json") };
+  const words = ["sh", "-c", "echo line; exit 7"];
+  const first = await run(url, JSON.stringify(input), words, { env });
+  expect(first).toMatchObject({ code: 7, out: "line\n", lines: [] });
+  expect(first.ended).toEqual(expect.arrayContaining(["command", "post"]));
+
+  const s = startScript(url, words, { env });
+  s.child.stdin!.end(JSON.stringify(input));
+  expect(await new Promise((r) => s.child.on("close", r))).toBe(7);
+  expect(s.out().toString()).toBe("line\n");
+  await sleep(1500); // well past the 800 ms a started copy would live at most
+  expect(s.ended()).toEqual(["command"]);
+  expect(got).toHaveLength(1);
+  expect(s.lines()).toEqual([]);
+
+  const next = await run(url, JSON.stringify({ ...input, prompt_cache: { requests: 8 } }), words, { env });
+  expect(next).toMatchObject({ code: 7, out: "line\n", lines: [] });
+  expect(got.map((g) => JSON.parse(g.body).requests)).toEqual([7, 8]);
 });
