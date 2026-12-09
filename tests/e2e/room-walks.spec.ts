@@ -6,7 +6,7 @@ import { roomRoute } from "../../web/src/town/room-walks.ts";
 import { WALK_SPEED } from "../../web/src/town/folk.ts";
 import { routeLength } from "../../web/src/town/walk.ts";
 import { kingsView } from "../../web/src/town/view.ts";
-import { fewest, frameCount, watchFrames } from "./frames.ts";
+import { fewest, frameCount, untilDrawn, watchFrames } from "./frames.ts";
 import { house, item, lead, stubStream, town } from "./stream.ts";
 
 // The room's walks. The room is a canvas: these point at where a figure stands (a hover shows its name plate), read the hidden
@@ -48,7 +48,11 @@ const quick = { timeout: 15_000, intervals: [30] };
 async function openStill(page: Page, initial: unknown) {
   const start = new Date(2026, 10, 28, 14, 0, 0);
   await page.clock.install({ time: start });
+  await watchFrames(page);
   const stream = await open(page, initial);
+  // The canvas takes its size on a timer after the page lays it out, and only then does the room first render: wait for its
+  // first frame, so the room has shown `initial` before the clock stops and a test changes it.
+  await untilDrawn(page);
   await page.clock.pauseAt(new Date(start.getTime() + 60_000));
   return stream;
 }

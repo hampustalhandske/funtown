@@ -55,13 +55,14 @@ test("an_added_project_is_a_house_with_no_session_and_the_first_time_hint_until_
   await expect(house(page).getByRole("button", { name: /remove project/i })).toBeVisible();
 });
 
-test("background_run_posts_the_prompt_as_one_argument_for_the_house", async ({ page }) => {
+test("next_step_with_your_own_prompt_posts_it_as_one_argument_for_the_house", async ({ page }) => {
   await addProjectFolder(cwd);
   fake.list([listed("t1", cwd, { name: "alpha" })]);
   await page.goto("/work.html");
-  await house(page).getByRole("button", { name: /background run/i }).click();
+  await house(page).getByRole("button", { name: "Next step..." }).click();
+  await page.getByRole("button", { name: "Your own prompt" }).click();
   await page.getByRole("textbox", { name: "Prompt" }).fill("fix the; bug");
-  await page.getByRole("button", { name: "Start run" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => fake.started().map((s) => ({ cwd: s.cwd, argv: s.argv }))).toEqual([{ cwd, argv: ["--bg", "fix the; bug"] }]);
 });
 
@@ -126,18 +127,20 @@ test("the_setup_hint_shows_only_after_a_500_and_goes_when_the_next_action_starts
   await addProjectFolder(cwd);
   fake.list([listed("t1", cwd, { name: "alpha" })]);
   await page.goto("/work.html");
-  await house(page).getByRole("button", { name: /background run/i }).click();
+  // A refused run (a 400) answers in the What next pane and leaves the house's card alone.
+  await house(page).getByRole("button", { name: "Next step..." }).click();
+  await page.getByRole("button", { name: "Your own prompt" }).click();
   await page.getByRole("textbox", { name: "Prompt" }).fill("-not allowed");
-  await page.getByRole("button", { name: "Start run" }).click();
-  await expect(house(page).getByRole("alert")).toHaveText(/\S/); // a 400
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: /What next/ }).getByRole("alert")).toHaveText(/\S/);
   await expect(house(page)).not.toContainText("First time here?");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
 
   fake.failBg();
   await house(page).getByRole("button", { name: "New session" }).click();
   await expect(house(page)).toContainText("First time here?");
 
-  await page.getByRole("textbox", { name: "Prompt" }).fill("-again");
-  await page.getByRole("button", { name: "Start run" }).click();
-  await expect(house(page).getByRole("alert")).toHaveText(/\S/);
+  fake.failBg(false);
+  await house(page).getByRole("button", { name: "New session" }).click();
   await expect(house(page)).not.toContainText("First time here?");
 });

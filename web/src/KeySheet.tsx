@@ -34,6 +34,8 @@ const ROWS: { key: ReactNode; where: string; what: string }[] = [
   { key: caps("D"), where: "An open card", what: "Shows or hides the raw detail. Never sends." },
   { key: caps("R"), where: "Pane of a background lead", what: "Puts the cursor in the reply box when the terminal is hidden, in the terminal when it is shown." },
   { key: caps("Cmd", "Enter"), where: "The reply box", what: "Sends the reply. Plain Enter is a new line." },
+  { key: caps("N"), where: "Town with a marked house, classroom, no pane open", what: "The marked house, or the room you're in: What next." },
+  { key: (<><kbd>1</kbd>–<kbd>9</kbd></>), where: "The What next pane", what: "Picks that row." },
   { key: caps("M"), where: "Outside typing places", what: "Opens the next letter: the pane of the character with the newest letter, then the next newest, wrapping." },
   { key: caps("L"), where: "Outside typing places", what: "Flips between the town and the plain list, keeping the house." },
   { key: caps("?"), where: "Outside typing places", what: "Opens this sheet. The keyboard icon does the same." },

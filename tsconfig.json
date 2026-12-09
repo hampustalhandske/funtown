@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["app", "hooks", "server", "web/src", "tests", "*.ts"]
+  "include": ["app", "hooks", "server", "web/src", "tests", "*.ts"],
+  "exclude": ["app/out", "**/node_modules"]
 }

@@ -1,0 +1,84 @@
+import { readIfExists } from "./files.ts";
+import { isObject } from "./json.ts";
+
+/** The most characters a recipe's label (and the recipe name `/runs` is given) may have. */
+export const MAX_LABEL = 60;
+const MAX_PROMPT = 16 * 1024;
+
+/** What is wrong with `prompt`, worded to follow "The prompt ", or undefined when it can start a run: empty, over 16 KB, or starting with `-` (it would read as an option). */
+export function promptProblem(prompt: string): string | undefined {
+  if (prompt.trim() === "") return "is empty";
+  if (Buffer.byteLength(prompt) > MAX_PROMPT) return "is over 16 KB";
+  if (prompt.startsWith("-")) return "can't start with -";
+  return undefined;
+}
+
+/** One recipe of the recipes file, as `GET /recipes` gives it. */
+export type Recipe = {
+  label: string;
+  prompt: string;
+  /** Where it starts; absent means "run" (its own worktree). */
+  where?: "house" | "run";
+  /** Phase names it fits. */
+  phases?: string[];
+  /** The agents it says it sends, shown as written. */
+  sends?: string[];
+};
+
+/** What `GET /recipes` answers: the recipes that passed, and `problem` naming what was dropped or why none could be read. */
+export type Recipes = { recipes: Recipe[]; problem?: string };
+
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
+
+/** The recipes in the text of the file `file`, from which unreadable parts and entries are left out and named in `problem`; `file` only words the problem. Pure. */
+export function parseRecipes(text: string, file: string): Recipes {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    return { recipes: [], problem: `${file} isn't JSON: ${(err as Error).message}` };
+  }
+  if (!isObject(json) || !Array.isArray(json.recipes)) {
+    return { recipes: [], problem: `${file} isn't an object with a "recipes" list.` };
+  }
+  const recipes: Recipe[] = [];
+  const notes: string[] = [];
+  json.recipes.forEach((entry: unknown, i) => {
+    const at = `recipe ${i + 1}:`;
+    if (!isObject(entry)) {
+      notes.push(`${at} dropped, it isn't an object`);
+      return;
+    }
+    const { label, prompt, where, phases, sends } = entry;
+    const name = typeof label === "string" ? label.trim() : "";
+    const wrong = typeof prompt === "string" ? promptProblem(prompt) : "is empty";
+    if (name.length < 1 || name.length > MAX_LABEL) {
+      notes.push(`${at} dropped, its label isn't 1 to ${MAX_LABEL} characters`);
+    } else if (typeof prompt !== "string" || wrong) {
+      notes.push(`${at} dropped, its prompt ${wrong}`);
+    } else if (where !== undefined && where !== "house" && where !== "run") {
+      notes.push(`${at} dropped, its where isn't "house" or "run"`);
+    } else {
+      const recipe: Recipe = { label: name, prompt };
+      if (where !== undefined) recipe.where = where;
+      for (const [field, value] of [["phases", phases], ["sends", sends]] as const) {
+        if (value === undefined) continue;
+        if (isStrings(value)) recipe[field] = value;
+        else notes.push(`${at} ${field} dropped, not a list of strings`);
+      }
+      recipes.push(recipe);
+    }
+  });
+  return notes.length === 0 ? { recipes } : { recipes, problem: `${file}: ${notes.join("; ")}.` };
+}
+
+/** The recipes in the file at `path`, read fresh, with `file` naming it; no file gives no recipes and no problem, one that can't be read gives a problem. */
+export function readRecipes(path: string): Recipes & { file: string } {
+  let text: string | undefined;
+  try {
+    text = readIfExists(path);
+  } catch (err) {
+    return { recipes: [], problem: `Couldn't read ${path}: ${(err as Error).message}`, file: path };
+  }
+  return { ...(text === undefined ? { recipes: [] } : parseRecipes(text, path)), file: path };
+}

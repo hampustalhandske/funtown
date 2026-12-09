@@ -60,9 +60,9 @@ every decision comes with what it means for your goals.
   moves when its attention shifts to a new stage, and the agents it sends out move between
   the jobs they're doing, from goal to merged PR. The house grows with what was finished in
   it. Movement only shows what the agents already report, so it never costs a token.
-  Before a run starts, you can see its lineup (which agents, which models, in what order),
-  set to the workflow's standard. You can change it if you're there, for example running one
-  agent on a cheaper model or adding another builder.
+  Before a run starts, you pick what it does from the short list of next steps your workflow
+  keeps, read and edit its exact prompt, see which agents it says it sends, and can run it or
+  all its agents on another model.
 - **Look:** fun to look at. The characters have personality, every house has its own shape,
   the island has a real landscape, and day and night follow your clock. It's inspired by
   cozy farm and village games, never copied from one.

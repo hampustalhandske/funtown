@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { alive, E2E_FAKE_DIR, E2E_URL, FakeClaude, listed, listedBg } from "../fake-claude.ts";
 import { addProjectFolder, betaState, fontOf, keepsItsRows, questionCard, removeProjectFolder, scrollsBack, showTerminal, sizeShown, stubStream } from "./stream.ts";
 
@@ -765,6 +765,26 @@ test.describe("the client's end", () => {
     await expect(panel).toHaveClass(/sheet/);
     await expect(panel).not.toContainText("Detached");
     expect(starts()).toBe(before + 2);
+  });
+
+  test("a_client_that_ends_as_the_early_attach_falls_due_leaves_no_terminal_behind", async ({ page }) => {
+    // Catches the early attach's timer running after the end's updates but before the render that would cancel it: the
+    // ended terminal stays mounted, hidden, with no client, and Show terminal only reveals it.
+    let client: WebSocketRoute | undefined;
+    await page.routeWebSocket(/\/term/, (ws) => void (client = ws));
+    await pausedPage(page);
+    await row(page, "beta").click({ position: { x: 5, y: 5 } });
+    const panel = page.getByRole("dialog", { name: "beta details" });
+    await showTerminal(panel);
+    await page.clock.runFor(299);
+    await expect.poll(() => client).toBeDefined();
+    // the page has the close once this returns: the routed socket dispatches it from the call
+    await client!.close({ code: 4000 });
+    // the end waits on the terminal's 0 ms write timer, so it and the early attach's timer run one right after the other
+    await page.clock.runFor(1);
+    await expect(panel).toContainText("Detached; the session keeps running.");
+    await page.clock.runFor(1000);
+    await expect(panel.locator(".xterm")).toHaveCount(0);
   });
 
   test("a_non_zero_exit_shows_the_clients_last_line_in_the_narrow_panel", async ({ page }) => {

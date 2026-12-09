@@ -250,6 +250,8 @@ test("a_resting_lead_stays_at_its_house_in_the_town_and_raises_no_toast_while_an
   await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.goto("/");
   await expect(page.locator("canvas")).toHaveCount(1);
+  // Only a change alerts, and the stream can open after the canvas shows: change the town once its first frame has arrived.
+  await expect(page.getByRole("button", { name: /^rester, alpha, lead, working/ })).toBeVisible();
   stream.send(
     town([house("alpha", [waiting("s1", "asker", NOW - 1000, { needs: "permission" }), waiting("s2", "rester", NOW, { needs: "turn ended", letter: NOW })])]),
   );

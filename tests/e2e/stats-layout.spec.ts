@@ -38,9 +38,11 @@ async function boxes(page: Page) {
 async function openJammed(page: Page, state: unknown) {
   const base = { ...(state as object), started: 1, listedAt: NOW - 61_000 };
   const stream = await open(page, base);
+  // The page's first frame must hold the first start, and its stream can open after the page has loaded: send the
+  // second start once the fog shows the first frame has arrived.
+  await expect(page.getByRole("img", { name: /^Can't see/ })).toBeVisible();
   stream.send({ ...base, started: 2 });
   await expect(page.getByRole("button", { name: "Funtown restarted: reload" })).toBeVisible();
-  await expect(page.getByRole("img", { name: /^Can't see/ })).toBeVisible();
 }
 
 test("at_390_px_with_the_fog_and_restart_icons_and_the_longest_tags_nothing_overlaps_and_every_card_stays_in_the_window", async ({ page }) => {

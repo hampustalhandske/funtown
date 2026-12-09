@@ -15,6 +15,7 @@ import { funtownToken } from "./token.ts";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
+import { SETUP_HINT, WhatNext } from "./WhatNext.tsx";
 
 // The terminal and the reply box load with the page, so Show terminal never waits on a download.
 // Only the letters' Markdown renderer is lazy, which keeps it out of the first page load.
@@ -302,8 +303,6 @@ export async function removeProject(house: House): Promise<Failure | null> {
   return post("/projects/remove", { cwd: house.cwd }, [204, 404]);
 }
 
-const SETUP_HINT = "First time here? Run `claude` once in its Shell tab and accept the trust prompt.";
-
 /** The "Add project" form: an absolute folder path; shows the server's reason when it refuses. */
 export function AddProject() {
   const [cwd, setCwd] = useState("");
@@ -332,6 +331,7 @@ function HouseCard({
   open,
   onSelect,
   onNew,
+  onNext,
   notice,
 }: {
   house: House;
@@ -342,13 +342,13 @@ function HouseCard({
   open: Open;
   onSelect: Select;
   onNew: (cwd: string) => Promise<Failure | null>;
+  /** Opens the What next pane of this house. */
+  onNext: () => void;
   notice?: string;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [shell, setShell] = useState(false);
-  const [runOpen, setRunOpen] = useState(false);
-  const [prompt, setPrompt] = useState("");
   const [failed, setFailed] = useState(false);
   /** Clears the last error, runs `fn`, shows its failure, and flags a 500 so the setup hint can appear. */
   async function attempt(fn: () => Promise<Failure | null>) {
@@ -362,15 +362,6 @@ function HouseCard({
   async function start() {
     setPending(true);
     await attempt(() => onNew(house.cwd));
-    setPending(false);
-  }
-  async function run(event: FormEvent) {
-    event.preventDefault();
-    setPending(true);
-    if (!(await attempt(() => post("/runs", { cwd: house.cwd, prompt }, [201])))) {
-      setPrompt("");
-      setRunOpen(false);
-    }
     setPending(false);
   }
   async function closeShell() {
@@ -421,8 +412,8 @@ function HouseCard({
       <button type="button" onClick={start} disabled={pending}>
         New session
       </button>
-      <button type="button" aria-expanded={runOpen} onClick={() => setRunOpen(!runOpen)}>
-        Background run
+      <button type="button" onClick={onNext}>
+        Next step...
       </button>
       <button type="button" role="tab" aria-selected={shell} onClick={() => setShell(!shell)}>
         Shell
@@ -431,12 +422,6 @@ function HouseCard({
         <button type="button" onClick={remove}>
           Remove project
         </button>
-      )}
-      {runOpen && (
-        <form className="run" onSubmit={run}>
-          <textarea aria-label="Prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-          <button type="submit" disabled={pending || prompt.trim() === ""}>Start run</button>
-        </form>
       )}
       {shell && (
         <div role="tabpanel" aria-label="Shell">
@@ -465,6 +450,12 @@ function endOf(code: number, lastLine: string): { failed: string } | "detached" 
   return { failed: unknown };
 }
 
+/** The started line of a lead's panel: the recipe, then the model each part ran on ("Standard" when none was chosen). */
+function startedWords({ recipe, model, agentsModel }: NonNullable<Lead["started"]>): string {
+  const name = (m?: string) => (m ? m[0].toUpperCase() + m.slice(1) : "Standard");
+  return `${recipe} · Run on ${name(model)} · Agents on ${name(agentsModel)}`;
+}
+
 /**
  * Details of one character of `lead` in `house`: stage, need, its cards, a steward's `review` fetched by its letter id
  * (so a later letter never hides it), its letters, its subagents (for a lead) and a button that focuses its terminal.
@@ -483,7 +474,11 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
   const [end, setEnd] = useState<{ failed: string } | "detached" | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
+  const early = useRef<ReturnType<typeof setTimeout>>(undefined);
   const onEnd = useCallback((code: number, lastLine: string) => {
+    // The early attach's timer goes now: the effect's cleanup only runs after the render, and a timer that fires
+    // before it would start the ended terminal again, hidden and with no client.
+    clearTimeout(early.current);
     // the terminal that held the keyboard is about to go, so Show terminal takes it
     if (screen.current?.contains(document.activeElement)) toggle.current?.focus();
     setEnd(endOf(code, lastLine));
@@ -494,8 +489,8 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
   useEffect(() => {
     // A client that ends before the timer does leaves it no say: only Show terminal attaches again.
     if (!background || EARLY_ATTACH === false || end) return;
-    const timer = setTimeout(() => setStarted(true), EARLY_ATTACH);
-    return () => clearTimeout(timer);
+    early.current = setTimeout(() => setStarted(true), EARLY_ATTACH);
+    return () => clearTimeout(early.current);
   }, [background, end]);
   const column = useRef<HTMLDivElement>(null);
   const leaveTerminal = useCallback(() => column.current?.focus(), []);
@@ -558,6 +553,7 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
               {character.tags?.map((tag) => <span key={tag} className="badge tag">{tag}</span>)}
             </p>
           )}
+          {character.id === lead.id && lead.started && <p className="started">{startedWords(lead.started)}</p>}
           {character.id === lead.id && <Overlaps overlaps={lead.overlaps} />}
           <Cards lead={lead} house={house} cards={cards} steward={steward} only={character.id} pane onLetter={() => column.current?.querySelector(".letters")?.scrollIntoView({ block: "nearest" })} />
           {character.id === lead.id && lead.subagents.length > 0 && (
@@ -634,15 +630,25 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
 export function useSelection(town: Town | null, lostAt: number | null) {
   const [selection, setSelectionOnly] = useState<{ lead: string; id: string; review?: Review } | null>(null);
   const [prTarget, setPrTarget] = useState<PrTarget | null>(null);
-  // One pane at a time: a character's panel and a PR's pane replace each other. `setSelectionOnly` leaves the PR pane be.
-  const setSelection = useCallback((next: { lead: string; id: string; review?: Review } | null) => {
-    setSelectionOnly(next);
-    if (next) setPrTarget(null);
+  const [nextCwd, setNextCwd] = useState<string | null>(null);
+  // The town page's Settings pane; the work page never opens it.
+  const [settings, setSettings] = useState(false);
+  // One pane at a time: a character's panel, a PR's pane and a house's What next pane replace each other, and Settings and What next replace each other. `setSelectionOnly` leaves the others be.
+  const show = useCallback((pane: { selection?: { lead: string; id: string; review?: Review }; pr?: PrTarget; next?: string }) => {
+    setSelectionOnly(pane.selection ?? null);
+    setPrTarget(pane.pr ?? null);
+    setNextCwd(pane.next ?? null);
+    if (pane.next !== undefined) setSettings(false);
   }, []);
-  const openPr = useCallback((cwd: string, number: number) => {
-    setSelectionOnly(null);
-    setPrTarget({ cwd, number });
+  const setSelection = useCallback((next: { lead: string; id: string; review?: Review } | null) => (next ? show({ selection: next }) : setSelectionOnly(null)), [show]);
+  const openPr = useCallback((cwd: string, number: number) => show({ pr: { cwd, number } }), [show]);
+  const openNext = useCallback((cwd: string) => show({ next: cwd }), [show]);
+  const toggleSettings = useCallback(() => {
+    setSettings((open) => !open);
+    setNextCwd(null);
   }, []);
+  const closeSettings = useCallback(() => setSettings(false), []);
+  const closeNext = useCallback(() => setNextCwd(null), []);
   const closePr = useCallback(() => setPrTarget(null), []);
   const onClose = useCallback(() => setSelectionOnly(null), []);
   const lead = selection ? town?.houses.flatMap((house) => house.leads).find((l) => l.id === selection.lead) : undefined;
@@ -659,6 +665,11 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   useEffect(() => {
     if (town && prTarget && !pr) setPrTarget(null);
   }, [town, prTarget, pr]);
+  // The What next pane follows the town: its house gone closes it.
+  const next = nextCwd ? town?.houses.find((h) => h.cwd === nextCwd) : undefined;
+  useEffect(() => {
+    if (town && nextCwd && !next) setNextCwd(null);
+  }, [town, nextCwd, next]);
   /** The open pane's key in the urgency list: a character's `lead/id` or a PR's `<cwd>#<number>`; null with none open. */
   const current = selection ? `${selection.lead}/${selection.id}` : prTarget && `${prTarget.cwd}#${prTarget.number}`;
   // The page's clock, judging every frame by the time it arrives; the pages and their panes take it from here.
@@ -673,7 +684,7 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   }, [setSelection, openPr]);
   // While the page has lost the server nothing alerts; what the list held before stays "seen", so it doesn't alert again on return.
   const { toasts, drop } = useAlerts(waiting, town !== null && lostAt === null, muted, openWaiting);
-  return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, current, toasts, drop };
+  return { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop };
 }
 
 /** The key `#need=<key>` in the page's address names, or null when the address holds none ("" when it can't be decoded). */
@@ -733,7 +744,7 @@ function hashedHouse(): string {
 /** The town page: one house per project, its leads and their subagents, with a list of everyone waiting for you. */
 export function App() {
   const [town, restarted, lostAt] = useTown();
-  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, current, toasts, drop } = useSelection(town, lostAt);
+  const { selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openWaiting, "/");
   useNeedLink(town, waiting, openWaiting);
   // The selection when each New session was clicked; a session opens itself only if that is still it (or nothing is open).
@@ -829,12 +840,14 @@ export function App() {
             open={selection}
             onSelect={(leadId, id, review) => setSelection({ lead: leadId, id, review })}
             onNew={startSession}
+            onNext={() => openNext(house.cwd)}
             notice={missing.includes(house.cwd) ? "The new session didn't appear." : undefined}
           />
         ))}
       </main>
       {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} steward={stewardOf(town)} review={selection?.review} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}
       <Toasts
         toasts={toasts}

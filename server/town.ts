@@ -151,6 +151,10 @@ export class TownState {
   private leadPhases = new Map<string, PhaseFile>();
   // listed session id -> when the session started, from the list (ms); kept here only, never on the State
   private startedAt = new Map<string, number>();
+  // short id -> what the start that gave it said and when (ms); kept until that session, once listed, leaves the list, or until `unlistedMs` pass unlisted
+  private starts = new Map<string, { started: NonNullable<Lead["started"]>; at: number }>();
+  // the short ids in `starts` the list has shown
+  private startsListed = new Set<string>();
   // the folders the user added as projects, in the order added
   private projects: readonly string[] = [];
   // the folders where a shell runs
@@ -351,6 +355,11 @@ export class TownState {
       this.seen.add(s.cwd);
     }
     for (const sid of this.listed.keys()) if (!next.has(sid)) this.forget(sid);
+    const shortIds = new Set(list.map((s) => s.id));
+    for (const [id, { at }] of this.starts) {
+      if (shortIds.has(id)) this.startsListed.add(id);
+      else if (this.startsListed.delete(id) || Date.now() - at > this.unlistedMs) this.starts.delete(id);
+    }
     this.listed = next;
     this.listedAt = Date.now();
     this.expire();
@@ -371,6 +380,11 @@ export class TownState {
   byShortId(shortId: string): Lead | undefined {
     for (const sid of this.listed.keys()) if (this.leads.get(sid)!.shortId === shortId) return this.leads.get(sid);
     return undefined;
+  }
+
+  /** Remembers `started` for the background session that gets this short id; it shows on that lead until the session, once listed, leaves the list. One not listed within `unlistedMs` is forgotten. */
+  noteStart(shortId: string, started: NonNullable<Lead["started"]>): void {
+    this.starts.set(shortId, { started, at: Date.now() });
   }
 
   /** Each listed session's cwd by session id, in list order. */
@@ -451,6 +465,8 @@ export class TownState {
       const shown = { ...withTags(lead, phase?.tags), subagents: lead.subagents.map((a) => withStation(withTags(a, phase?.tags), phase?.stations)) };
       const own = this.leadPhases.get(sid);
       if (own) shown.phase = shownPhase(own);
+      const started = lead.shortId ? this.starts.get(lead.shortId)?.started : undefined;
+      if (started) shown.started = started;
       const overlaps = this.overlaps(sid, cwd);
       if (overlaps.length > 0) shown.overlaps = overlaps;
       house(where).leads.push(withCards(shown, cards));
