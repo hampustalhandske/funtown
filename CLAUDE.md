@@ -7,6 +7,7 @@ milestone notes; its `spikes/` hold the Claude Code 2.1.325 behaviours v2 builds
 note's Reproduce before relying on it.
 
 ## Map
+- `server/README.md` and `hooks/README.md`: what each folder does, where it starts, how it talks to the rest, how to run its tests; a spec that changes either folder updates its README in the same commit.
 - `hooks/`: `funtown-hook.ts` (async, every event to `/events` with tty and `at`; 800 ms, exits 0; on a SessionStart (source startup or resume) whose post is refused it names a gone background-server Node in the error log, see Logs);
   `funtown-hold.ts` (sync, 2 h, PermissionRequest, AskUserQuestion, ExitPlanMode: waits on `/hold`);
   `funtown-status-line.ts` (a lead's status line, same 800 ms and log rule as the hook, no tty lookup: posts only the session id, the two usage windows, the request count and its start time to `/events`, prints nothing of its own; its arguments, when there are any, are the user's command: no shell, the same stdin bytes, 5 s, its output and exit code passed on, while a detached copy of the script without arguments posts with the first one's start time (`FUNTOWN_STARTED_AT`, set only for that copy), which its 800 ms count from too, so a slow post never holds the line back);
