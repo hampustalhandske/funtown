@@ -29,16 +29,18 @@ function setup(start: unknown = original) {
   const path = join(dir, "settings.json");
   const state = join(dir, "installed.json");
   writeFileSync(path, JSON.stringify(start, null, 2));
+  let stderr = "";
   const run = (cmd: "install" | "uninstall") => {
     const r = spawnSync("node", [INSTALL, cmd, "--settings", path], {
       encoding: "utf8",
       env: { ...process.env, FUNTOWN_STATE: state },
     });
     expect(r.status, r.stderr).toBe(0);
+    stderr = r.stderr;
     return JSON.parse(readFileSync(path, "utf8"));
   };
   const record = () => JSON.parse(readFileSync(state, "utf8"))[path];
-  return { run, record, path };
+  return { run, record, path, state, stderr: () => stderr };
 }
 
 const funtownEntries = (list: unknown[]) => list.filter((e) => JSON.stringify(e).includes("funtown-hook.ts"));
@@ -351,8 +353,26 @@ it("uninstall_leaves_a_hand_edited_status_line_alone_and_drops_the_record", () =
 it("uninstall_restores_the_original_status_line_exactly", () => {
   const s = setup({ ...original, statusLine: own });
   s.run("install");
-  s.run("install");
   expect(s.run("uninstall")).toEqual({ ...original, statusLine: own });
+});
+
+it.each(["install", "uninstall"] as const)("%s_with_a_wrapped_status_line_and_no_record_leaves_it_and_says_so_on_stderr", (action) => {
+  const s = setup({ ...original, statusLine: own });
+  const wrapped = s.run("install").statusLine;
+  rmSync(s.state);
+  const after = s.run(action);
+  expect(after.statusLine).toEqual(wrapped);
+  expect(s.stderr()).toMatch(/status line.*Funtown's wrapper.*no record.*set it by hand/s);
+  expect(s.stderr().trim().split("\n")).toHaveLength(1);
+});
+
+it("a_wrapped_status_line_with_its_record_prints_nothing_on_stderr", () => {
+  const s = setup({ ...original, statusLine: own });
+  s.run("install");
+  s.run("install");
+  expect(s.stderr()).toBe("");
+  s.run("uninstall");
+  expect(s.stderr()).toBe("");
 });
 
 /** A copy of this checkout's hooks under a path with spaces, quotes and `$`, the settings it installed there and the env to run them in. */

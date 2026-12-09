@@ -30,16 +30,18 @@ async function listen(s: Server): Promise<string> {
 let server: Server | undefined;
 afterEach(() => server?.close());
 
-/** A loopback server answering 204 that records each request's method, path, body and arrival time. */
-async function captureServer() {
+/** A loopback server answering 204 after `replyMs` that records each request's method, path, body and arrival time. */
+async function captureServer(replyMs = 0) {
   const bodies: { method?: string; path?: string; body: string; receivedAt: number }[] = [];
   server = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       bodies.push({ method: req.method, path: req.url, body, receivedAt: Date.now() });
-      res.statusCode = 204;
-      res.end();
+      setTimeout(() => {
+        res.statusCode = 204;
+        res.end();
+      }, replyMs);
     });
   });
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
@@ -126,29 +128,6 @@ it.each(["made-up {", "\"made-up\"", "null"])("hook_exits_0_logs_a_fixed_read_ev
   expect(bodies).toEqual([]);
 });
 
-it("hook_stamps_at_before_its_ps_calls_so_a_slow_ps_does_not_make_the_event_late", async () => {
-  // A `ps` that hangs until the hook's 200 ms cap on the tty walk kills it.
-  const bin = mkdtempSync(join(tmpdir(), "funtown-slow-ps-"));
-  writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 2\n");
-  chmodSync(join(bin, "ps"), 0o755);
-  const { port, bodies: got } = await captureServer();
-
-  const child = spawn(process.execPath, [HOOK], {
-    env: {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
-      FUNTOWN_URL: `http://127.0.0.1:${port}`,
-      FUNTOWN_LOG: join(mkdtempSync(join(tmpdir(), "funtown-hook-")), "hook.log"),
-    },
-  });
-  child.stdin.end(JSON.stringify({ ...event, hook_event_name: "Stop" }));
-  expect(await new Promise((r) => child.on("close", r))).toBe(0);
-
-  expect(got).toHaveLength(1);
-  // Stamped before ps, `at` is at least the walk's cap older than the POST; stamped after, only milliseconds.
-  expect(got[0].receivedAt - JSON.parse(got[0].body).funtown.at).toBeGreaterThanOrEqual(150);
-});
-
 /**
  * Runs the hook on `hookEvent` with a fake `ps` made of the shell `psBody`, which appends a line
  * to the file named by `$PS_CALLS` on each call. The server answers 204 after `replyMs`.
@@ -163,26 +142,14 @@ async function runWithFakePs(hookEvent: string, psBody: string, replyMs = 0) {
   chmodSync(ps, 0o755);
   spawnSync(ps, { env: { WARM: "1" } });
 
-  const posts: { body: { funtown: { tty: string | null; at: number } }; receivedAt: number }[] = [];
-  const url = await listen(
-    createServer((req, res) => {
-      let body = "";
-      req.on("data", (c) => (body += c));
-      req.on("end", () => {
-        posts.push({ body: JSON.parse(body), receivedAt: Date.now() });
-        setTimeout(() => {
-          res.statusCode = 204;
-          res.end();
-        }, replyMs);
-      });
-    }),
-  );
-  const r = await runScript(HOOK, url, JSON.stringify({ ...event, hook_event_name: hookEvent }), {
+  const { port, bodies } = await captureServer(replyMs);
+  const r = await runScript(HOOK, `http://127.0.0.1:${port}`, JSON.stringify({ ...event, hook_event_name: hookEvent }), {
     PATH: `${dir}:${process.env.PATH}`,
     PS_CALLS: calls,
   });
   const psCalls = existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0;
-  return { post: posts[0], psCalls, code: r.code, lines: r.lines };
+  const posted = bodies[0] && { body: JSON.parse(bodies[0].body) as { funtown: { tty: string | null; at: number } }, receivedAt: bodies[0].receivedAt };
+  return { post: posted, psCalls, code: r.code, lines: r.lines };
 }
 
 const TTY_ROW = "echo 'ttys009 1'";
@@ -203,7 +170,7 @@ it.each(["SessionStart", "UserPromptSubmit", "Stop"])("hook_looks_the_tty_up_on_
 it("hook_ends_the_tty_walk_within_about_200_ms_of_a_hanging_ps_logs_find_tty_and_still_posts", async () => {
   const r = await runWithFakePs("Stop", "exec sleep 2");
   expect(r.post.body.funtown.tty).toBeNull();
-  // `at` is stamped before the walk, so the gap to the post is the walk's length.
+  // `at` is stamped before the walk, so the gap to the post is the walk's length; stamped after it, the gap would be milliseconds.
   const walk = r.post.receivedAt - r.post.body.funtown.at;
   expect(walk).toBeGreaterThanOrEqual(180);
   expect(walk).toBeLessThan(270);

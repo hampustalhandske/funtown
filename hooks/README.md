@@ -18,15 +18,15 @@ question until the user answers on a card. Each one exits 0, even when the serve
 - `install.ts`: writes the scripts into Claude's `settings.json` (`~/.claude`, or `CLAUDE_CONFIG_DIR`). `npm run install-hooks` and `npm run uninstall-hooks` run it.
   The background server also reinstalls the hooks from its own checkout on every start.
   It also wraps the `statusLine` in the same file in `funtown-status-line.ts`, recording the user's own in
-  `~/.funtown/installed.json`; uninstall puts it back.
+  `~/.funtown/installed.json`; uninstall puts it back. When the line is Funtown's wrapper but that record is gone, both leave it as it is and print one line on stderr: set it by hand.
 - `letter.md` and `ask.md`: the letter text and the ask text, printed at SessionStart. A file of the same name in
   `~/.funtown/` replaces each one; an empty file turns it off.
 
 ## How they talk to the rest
 
 Only to the server on 127.0.0.1:4777 (`FUNTOWN_URL` changes it): `POST /events` for events, `POST /hold` for holds.
-They share the JSON check in `server/json.ts` and the error log in `server/errors.ts`, and they read nothing in Claude's
-folder.
+They share the JSON check in `server/json.ts` and the error log in `server/errors.ts`. The three hook scripts read nothing
+in Claude's folder; only `install.ts` touches it, to write `settings.json`.
 
 ## Tests
 

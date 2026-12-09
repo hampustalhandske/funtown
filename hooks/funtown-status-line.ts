@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { claudeEnv } from "../server/agents.ts";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
+import { writeAtomic } from "../server/files.ts";
 import { isObject, parseObject } from "../server/json.ts";
 
 // A lead Funtown started runs this as its status line. Claude Code gives it the session's
@@ -36,14 +37,17 @@ function readPosted(): Fields {
   }
 }
 
+/** The request count in the script's input, or undefined when Claude Code gave none. */
+const requestsOf = (input: Fields) => pick(input.prompt_cache, ["requests"])?.requests;
+
 /**
- * True when `bytes`, the script's input, holds a request count to post: its session has none
- * on file or another one. Then the count is written to the posted-counts file (by a temporary
- * file and a rename, entries older than 24 h dropped); a write that fails is logged and the
- * count is posted anyway. Input that isn't a JSON object, or has no session id, is posted on,
- * which logs it.
+ * Notes the request count of `bytes`, the script's input, and says whether it is new: its
+ * session has none on file or another one. A new count is written to the posted-counts file
+ * (atomically, entries older than 24 h dropped); a write that fails is logged and the count is
+ * still new. A count Claude Code left out is 0. Input that isn't a JSON object, or has no
+ * session id, is new, which logs it when it is posted.
  */
-function isNewCount(bytes: Buffer): boolean {
+function noteCount(bytes: Buffer): boolean {
   let input: Fields;
   try {
     input = parseObject(bytes.toString());
@@ -52,23 +56,15 @@ function isNewCount(bytes: Buffer): boolean {
   }
   const session = input.session_id;
   if (typeof session !== "string") return true;
-  const requests = pick(input.prompt_cache, ["requests"])?.requests ?? 0;
+  const requests = requestsOf(input) ?? 0;
   const known = readPosted();
   const last = known[session];
   if (isObject(last) && last.requests === requests) return false;
   const now = Date.now();
   const kept = Object.entries(known).filter(([, e]) => isObject(e) && typeof e.at === "number" && e.at > now - DAY);
   const posted = { ...Object.fromEntries(kept), [session]: { requests, at: now } };
-  const temporary = `${postedPath}.${process.pid}.tmp`;
   try {
-    mkdirSync(dirname(postedPath), { recursive: true });
-    writeFileSync(temporary, JSON.stringify(posted));
-    try {
-      renameSync(temporary, postedPath);
-    } catch (err) {
-      rmSync(temporary, { force: true }); // Written but not moved: nothing else would remove it.
-      throw err;
-    }
+    writeAtomic(postedPath, JSON.stringify(posted));
   } catch (err) {
     log(err);
   }
@@ -93,7 +89,7 @@ function eventOf(input: Fields): Fields {
     hook_event_name: "StatusLine",
     session_id: input.session_id,
     rate_limits,
-    requests: pick(input.prompt_cache, ["requests"])?.requests,
+    requests: requestsOf(input),
     funtown: { at },
   };
 }
@@ -159,7 +155,7 @@ let exitCode = 0;
 try {
   const input = readFileSync(0);
   // The posting copy (the one given a start time) is only started for a new count, so it doesn't check again.
-  const due = () => process.env.FUNTOWN_STARTED_AT !== undefined || isNewCount(input);
+  const due = () => process.env.FUNTOWN_STARTED_AT !== undefined || noteCount(input);
   if (program === undefined) {
     if (due()) await post(input);
   } else {

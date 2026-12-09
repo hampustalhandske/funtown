@@ -73,6 +73,10 @@ function strip(settings: Settings, created?: InstallRecord): void {
   if (created?.createdHooksKey && Object.keys(hooks).length === 0) delete settings.hooks;
 }
 
+/** Says on stderr that the status line is Funtown's wrapper and is left as it is: without the install record the user's own command can't be known. */
+const warnUnrecorded = () =>
+  console.error("The status line in these settings is Funtown's wrapper and there is no record of your own, so it is left as it is: set it by hand.");
+
 const [action, flag, custom, ...extra] = process.argv.slice(2);
 const usage = "usage: install.ts install|uninstall [--settings <path>]";
 if (action !== "install" && action !== "uninstall") throw new Error(usage);
@@ -121,13 +125,13 @@ if (action === "install") {
     const own = wrapped ? previous?.statusLine : (settings.statusLine ?? null);
     settings.statusLine = wrapStatusLine(own);
     state[key].statusLine = own;
-  }
+  } else warnUnrecorded();
 } else {
   // Only a status line this installer wrapped is put back; one the user edited since stays as it is.
   if (isWrapped(settings.statusLine) && previous?.statusLine !== undefined) {
     if (previous.statusLine === null) delete settings.statusLine;
     else settings.statusLine = previous.statusLine;
-  }
+  } else if (isWrapped(settings.statusLine)) warnUnrecorded();
   delete state[key];
 }
 if (action === "install" || existsSync(path)) {
