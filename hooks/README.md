@@ -5,7 +5,8 @@ question until the user answers on a card. Each one exits 0, even when the serve
 
 ## Where it starts
 
-- `funtown-hook.ts`: async, runs on every event. It adds the terminal (`tty`) and the time (`at`) and posts the event to
+- `funtown-hook.ts`: async, runs on every event. It adds the time (`at`) and the terminal (`tty`), which it looks up only on
+  SessionStart, UserPromptSubmit and Stop (within 200 ms; every other event posts `tty: null`), and posts the event to
   `/events`. It has 800 ms in all, and logs a failure to the error log instead of failing.
 - `funtown-hold.ts`: sync, up to 2 h, for PermissionRequest, AskUserQuestion and ExitPlanMode. It waits on `/hold` and
   prints the hook output the server answers with (204 means released).

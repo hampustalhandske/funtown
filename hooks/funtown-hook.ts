@@ -17,12 +17,21 @@ function remaining(): number {
 
 const log = (step: string, err: unknown) => appendError(logPath, "hook", step, err);
 
-/** Returns a process's tty (null when it has none) and parent pid, or null when it is gone. */
-function psRow(pid: number): { tty: string | null; ppid: number } | null {
+/** The events that look up the tty: the turn edges. Any other posts `tty: null` at once. */
+const TTY_EVENTS = new Set(["SessionStart", "UserPromptSubmit", "Stop"]);
+
+/** The most the whole tty walk may take, leaving the post at least 600 ms of its 800. */
+const WALK_MS = 200;
+
+/**
+ * Returns a process's tty (null when it has none) and parent pid, or null when it is gone or
+ * the walk's cap `walkEnd` (a time in ms since 1970) has come.
+ */
+function psRow(pid: number, walkEnd: number): { tty: string | null; ppid: number } | null {
   try {
     const out = execFileSync("ps", ["-o", "tty=,ppid=", "-p", String(pid)], {
       encoding: "utf8",
-      timeout: Math.min(300, remaining()),
+      timeout: Math.max(1, Math.min(walkEnd - Date.now(), remaining())),
     }).trim();
     const [tty, ppid] = out.split(/\s+/);
     if (!ppid) return null;
@@ -33,12 +42,13 @@ function psRow(pid: number): { tty: string | null; ppid: number } | null {
   }
 }
 
-/** The tty of the nearest ancestor that has one: the claude session. */
+/** The tty of the nearest ancestor that has one: the claude session. The whole walk takes at most `WALK_MS`. */
 function findTty(): string | null {
+  const walkEnd = Date.now() + WALK_MS;
   let pid = process.ppid;
   for (let depth = 0; depth < 4 && pid > 1; depth++) {
-    if (deadline - Date.now() <= 0) return null;
-    const row = psRow(pid);
+    if (walkEnd - Date.now() <= 0 || deadline - Date.now() <= 0) return null;
+    const row = psRow(pid, walkEnd);
     if (!row) return null;
     if (row.tty) return row.tty;
     pid = row.ppid;
@@ -75,7 +85,7 @@ try {
   hookSource = event.source;
   const at = Date.now();
   event.funtown = {
-    tty: findTty(),
+    tty: TTY_EVENTS.has(String(hookEvent)) ? findTty() : null,
     term_program: process.env.TERM_PROGRAM ?? null,
     at,
   };

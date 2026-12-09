@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -58,14 +58,14 @@ it("hook_posts_the_event_unchanged_plus_a_funtown_block_to_events", async () => 
       TERM_PROGRAM: "TestTerm",
     },
   });
-  child.stdin.end(JSON.stringify(event));
+  child.stdin.end(JSON.stringify({ ...event, hook_event_name: "Stop" }));
   const code = await new Promise((r) => child.on("close", r));
 
   expect(code).toBe(0);
   expect(got).toHaveLength(1);
   expect(got[0]).toMatchObject({ method: "POST", path: "/events" });
   const { funtown, ...rest } = JSON.parse(got[0].body);
-  expect(rest).toEqual(event);
+  expect(rest).toEqual({ ...event, hook_event_name: "Stop" });
   const ps = spawnSync("ps", ["-o", "tty=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
   expect(funtown.tty).toBe(ps === "??" ? null : ps);
   expect(funtown.term_program).toBe("TestTerm");
@@ -127,7 +127,7 @@ it.each(["made-up {", "\"made-up\"", "null"])("hook_exits_0_logs_a_fixed_read_ev
 });
 
 it("hook_stamps_at_before_its_ps_calls_so_a_slow_ps_does_not_make_the_event_late", async () => {
-  // A `ps` that hangs until the hook's 300 ms ps timeout kills it.
+  // A `ps` that hangs until the hook's 200 ms cap on the tty walk kills it.
   const bin = mkdtempSync(join(tmpdir(), "funtown-slow-ps-"));
   writeFileSync(join(bin, "ps"), "#!/bin/sh\nexec sleep 2\n");
   chmodSync(join(bin, "ps"), 0o755);
@@ -141,12 +141,89 @@ it("hook_stamps_at_before_its_ps_calls_so_a_slow_ps_does_not_make_the_event_late
       FUNTOWN_LOG: join(mkdtempSync(join(tmpdir(), "funtown-hook-")), "hook.log"),
     },
   });
-  child.stdin.end(JSON.stringify(event));
+  child.stdin.end(JSON.stringify({ ...event, hook_event_name: "Stop" }));
   expect(await new Promise((r) => child.on("close", r))).toBe(0);
 
   expect(got).toHaveLength(1);
-  // Stamped before ps, `at` is at least the ps timeout older than the POST; stamped after, only milliseconds.
-  expect(got[0].receivedAt - JSON.parse(got[0].body).funtown.at).toBeGreaterThanOrEqual(250);
+  // Stamped before ps, `at` is at least the walk's cap older than the POST; stamped after, only milliseconds.
+  expect(got[0].receivedAt - JSON.parse(got[0].body).funtown.at).toBeGreaterThanOrEqual(150);
+});
+
+/**
+ * Runs the hook on `hookEvent` with a fake `ps` made of the shell `psBody`, which appends a line
+ * to the file named by `$PS_CALLS` on each call. The server answers 204 after `replyMs`.
+ * Returns the posted body, when it arrived, the number of `ps` calls and the error-log lines.
+ */
+async function runWithFakePs(hookEvent: string, psBody: string, replyMs = 0) {
+  const dir = mkdtempSync(join(tmpdir(), "funtown-fake-ps-"));
+  const calls = join(dir, "calls");
+  const ps = join(dir, "ps");
+  // `WARM` lets one run exit at once, so macOS's first-run check of a new executable stays outside the hook's timeouts.
+  writeFileSync(ps, `#!/bin/sh\n[ -n "$WARM" ] && exit 0\necho call >> "$PS_CALLS"\n${psBody}\n`);
+  chmodSync(ps, 0o755);
+  spawnSync(ps, { env: { WARM: "1" } });
+
+  const posts: { body: { funtown: { tty: string | null; at: number } }; receivedAt: number }[] = [];
+  const url = await listen(
+    createServer((req, res) => {
+      let body = "";
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        posts.push({ body: JSON.parse(body), receivedAt: Date.now() });
+        setTimeout(() => {
+          res.statusCode = 204;
+          res.end();
+        }, replyMs);
+      });
+    }),
+  );
+  const r = await runScript(HOOK, url, JSON.stringify({ ...event, hook_event_name: hookEvent }), {
+    PATH: `${dir}:${process.env.PATH}`,
+    PS_CALLS: calls,
+  });
+  const psCalls = existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0;
+  return { post: posts[0], psCalls, code: r.code, lines: r.lines };
+}
+
+const TTY_ROW = "echo 'ttys009 1'";
+
+it.each(["PreToolUse", "PostToolUse", "Notification"])("hook_posts_tty_null_on_%s_and_never_runs_ps", async (hookEvent) => {
+  const r = await runWithFakePs(hookEvent, TTY_ROW);
+  expect(r.code).toBe(0);
+  expect(r.post.body.funtown.tty).toBeNull();
+  expect(r.psCalls).toBe(0);
+});
+
+it.each(["SessionStart", "UserPromptSubmit", "Stop"])("hook_looks_the_tty_up_on_%s_and_posts_it", async (hookEvent) => {
+  const r = await runWithFakePs(hookEvent, TTY_ROW);
+  expect(r.post.body.funtown.tty).toBe("ttys009");
+  expect(r.psCalls).toBe(1);
+});
+
+it("hook_ends_the_tty_walk_within_about_200_ms_of_a_hanging_ps_logs_find_tty_and_still_posts", async () => {
+  const r = await runWithFakePs("Stop", "exec sleep 2");
+  expect(r.post.body.funtown.tty).toBeNull();
+  // `at` is stamped before the walk, so the gap to the post is the walk's length.
+  const walk = r.post.receivedAt - r.post.body.funtown.at;
+  expect(walk).toBeGreaterThanOrEqual(180);
+  expect(walk).toBeLessThan(270);
+  expect(r.lines).toEqual([expect.objectContaining({ source: "hook", step: "find tty" })]);
+});
+
+it("hook_gives_each_ps_only_what_is_left_of_the_200_ms_cap_so_the_post_keeps_600_ms", async () => {
+  // Each call answers "no tty" after 150 ms: uncapped, four calls would take 600 ms; the second gets only the 50 ms left.
+  const r = await runWithFakePs("Stop", "sleep 0.15; echo '?? 99999'");
+  expect(r.post.body.funtown.tty).toBeNull();
+  expect(r.post.receivedAt - r.post.body.funtown.at).toBeLessThan(270);
+  expect(r.psCalls).toBe(2);
+  expect(r.lines).toEqual([expect.objectContaining({ step: "find tty" })]);
+});
+
+it("hook_still_posts_when_the_server_takes_500_ms_after_a_walk_that_used_its_full_200_ms", async () => {
+  const r = await runWithFakePs("Stop", "exec sleep 2", 500);
+  expect(r.post).toBeDefined();
+  // Only the walk's timeout is logged: the post had its 600 ms.
+  expect(r.lines).toEqual([expect.objectContaining({ step: "find tty" })]);
 });
 
 /**
