@@ -29,6 +29,14 @@ const ENTER_SAYS = {
   plan: "A plan has two answers: 1 Approve, 2 Keep planning.",
 } as const;
 
+/** What Q says when it won't ask the Queen. */
+const Q_SAYS = {
+  moment: "One moment: Q asks a second after the card shows.",
+  off: "The Queen's word is off for this card.",
+  busy: "The Queen is already on it.",
+  ready: "Her word is on the card.",
+} as const;
+
 /** How long the Send button rings after a refused Enter on a heavy card. */
 const RING_MS = 1000;
 
@@ -290,12 +298,14 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
     setPosting(false);
   }
   const [asking, startAsk] = useUndo<"ask">(() => void ask());
-  const open = !pending && !sent && waiting === null && asking === null;
-  // The arm second has passed (restarted by a text box, the terminal or the window coming back). Enter reaches the card
-  // whenever it takes keys and is open: armed (ADR 0004: a low or medium question with a choice in every question, or a
-  // medium plan, alone in its pane and settled) it sends after the undo window, else it says why.
-  const settled = useArmed(keys && open);
-  const armed = settled && act !== null && !heavy && complete;
+  const live = !pending && !sent && waiting === null;
+  const open = live && asking === null;
+  // The arm second has passed (restarted by a text box, the terminal or the window coming back; it runs on through an
+  // ask's undo window). Enter reaches the card whenever it takes keys and is open: armed (ADR 0004: a low or medium
+  // question with a choice in every question, or a medium plan, alone in its pane and settled) it sends after the
+  // undo window, else it says why.
+  const settled = useArmed(keys && live);
+  const armed = settled && open && act !== null && !heavy && complete;
   const [rung, setRung] = useState<object | null>(null);
   useEffect(() => {
     if (!rung) return;
@@ -314,9 +324,18 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
     startUndo(act);
   }
   useKey("Enter", enter, keys && open);
-  // Q follows the same arm rule and undo window; on a card Enter skips, asking her stays a click.
-  const askArmed = armed && (card.word?.state === "idle" || card.word?.state === "failed") && !posting;
-  useKey("q", () => startAsk("ask"), askArmed);
+  // Q reaches every open card that takes keys, heavy or not, once settled: it asks the Queen through the undo window (one
+  // ask per press, ADR 0003) while her word is idle or failed, else it says why. It stays live through an ask's own window.
+  const askArmed = settled && open && !posting && (card.word?.state === "idle" || card.word?.state === "failed");
+  function q() {
+    if (!settled) return keyLine.say(Q_SAYS.moment);
+    if (!card.word) return keyLine.say(Q_SAYS.off);
+    if (card.word.state === "ready") return keyLine.say(Q_SAYS.ready);
+    if (!askArmed) return keyLine.say(Q_SAYS.busy);
+    keyLine.clear();
+    startAsk("ask");
+  }
+  useKey("q", q, keys && live);
   // 1 to 4 reach the card whenever it takes keys: they choose in the current question (or on a plan), else say why not.
   const numbered = keys && open;
   const numberKey = (n: number) => () => {

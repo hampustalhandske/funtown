@@ -201,6 +201,15 @@ test("the_key_sheets_number_row_says_the_current_question_and_plans_and_that_it_
   await expect(row).toContainText("Never sends");
 });
 
+test("the_key_sheets_q_row_says_a_second_after_the_card_shows_and_one_ask_per_press", async ({ page }) => {
+  // Catches a row that still says Q follows Enter's rule, which a heavy card or a half-answered one breaks.
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Q$/ }) }).filter({ hasText: "An open card" });
+  await expect(row).toContainText("an open card, a second after it shows; one ask per press");
+  await expect(row).not.toContainText("Enter's rule");
+});
+
 test("the_keyboard_icon_opens_the_key_sheet_on_the_town_and_the_work_view", async ({ page }) => {
   await open(page, lettered(), "/");
   await page.getByRole("button", { name: "Key sheet" }).click();
