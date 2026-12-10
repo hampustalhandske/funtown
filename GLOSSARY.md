@@ -113,8 +113,21 @@ What a heavy card opens above its options: the reason, the exact command for a p
 agent's own words and the last step.
 
 **Act row**:
-The row with the button that sends the card's choices; it stays on screen.
+A card's foot: the picks on a card with several questions, the Send button (or Allow and Deny on a
+permission) and the key line; it sticks to the bottom of the pane.
 _Avoid_: footer
+
+**Send button**:
+The one button at the foot of a question or plan card that sends the answer, labelled by what it
+sends ("Send 4 answers", "Approve plan"), green on a light card and red on a heavy one; never greyed.
+
+**Key line**:
+The line under the Send button where a key the card takes says why it won't act; it goes after 4 s.
+
+**Current question**:
+On a card with several questions, the one 1 to 4 choose in; marked by a green rule, it moves to the
+next unanswered question after a choice.
+_Avoid_: selected question, focused question
 
 **Armed**:
 A card Enter would answer right now.
