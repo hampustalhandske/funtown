@@ -148,20 +148,20 @@ test("a_refused_ask_shows_its_reason_in_the_slot", async ({ page }) => {
   await expect(slot(brief).getByRole("alert")).toHaveText("The Queen's word is off, or this is her own card.");
 });
 
-/** Whether the slot comes after the card's act row in the page (not by position: the act row sticks to the panel's bottom). */
-const slotAfterAct = (brief: Locator) =>
-  slot(brief).evaluate((queen) => !!(queen.parentElement!.querySelector(".act")!.compareDocumentPosition(queen) & Node.DOCUMENT_POSITION_FOLLOWING));
+/** Whether the slot comes after the card's foot in the page (not by position: the foot sticks to the panel's bottom). */
+const slotAfterFoot = (brief: Locator) =>
+  slot(brief).evaluate((queen) => !!(queen.parentElement!.querySelector(".foot")!.compareDocumentPosition(queen) & Node.DOCUMENT_POSITION_FOLLOWING));
 
-test("the_slot_sits_under_the_act_row_on_a_light_card", async ({ page }) => {
-  // Catches a light card whose act row is pushed down by the second opinion.
+test("the_slot_sits_above_the_foot_on_a_light_card", async ({ page }) => {
+  // Catches a light card whose Send button is not its lowest block, or a slot hidden behind the sticky foot.
   await open(page, town([withWord({ state: "idle" })]));
-  expect(await slotAfterAct(await cardIn(page, "csv-export"))).toBe(true);
+  expect(await slotAfterFoot(await cardIn(page, "csv-export"))).toBe(false);
 });
 
-test("the_slot_sits_above_the_act_row_on_a_heavy_card", async ({ page }) => {
-  // Catches a heavy card whose act row comes before the Queen is offered.
+test("the_slot_sits_above_the_foot_on_a_heavy_card", async ({ page }) => {
+  // Catches a heavy card whose foot comes before the Queen is offered.
   await open(page, town([asks([HIGH], ["high"], [0], { word: { state: "idle" } })]));
-  expect(await slotAfterAct(await cardIn(page, "csv-export"))).toBe(false);
+  expect(await slotAfterFoot(await cardIn(page, "csv-export"))).toBe(false);
 });
 
 test("a_permission_card_has_the_slot_too", async ({ page }) => {

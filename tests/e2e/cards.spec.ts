@@ -129,15 +129,15 @@ test.describe("at 1280 x 800", () => {
     expect((await panel.boundingBox())!.width).toBeLessThan(32 * 16);
   });
 
-  test("the_act_row_stays_at_the_bottom_of_the_panel_while_a_long_card_scrolls", async ({ page }) => {
+  test("the_foot_stays_at_the_bottom_of_the_panel_while_a_long_card_scrolls", async ({ page }) => {
     // Catches a long card pushing the answer below the window.
     await open(page, ledger([asker()], [asks([LONG, MEDIUM, LOW, HIGH], ["medium", "medium", "medium", "medium"], [0, 0, 0, 0])]));
     const brief = await cardIn(page, "csv-export");
     const lines = page.getByRole("dialog", { name: "csv-export details" }).locator(".lines");
     expect(await lines.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
-    await expect(brief.getByRole("button", { name: /^Send: / })).toBeInViewport({ ratio: 1 });
+    await expect(brief.getByRole("button", { name: "Send 4 answers" })).toBeInViewport({ ratio: 1 });
     await lines.evaluate((e) => (e.scrollTop = e.scrollHeight));
-    await expect(brief.getByRole("button", { name: /^Send: / })).toBeInViewport({ ratio: 1 });
+    await expect(brief.getByRole("button", { name: "Send 4 answers" })).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -162,8 +162,8 @@ test("a_high_question_opens_its_stakes_first_and_its_button_names_the_act", asyn
   await expect(stakes).toContainText("Last step: Bash: npm run migrate -- --dry");
   const [stakesBox, first] = [await stakes.boundingBox(), await tile(brief, "Dry run first").boundingBox()];
   expect(stakesBox!.y + stakesBox!.height).toBeLessThanOrEqual(first!.y);
-  await expect(brief).toContainText("Click to answer");
-  await brief.getByRole("button", { name: "Answer: Dry run first" }).click();
+  await expect(brief).toContainText("High stakes: click to send");
+  await brief.getByRole("button", { name: "Send: Dry run first" }).click();
   await expect.poll(() => answers).toEqual([{ card: "q1", decision: "allow", answers: { [HIGH.question]: "Dry run first (Recommended)" } }]);
 });
 
@@ -175,7 +175,7 @@ test("a_question_with_no_level_word_reads_as_a_high_one", async ({ page }) => {
   // a header with no level word is still shown, as the question's topic
   await expect(brief).toContainText("Library");
   await expect(brief.locator(".stakes")).toContainText("The agent didn't say how serious this is. Read it as a high one.");
-  await expect(brief.getByRole("button", { name: "Answer: date-fns" })).toBeVisible();
+  await expect(brief.getByRole("button", { name: "Send: date-fns" })).toBeVisible();
 });
 
 test("a_question_without_a_pick_starts_with_nothing_chosen_and_sends_once_one_is", async ({ page }) => {
@@ -184,8 +184,8 @@ test("a_question_without_a_pick_starts_with_nothing_chosen_and_sends_once_one_is
   const brief = await cardIn(page, "csv-export");
   for (const radio of await brief.getByRole("radio").all()) await expect(radio).not.toBeChecked();
   await expect(brief.getByText("Agent's pick")).toHaveCount(0);
-  await expect(brief.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-  await expect(brief).toContainText("Choose an option to send");
+  await expect(brief.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+  await expect(brief).toContainText("Choose an answer to send");
   await tile(brief, "The anonymised export").click();
   await brief.getByRole("button", { name: "Send: The anonymised export" }).click();
   await expect.poll(() => answers).toEqual([{ card: "q1", decision: "allow", answers: { [NO_PICK.question]: "The anonymised export" } }]);
@@ -201,13 +201,13 @@ test("two_questions_each_show_their_own_level_toggle_on_a_multi_select_and_send_
   await tile(brief, "Card limit").click();
   await tile(brief, "Fraud score").click();
   await tile(brief, "Card limit").click();
-  await brief.getByRole("button", { name: "Send: Fraud score; Keep both" }).click();
+  await brief.getByRole("button", { name: "Send 2 answers" }).click();
   await expect.poll(() => answers).toEqual([{ card: "q1", decision: "allow", answers: { [EXTRAS.question]: "Fraud score", [MEDIUM.question]: "Keep both (Recommended)" } }]);
   await page.reload();
   const again = await cardIn(page, "csv-export");
   await tile(again, "Card limit").click();
   await again.getByRole("textbox", { name: `Other: ${MEDIUM.question}` }).fill("Drop the old table");
-  await again.getByRole("button", { name: "Send: Card limit; Drop the old table" }).click();
+  await again.getByRole("button", { name: "Send 2 answers" }).click();
   await expect.poll(() => answers.length).toBe(2);
   expect((answers[1] as { answers: Record<string, string> }).answers[MEDIUM.question]).toBe("Drop the old table");
 });
@@ -242,7 +242,7 @@ test("a_high_plan_opens_its_stakes", async ({ page }) => {
   await expect(brief.locator(".stakes")).toContainText("The agent marked this high.");
   // the agent's own words: the plan's How serious line as written
   await expect(brief.locator(".stakes .words")).toHaveText(PLAN.split("\n")[2]);
-  await expect(brief).toContainText("Click to answer");
+  await expect(brief).toContainText("High stakes: click to send");
 });
 
 test("a_subagents_high_permission_says_who_asks_under_which_lead_its_description_and_the_command_in_its_stakes", async ({ page }) => {
@@ -259,7 +259,7 @@ test("a_subagents_high_permission_says_who_asks_under_which_lead_its_description
   await expect(stakes.locator(".words")).toHaveText("Push the branch to GitHub");
   await expect(stakes.locator("pre")).toHaveText("git push origin feature/csv-export");
   await expect(stakes).toContainText("Last step: Bash: npm test");
-  await expect(brief).toContainText("Click to answer");
+  await expect(brief).toContainText("A permission is a click");
   await brief.getByRole("button", { name: "Allow once" }).click();
   await expect.poll(() => answers).toEqual([{ card: "c1", decision: "allow" }]);
 });

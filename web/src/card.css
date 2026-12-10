@@ -54,14 +54,23 @@
 .answer-card .tile.other { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.65rem; border-style: dashed; color: var(--muted); font-size: 0.85rem; cursor: text; }
 .answer-card .tile.other input { flex: 1; min-width: 0; padding: 0.15rem 0.4rem; border: 0; border-radius: 0.3rem; background: transparent; font: inherit; color: var(--ink); }
 
-.answer-card .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.6rem; margin-top: 0.7rem; }
-.answer-card .act .go { max-width: 100%; padding: 0.38rem 0.9rem; border: 2px solid var(--ink); border-radius: 0.6rem; background: var(--ink); color: #fff;
-  box-shadow: 0 2px 0 #000; font: inherit; font-weight: 720; text-align: left; cursor: pointer; }
-.answer-card .act .go.ghost { background: #f7f4ee; color: var(--ink); }
+/* The foot: the picks, the button row and the key line, the card's last block before its tail. --send is the primary colour (sendColour in brief.ts). */
+.answer-card .foot { margin-top: 0.8rem; padding: 0.55rem 0 0.4rem; border-top: 2px solid var(--edge); background: var(--paper); }
+.answer-card .picks { display: grid; gap: 0.1rem; margin: 0 0 0.45rem; padding: 0; list-style: none; font-size: 0.82rem; }
+.answer-card .picks li { font-weight: 650; }
+.answer-card .picks li span { display: inline-block; min-width: 6.5rem; color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.answer-card .picks li.none { color: #a02c2c; font-weight: 500; font-style: italic; }
+.answer-card .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
+.answer-card .act .go { max-width: 100%; padding: 0.5rem 1.1rem; border: 2px solid color-mix(in srgb, var(--send) 70%, #000); border-radius: 0.6rem; background: var(--send); color: #fff;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--send) 45%, #000); font: inherit; font-size: 1rem; font-weight: 760; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.answer-card .act .go.ghost { background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
 .answer-card .act .go:disabled { opacity: 0.45; cursor: default; }
-.answer-card .act .hint { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
-.answer-card:is([data-sev="high"], [data-sev="unstated"]) .act .hint { font-weight: 650; color: var(--sev); }
-.answer-card .act .note { flex-basis: 100%; font-size: 0.78rem; color: var(--muted); }
+.answer-card .act .count { font-size: 0.85rem; font-weight: 700; color: #a8761b; }
+.answer-card .act .why { font-size: 0.82rem; font-weight: 700; color: var(--sev); }
+.answer-card .act .hint { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+/* The key line: why a key or a click did nothing, in a pale yellow strip; flat and empty while it says nothing. */
+.answer-card .keyline { margin-top: 0.4rem; padding: 0.3rem 0.55rem; border: 1.5px solid #e2c26a; border-radius: 0.4rem; background: #fff4d6; font-size: 0.84rem; font-weight: 600; color: #5a4310; }
+.answer-card .keyline:empty { margin: 0; padding: 0; border: 0; }
 .answer-card .tile.other { margin-top: 0.45rem; }
 .answer-card .plantop { margin-top: 0.5rem; font-size: 0.84rem; white-space: pre-wrap; }
 .answer-card .plantop p { margin: 0.1rem 0; }
@@ -71,20 +80,19 @@
 .answer-card .clamp:not(.open) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines); overflow: hidden; }
 .answer-card .more { position: relative; z-index: 1; padding: 0; border: 0; background: none; color: #6b4a8a; font: inherit; font-size: 0.8rem; font-weight: 700;
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-/* The act stays on screen: when the brief is longer than the panel or column, the act row (or the undo window, or "Sent") sticks to its bottom edge. */
-.panel .answer-card :is(.act, .sent) { position: sticky; bottom: 0; z-index: 2; margin-top: 0.25rem; padding: 0.45rem 0; background: var(--paper); }
-.panel .answer-card .sending { position: sticky; bottom: 0; z-index: 2; }
+/* The foot stays on screen: when the brief is longer than the panel or column, it sticks to the bottom edge of the panel's lines (in the plain list it stays in flow). */
+.panel .answer-card .foot { position: sticky; bottom: 0; z-index: 3; }
 /* Keycaps: the keys the card takes right now (Enter only while armed, 1 to 4 on a one-question card, D). */
 .answer-card kbd { display: inline-block; min-width: 1.35em; padding: 0 0.35em; background: transparent; color: inherit; border: 1.5px solid currentColor; border-bottom-width: 2.5px; border-radius: 0.35em;
   font: 700 0.72em/1.45 "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0, "MONO" 1; text-align: center; opacity: 0.85; vertical-align: 0.12em; }
 .answer-card .lab kbd { margin-right: 0.4rem; color: var(--muted); }
 .answer-card .go kbd, .answer-card .tail kbd { margin-left: 0.45rem; }
 /* The undo window: what is about to go, and a line that drains over the 1.5 s (UNDO_MS in keys.ts). */
-.answer-card .sending { position: relative; overflow: hidden; margin-top: 0.7rem; padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--ink); color: #fff; font-weight: 650; }
+.answer-card .sending { position: relative; overflow: hidden; padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--ink); color: #fff; font-weight: 650; }
 .answer-card .sending small { margin-left: 0.4rem; font-weight: 500; opacity: 0.85; }
 .answer-card .sending::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #f0c060; animation: drain 1.5s linear forwards; }
 @keyframes drain { to { width: 0; } }
-.answer-card .sent { margin-top: 0.7rem; font-weight: 650; color: #2f6f4f; }
+.answer-card .sent { font-weight: 650; color: #2f6f4f; }
 .answer-card.dim .tiles { opacity: 0.5; }
 .answer-card .tail { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; margin-top: 0.6rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .tail button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }

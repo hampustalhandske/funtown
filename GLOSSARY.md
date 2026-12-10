@@ -122,7 +122,8 @@ The one button at the foot of a question or plan card that sends the answer, lab
 sends ("Send 4 answers", "Approve plan"), green on a light card and red on a heavy one; never greyed.
 
 **Key line**:
-The line under the Send button where a key the card takes says why it won't act; it goes after 4 s.
+The line under the Send button where a key the card takes, or a click on Send that can't send, says
+why; it goes after 4 s.
 
 **Current question**:
 On a card with several questions, the one 1 to 4 choose in; marked by a green rule, it moves to the

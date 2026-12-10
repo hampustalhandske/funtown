@@ -15,6 +15,12 @@ export const SEVERITY: Record<Level, { word: string; marks: number; colour: stri
 /** A heavy card (high or not stated) opens its stakes, shows every consequence uncut and names its act. */
 export const isHeavy = (level: Level) => level === "high" || level === "unstated";
 
+/** The Send button's primary colour on a light card: the one green, as the prototype's. */
+const SEND_GREEN = "#2f6f4f";
+
+/** The Send button's colour: green on a low or medium card, the high red on a heavy one (high or not stated). */
+export const sendColour = (level: Level) => (isHeavy(level) ? SEVERITY.high.colour : SEND_GREEN);
+
 /** The first line of a heavy card's stakes box: why it is heavy. */
 export function stakesOf({ level, reason, source }: Card["severity"]): string {
   if (level === "unstated") return "The agent didn't say how serious this is. Read it as a high one.";

@@ -168,18 +168,18 @@ test("a_held_enter_sends_once_and_a_repeat_never_arms", async ({ page }) => {
 });
 
 const RULED_MEDIUM = { level: "medium", reason: "Funtown's rule: not on the high or low list", source: "rule" };
-const CLICK_ONLY: [string, unknown][] = [
-  ["a_high_question", asks([HIGH], ["high"], [0])],
-  ["a_high_plan", planned({ level: "high", reason: "the agent's word: high; drops a table", source: "agent" })],
-  ["a_medium_permission", { ...permission({ command: "npm install papaparse@5.4.1" }, RULED_MEDIUM), agent: null }],
+const CLICK_ONLY: [string, unknown, string][] = [
+  ["a_high_question", asks([HIGH], ["high"], [0]), "High stakes: click to send"],
+  ["a_high_plan", planned({ level: "high", reason: "the agent's word: high; drops a table", source: "agent" }), "High stakes: click to send"],
+  ["a_medium_permission", { ...permission({ command: "npm install papaparse@5.4.1" }, RULED_MEDIUM), agent: null }, "A permission is a click"],
 ];
-for (const [name, card] of CLICK_ONLY) {
-  test(`enter_never_answers_${name}_which_says_click_to_answer`, async ({ page }) => {
+for (const [name, card, hint] of CLICK_ONLY) {
+  test(`enter_never_answers_${name}_which_says_to_click`, async ({ page }) => {
     // Catches a serious ask, or one with nothing picked by the agent, answered by a habit key.
     const { answers } = await open(page, ledger([asker()], [card]));
     const brief = await cardIn(page, "csv-export");
     await page.clock.runFor(1000);
-    await expect(brief).toContainText("Click to answer");
+    await expect(brief).toContainText(hint);
     await expect(brief.locator(".act kbd")).toHaveCount(0);
     await page.keyboard.press("Enter");
     await page.clock.runFor(1500);
@@ -212,7 +212,7 @@ test("enter_approves_a_medium_plan_after_the_undo_window", async ({ page }) => {
   const { answers } = await open(page, ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]));
   const brief = await armedCard(page);
   await page.keyboard.press("Enter");
-  await expect(sending(brief)).toHaveText("Sending Approve... Esc to undo");
+  await expect(sending(brief)).toHaveText("Sending Approve plan... Esc to undo");
   await page.clock.runFor(1500);
   await expect.poll(() => answers).toEqual([{ card: "p1", decision: "allow" }]);
 });
