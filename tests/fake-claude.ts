@@ -304,8 +304,11 @@ export class FakeClaude {
     const f = join(this.dir, "shell-starts.jsonl");
     return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
   }
-  /** Removes the fake's folder. A server killed at a test's end can leave a fake call still writing there, so a few retries. */
+  /**
+   * Removes the fake's folder. A server killed at a test's end can leave a fake call still writing there, so it
+   * retries for up to about 5 s (Node waits 100 ms longer before each retry), enough for a busy full run.
+   */
   dispose() {
-    rmSync(this.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
