@@ -21,17 +21,18 @@ const PLAN_OPTIONS: Option[] = [
   { label: "Keep planning", description: "Your note goes back; nothing is edited." },
 ];
 
-/** What the key line says when Enter won't send, by the reason (the rest are built from the card's questions). */
+/** What the key line says when a key won't act, by the reason (the rest are built from the card's questions). */
 const ENTER_SAYS = {
   moment: "One moment: Enter sends a second after the card shows.",
   heavy: "High stakes: Enter doesn't send this card. Click the Send button.",
   permission: "A permission is answered by a click: Allow or Deny.",
+  plan: "A plan has two answers: 1 Approve, 2 Keep planning.",
 } as const;
 
 /** How long the Send button rings after a refused Enter on a heavy card. */
 const RING_MS = 1000;
 
-/** 1 to 4 choose an option on a one-question card. */
+/** 1 to 4 choose the option of that number: a tile shows its keycap up to this many. */
 const NUMBER_KEYS = 4;
 
 /** The facts Funtown adds to a card: who asks (the lead, or its subagent and the lead it works under), the project and its phase file. */
@@ -217,6 +218,9 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
     }),
   );
   const [typed, setTyped] = useState<string[]>(() => questions.map(() => ""));
+  // The current question (several questions only): where 1 to 4 choose. It starts at the first with nothing chosen.
+  const [current, setCurrent] = useState(() => Math.max(0, chosen.findIndex((c) => c.length === 0)));
+  const fieldsets = useRef<(HTMLFieldSetElement | null)[]>([]);
   const now = useNow(15_000);
   const keyLine = useKeyLine();
   async function send(body: object) {
@@ -245,17 +249,28 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   /** The question's answer as the card shows it: the typed text, else the chosen labels without " (Recommended)". */
   const shownOf = (i: number) => typed[i].trim() || chosen[i].map(shownLabel).join(", ");
   const left = questions.filter((_, i) => valueOf(i) === "").length;
-  /** What a click on Send says while a question has no answer: the first one missing, by its topic, else its number. */
-  const missingWords = () => {
-    if (questions.length === 1) return "Choose an answer first.";
+  /** A question's topic, else its number. */
+  const nameOf = (i: number) => topicOf(questions[i].header) || `question ${i + 1}`;
+  /**
+   * Says which question has no answer (the first one, by its topic, else its number) and makes it current. A click on
+   * Send also marks its heading while the line shows and scrolls to it, in the pane's lines too.
+   */
+  function sayMissing(click: boolean) {
     const first = questions.findIndex((_, i) => valueOf(i) === "");
-    return `${left} left: choose an answer for ${topicOf(questions[first].header) || `question ${first + 1}`} first.`;
-  };
+    setCurrent(first);
+    keyLine.say(questions.length === 1 ? "Choose an answer first." : `${left} left: choose an answer for ${nameOf(first)} first.`, click ? first : undefined);
+    if (click) fieldsets.current[first]?.scrollIntoView({ block: "start" });
+  }
   function toggle(i: number, label: string) {
     keyLine.clear();
+    const multi = !!questions[i].multiSelect;
     const was = chosen[i];
-    const next = questions[i].multiSelect ? (was.includes(label) ? was.filter((l) => l !== label) : [...was, label]) : [label];
+    const next = multi ? (was.includes(label) ? was.filter((l) => l !== label) : [...was, label]) : [label];
     setChosen(chosen.map((c, j) => (j === i ? next : c)));
+    // A single choice hands the keys on: to the next question with no answer after this one, wrapping, else it stays.
+    if (multi) return;
+    const gap = (j: number) => (j === i ? false : valueOf(j) === "");
+    setCurrent([...questions.keys()].map((k) => (i + 1 + k) % questions.length).find(gap) ?? i);
   }
   // What the Send button sends, and its words (also the undo window's); a permission has no one act, so no key answers it.
   const act =
@@ -289,7 +304,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   }, [rung]);
   function enter() {
     if (!act) return keyLine.say(ENTER_SAYS.permission);
-    if (card.kind === "question" && !complete) return keyLine.say(missingWords());
+    if (card.kind === "question" && !complete) return sayMissing(false);
     if (!settled) return keyLine.say(ENTER_SAYS.moment);
     if (heavy) {
       setRung({});
@@ -302,13 +317,26 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   // Q follows the same arm rule and undo window; on a card Enter skips, asking her stays a click.
   const askArmed = armed && (card.word?.state === "idle" || card.word?.state === "failed") && !posting;
   useKey("q", () => startAsk("ask"), askArmed);
-  const numbered = keys && open && card.kind === "question" && questions.length === 1;
-  const options = questions[0]?.options ?? [];
-  const numberKey = (i: number) => () => toggle(0, options[i].label);
-  useKey("1", numberKey(0), numbered && options.length > 0);
-  useKey("2", numberKey(1), numbered && options.length > 1);
-  useKey("3", numberKey(2), numbered && options.length > 2);
-  useKey("4", numberKey(3), numbered && options.length > 3);
+  // 1 to 4 reach the card whenever it takes keys: they choose in the current question (or on a plan), else say why not.
+  const numbered = keys && open;
+  const numberKey = (n: number) => () => {
+    if (card.kind === "permission") return keyLine.say(ENTER_SAYS.permission);
+    if (card.kind === "plan") {
+      if (n >= PLAN_OPTIONS.length) return keyLine.say(ENTER_SAYS.plan);
+      keyLine.clear();
+      return setApprove(n === 0);
+    }
+    const options = questions[current].options ?? [];
+    if (n >= options.length) {
+      const name = nameOf(current);
+      return keyLine.say(`${name[0].toUpperCase()}${name.slice(1)} has ${options.length} option${options.length === 1 ? "" : "s"}.`);
+    }
+    toggle(current, options[n].label);
+  };
+  useKey("1", numberKey(0), numbered);
+  useKey("2", numberKey(1), numbered);
+  useKey("3", numberKey(2), numbered);
+  useKey("4", numberKey(3), numbered);
   useKey("d", () => setRaw((shown) => !shown), keys);
   const enterCap = armed && <kbd aria-hidden="true">Enter</kbd>;
   /** The Queen's slot, when her word is on for this card. */
@@ -323,7 +351,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
     keyLine.say(keys && !heavy ? "Typed. Press Enter again to send." : "Typed. Click the Send button to send.");
   }
   /** A click on Send: sends at once when every question has an answer, else says which is missing. */
-  const clickSend = () => (complete ? void send(act!.body) : keyLine.say(missingWords()));
+  const clickSend = () => (complete ? void send(act!.body) : sayMissing(true));
   /** The foot's button row: Send (or Allow and Deny) and the words beside it, by the card's shape. */
   const row =
     card.kind === "permission" ? (
@@ -406,16 +434,17 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
       {card.kind === "question" && (
         <>
           {questions.map((q, i) => (
-            <fieldset key={q.question}>
+            <fieldset key={q.question} ref={(el) => void (fieldsets.current[i] = el)} aria-current={questions.length > 1 && i === current ? "true" : undefined} className={questions.length > 1 && i === current ? "current" : undefined}>
               {questions.length > 1 && (
-                <legend>
+                <legend className={keyLine.mark === i ? "missing" : undefined}>
+                  <span className="num" aria-hidden="true">{i + 1}</span>
                   {q.question} <small>· {[topicOf(q.header), SEVERITY[card.questions?.[i]?.level ?? "unstated"].word].filter(Boolean).join(" · ")}</small>
                 </legend>
               )}
-              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered} onToggle={(label) => toggle(i, label)} />
+              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && (questions.length === 1 || i === current)} onToggle={(label) => toggle(i, label)} />
               <label className="tile other">
                 Other
-                <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
+                <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} onFocus={() => setCurrent(i)} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
               </label>
             </fieldset>
           ))}
@@ -428,7 +457,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
           ) : (
             <Clamp as="p" className="plantop" lines={cut}>{plan}</Clamp>
           )}
-          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} onToggle={(label) => setApprove(label === "Approve")} />
+          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} onToggle={(label) => setApprove(label === "Approve")} />
           {!approve && <textarea className="note" aria-label="Note to the agent" placeholder="Your note to the agent (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
         </>
       )}

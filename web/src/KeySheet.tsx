@@ -29,7 +29,7 @@ const ROWS: { key: ReactNode; where: string; what: string }[] = [
     where: "Town, no pane open",
     what: "Move the mark to the nearest house that way on screen.",
   },
-  { key: (<><kbd>1</kbd>–<kbd>4</kbd></>), where: "An open card with one question", what: "Chooses that option (toggles it on a multi-select). Never sends." },
+  { key: (<><kbd>1</kbd>–<kbd>4</kbd></>), where: "An open card", what: "Chooses in the current question (toggles it on a multi-select), or Approve and Keep planning on a plan. Never sends." },
   { key: caps("Q"), where: "An open card", what: "Asks the Queen for her word on it; it spends some usage, so it follows Enter's rule." },
   { key: caps("D"), where: "An open card", what: "Shows or hides the raw detail. Never sends." },
   { key: caps("R"), where: "Pane of a background lead", what: "Puts the cursor in the reply box when the terminal is hidden, in the terminal when it is shown." },

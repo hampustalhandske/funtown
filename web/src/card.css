@@ -39,8 +39,12 @@
   .answer-card[data-sev="low"] .tile.other { grid-column: 1 / -1; }
 }
 .answer-card legend small { font-weight: 500; color: var(--muted); }
-.answer-card fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.answer-card fieldset { margin: 0; padding: 0; border: 0; min-width: 0; scroll-margin-top: 0.5rem; }
 .answer-card legend { padding: 0; margin-top: 0.75rem; font-size: 0.92rem; font-weight: 680; }
+.answer-card legend.missing { color: #a02c2c; }
+.answer-card legend .num { display: inline-block; width: 1.4em; height: 1.4em; margin-right: 0.45rem; border-radius: 50%; background: var(--ink); color: #fff; font-size: 0.78em; font-weight: 700; line-height: 1.4em; text-align: center; }
+/* The current question: the one 1 to 4 choose in, ruled in green on its left (the Send button's green). */
+.answer-card fieldset.current { margin-left: -0.6rem; padding-left: 0.45rem; border-left: 0.15rem solid #2f6f4f; }
 .answer-card .tiles { display: grid; grid-template-columns: 1fr; gap: 0.45rem; margin-top: 0.65rem; }
 .answer-card .tile { position: relative; display: block; padding: 0.5rem 0.65rem 0.55rem; background: #fff; border: 2px solid var(--edge); border-radius: 0.7rem; cursor: pointer; }
 .answer-card .tile.on { border-color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
@@ -83,7 +87,7 @@
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* The foot stays on screen: when the brief is longer than the panel or column, it sticks to the bottom edge of the panel's lines (in the plain list it stays in flow). */
 .panel .answer-card .foot { position: sticky; bottom: 0; z-index: 3; }
-/* Keycaps: the keys the card takes right now (Enter only while armed, 1 to 4 on a one-question card, D). */
+/* Keycaps: the keys the card takes right now (Enter only while armed, 1 to 4 on a plan's tiles and the current question's options, D). */
 .answer-card kbd { display: inline-block; min-width: 1.35em; padding: 0 0.35em; background: transparent; color: inherit; border: 1.5px solid currentColor; border-bottom-width: 2.5px; border-radius: 0.35em;
   font: 700 0.72em/1.45 "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0, "MONO" 1; text-align: center; opacity: 0.85; vertical-align: 0.12em; }
 .answer-card .lab kbd { margin-right: 0.4rem; color: var(--muted); }

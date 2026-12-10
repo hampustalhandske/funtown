@@ -173,7 +173,7 @@ test("question_mark_opens_the_key_sheet_listing_every_key_and_where_it_works", a
     sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: new RegExp(`^${key.replace(/[+?]/g, "\\$&")}$`) }) }).filter({ hasText: where }).first();
   for (const [key, where] of [
     ["Space", "any pane"], ["Shift+Space", "any pane"], ["Enter", "An open card"], ["Enter", "no pane open"], ["Enter", "Classroom, no pane open"], ["Esc", "board pressed"], ["Esc", "terminal"],
-    ["← → ↑ ↓", "no pane open"], ["1–4", "one question"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
+    ["← → ↑ ↓", "no pane open"], ["1–4", "An open card"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
     ["Cmd+Enter", "reply box"], ["M", "typing places"], ["L", "typing places"], ["?", "typing places"], ["Cmd+Esc", "terminal"],
     ["N", "the room you're in"], ["1–9", "What next pane"],
   ]) {
@@ -189,6 +189,16 @@ test("the_key_sheets_enter_row_for_a_card_says_it_sends_a_light_card_and_says_wh
   await expect(row).toContainText("Sends a light card when the Send button shows the Enter key");
   await expect(row).toContainText("on any other card it says why");
   await expect(row).toContainText("Esc stops a send in the 1.5 s before it goes");
+});
+
+test("the_key_sheets_number_row_says_the_current_question_and_plans_and_that_it_never_sends", async ({ page }) => {
+  // Catches a row that still says the numbers work on a card with one question only.
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^1–4$/ }) }).filter({ hasText: "An open card" });
+  await expect(row).toContainText("Chooses in the current question");
+  await expect(row).toContainText("Approve and Keep planning on a plan");
+  await expect(row).toContainText("Never sends");
 });
 
 test("the_keyboard_icon_opens_the_key_sheet_on_the_town_and_the_work_view", async ({ page }) => {

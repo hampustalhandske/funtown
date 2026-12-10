@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, EXTRAS, HIGH, ledger, LOW, MEDIUM, MEDIUM_PLAN, MIN, NO_PICK, NOW, permission, planned, tile } from "./briefs.ts";
+import { asker, asks, cardIn, EXTRAS, HIGH, ledger, LOW, MEDIUM, MEDIUM_PLAN, MIN, NO_PICK, NOW, permission, planned, tile, type Q } from "./briefs.ts";
 
 // The keys on an open card: Enter (it sends only an armed light card, else it says why), the undo window, 1 to 4 and D.
 // The page's clock is paused once the list is in, so the 1 s arm, the 1.5 s undo window, the key line's 4 s and the
@@ -375,8 +375,99 @@ test("two_cards_in_one_pane_take_no_card_keys", async ({ page }) => {
   await expect(pane.locator("pre.raw")).toHaveCount(0);
 });
 
-test("number_keys_toggle_on_a_multi_select_and_do_nothing_on_a_card_with_several_questions", async ({ page }) => {
-  // Catches a multi-select that keeps one choice, or a number key guessing which question it means.
+/** A question of `labels` with no "(Recommended)", so no card starts with a choice. */
+const quiz = (header: string, text: string, labels: string[]): Q => ({
+  question: text, header, multiSelect: false, options: labels.map((label) => ({ label, description: `${label} it is.` })),
+});
+const FOCUS = quiz("high: Focus", "Which focus should we take?", ["Asks", "Play", "Houses"]);
+const ORDER = quiz("medium: Order", "Which goes first?", ["Fixes", "Alongside", "Parallel"]);
+const SIZE = quiz("low: Size", "How many specs?", ["Five", "Seven", "Nine"]);
+const TRIAL = quiz("medium: Test", "Test first?", ["Yes", "Later", "Never"]);
+/** The heavy card of four questions with nothing chosen. */
+const four = () => asks([FOCUS, ORDER, SIZE, TRIAL], ["high", "medium", "low", "medium"], [null, null, null, null]);
+const fieldset = (brief: Locator, i: number) => brief.locator("fieldset").nth(i);
+/** Question `i` is the card's current one, and no other is. */
+async function currentIs(brief: Locator, i: number) {
+  await expect(brief.locator('fieldset[aria-current="true"]')).toHaveCount(1);
+  await expect(fieldset(brief, i)).toHaveAttribute("aria-current", "true");
+}
+
+test("a_four_question_heavy_card_is_answered_by_keys_with_the_current_question_moving_then_sent_by_a_click", async ({ page }) => {
+  // Catches a card of several questions that a keyboard can't fill, a current question that stays put, and a changed body.
+  const { answers } = await open(page, ledger([asker()], [four()]));
+  const brief = await cardIn(page, "csv-export");
+  await currentIs(brief, 0);
+  await expect(fieldset(brief, 0).locator(".tile .lab kbd")).toHaveText(["1", "2", "3"]);
+  await expect(brief.locator(".tile .lab kbd")).toHaveCount(3); // only the current question's options carry keycaps
+  const chosen = [["1", 1, "Asks"], ["3", 2, "Parallel"], ["2", 3, "Seven"], ["1", 3, "Yes"]] as const;
+  for (const [i, [key, nowCurrent, label]] of chosen.entries()) {
+    await page.keyboard.press(key);
+    await expect(fieldset(brief, i).getByRole("radio", { name: label })).toBeChecked();
+    await currentIs(brief, nowCurrent); // after the last answer none is left, so it stays on the fourth
+  }
+  await expect(brief.getByRole("button", { name: "Send 4 answers" })).toBeVisible();
+  await page.clock.runFor(1000);
+  await page.keyboard.press("Enter");
+  await expect(line(brief)).toHaveText(HIGH_STAKES);
+  await settle(page);
+  expect(answers).toEqual([]);
+  await brief.getByRole("button", { name: "Send 4 answers" }).click();
+  await expect.poll(() => answers).toEqual([
+    { card: "q1", decision: "allow", answers: { [FOCUS.question]: "Asks", [ORDER.question]: "Parallel", [SIZE.question]: "Seven", [TRIAL.question]: "Yes" } },
+  ]);
+});
+
+test("the_current_question_wraps_to_an_earlier_unanswered_one_so_a_key_still_reaches_it", async ({ page }) => {
+  // Catches a current question that looks only forward: question 3 left empty while 4 is clicked would then be out of the keys' reach.
+  await open(page, ledger([asker()], [four()]));
+  const brief = await cardIn(page, "csv-export");
+  await page.keyboard.press("1");
+  await page.keyboard.press("1");
+  await currentIs(brief, 2);
+  await tile(fieldset(brief, 3), "Never").click();
+  await currentIs(brief, 2);
+  await page.keyboard.press("2");
+  await expect(fieldset(brief, 2).getByRole("radio", { name: "Seven" })).toBeChecked();
+  await currentIs(brief, 2); // none is left, so it stays
+});
+
+test("a_click_on_an_option_and_focusing_other_move_the_current_question", async ({ page }) => {
+  // Catches the mouse and the keys keeping different places.
+  await open(page, ledger([asker()], [four()]));
+  const brief = await cardIn(page, "csv-export");
+  await tile(fieldset(brief, 0), "Play").click();
+  await currentIs(brief, 1);
+  await expect(fieldset(brief, 1).locator(".tile .lab kbd")).toHaveCount(3);
+  await expect(fieldset(brief, 0).locator(".tile .lab kbd")).toHaveCount(0);
+  await brief.getByRole("textbox", { name: `Other: ${TRIAL.question}` }).focus();
+  await currentIs(brief, 3);
+});
+
+test("a_multi_select_stays_the_current_question_and_toggles_while_a_single_select_moves_on", async ({ page }) => {
+  // Catches a multi-select that hands the keys to the next question after its first choice.
+  const { answers } = await open(page, ledger([asker()], [asks([EXTRAS, MEDIUM, LOW], ["low", "medium", "low"], [null, null, null])]));
+  const brief = await cardIn(page, "csv-export");
+  await currentIs(brief, 0);
+  await page.keyboard.press("1");
+  await page.keyboard.press("2");
+  await expect(brief.getByRole("checkbox", { name: "Card limit" })).toBeChecked();
+  await expect(brief.getByRole("checkbox", { name: "Fraud score" })).toBeChecked();
+  await currentIs(brief, 0);
+  await page.keyboard.press("1");
+  await expect(brief.getByRole("checkbox", { name: "Card limit" })).not.toBeChecked();
+  await currentIs(brief, 0);
+  // Enter names the first question with no answer and makes it current: Q1 is answered, Q2 is the first gap.
+  await page.keyboard.press("Enter");
+  await expect(line(brief)).toHaveText("2 left: choose an answer for data first.");
+  await currentIs(brief, 1);
+  await page.keyboard.press("2");
+  await currentIs(brief, 2);
+  await settle(page);
+  expect(answers).toEqual([]);
+});
+
+test("number_keys_toggle_on_a_one_question_multi_select_and_choose_in_the_current_question_of_several", async ({ page }) => {
+  // Catches a multi-select that keeps one choice, or a number key that does nothing on a card of several questions.
   const { send } = await open(page, ledger([asker()], [asks([EXTRAS], ["low"], [null])]));
   const brief = await cardIn(page, "csv-export");
   for (const key of ["1", "2", "1"]) await page.keyboard.press(key);
@@ -386,10 +477,110 @@ test("number_keys_toggle_on_a_multi_select_and_do_nothing_on_a_card_with_several
   send(ledger([asker()], [asks([EXTRAS, MEDIUM], ["low", "medium"], [null, 0])]));
   await page.reload();
   const several = await cardIn(page, "csv-export");
-  await expect(several.locator(".tile .lab kbd")).toHaveCount(0);
+  await expect(several.locator(".tile .lab kbd")).toHaveCount(2); // the current question's two options
   await page.keyboard.press("2");
-  await expect(several.getByRole("checkbox", { name: "Fraud score" })).not.toBeChecked();
+  await expect(several.getByRole("checkbox", { name: "Fraud score" })).toBeChecked();
   await expect(several.getByRole("radio", { name: "Keep both" })).toBeChecked();
+});
+
+test("a_number_past_the_last_option_says_how_many_there_are_and_chooses_nothing", async ({ page }) => {
+  // Catches a silent number key, and one that chooses the wrong question's option.
+  const { answers } = await open(page, ledger([asker()], [asks([NO_PICK], ["medium"], [null])]));
+  const brief = await cardIn(page, "csv-export");
+  await page.keyboard.press("3");
+  await expect(line(brief)).toHaveText("Tests has 2 options.");
+  await expect(brief.getByRole("radio", { checked: true })).toHaveCount(0);
+  await page.keyboard.press("4");
+  await expect(line(brief)).toHaveText("Tests has 2 options.");
+  await settle(page);
+  expect(answers).toEqual([]);
+});
+
+test("on_a_card_of_several_questions_a_number_past_the_current_questions_options_names_its_topic", async ({ page }) => {
+  // Catches a count taken from the wrong question, and a topicless header's fall back to its number.
+  const bare = quiz("", "Which colour?", ["Red", "Blue"]);
+  await open(page, ledger([asker()], [asks([bare, SIZE], ["unstated", "low"], [null, null])]));
+  const brief = await cardIn(page, "csv-export");
+  await page.keyboard.press("3");
+  await expect(line(brief)).toHaveText("Question 1 has 2 options.");
+  await page.keyboard.press("1");
+  await currentIs(brief, 1);
+  await page.keyboard.press("4");
+  await expect(line(brief)).toHaveText("Size has 3 options.");
+  await expect(fieldset(brief, 1).getByRole("radio", { checked: true })).toHaveCount(0);
+});
+
+test("a_plan_takes_1_for_approve_and_2_for_keep_planning_and_says_its_two_answers_for_3_and_4", async ({ page }) => {
+  // Catches a plan the number keys can't reach, and a key past its two answers that goes quiet.
+  const { answers } = await open(page, ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]));
+  const brief = await cardIn(page, "csv-export");
+  await expect(brief.locator(".tile .lab kbd")).toHaveText(["1", "2"]);
+  await page.keyboard.press("2");
+  await expect(brief.getByRole("radio", { name: "Keep planning" })).toBeChecked();
+  await expect(brief.getByRole("button", { name: "Keep planning" })).toBeVisible();
+  await page.keyboard.press("1");
+  await expect(brief.getByRole("radio", { name: "Approve" })).toBeChecked();
+  for (const key of ["3", "4"]) {
+    await page.keyboard.press(key);
+    await expect(line(brief)).toHaveText("A plan has two answers: 1 Approve, 2 Keep planning.");
+    await expect(brief.getByRole("radio", { name: "Approve" })).toBeChecked();
+    await page.clock.runFor(4000);
+    await expect(line(brief)).toHaveText("");
+  }
+  await page.keyboard.press("2");
+  await brief.getByRole("button", { name: "Keep planning" }).click();
+  await expect.poll(() => answers).toEqual([{ card: "p1", decision: "deny" }]);
+});
+
+test("a_number_on_a_permission_says_it_is_answered_by_a_click", async ({ page }) => {
+  // Catches a number key that is silent on the one card it can never answer.
+  const { answers } = await open(page, ledger([asker()], [{ ...permission({ command: "npm test" }, RULED_MEDIUM), agent: null }]));
+  const brief = await cardIn(page, "csv-export");
+  await page.keyboard.press("1");
+  await expect(line(brief)).toHaveText(A_CLICK);
+  await page.clock.runFor(4000);
+  await page.keyboard.press("4");
+  await expect(line(brief)).toHaveText(A_CLICK);
+  await settle(page);
+  expect(answers).toEqual([]);
+});
+
+test("number_keys_register_in_the_cards_first_second_and_on_a_heavy_card", async ({ page }) => {
+  // Catches a number key waiting for the arm second, when only Enter's send does.
+  await open(page, ledger([asker()], [asks([HIGH], ["high"], [null])]));
+  const brief = await cardIn(page, "csv-export");
+  await page.keyboard.press("2");
+  await expect(brief.getByRole("radio", { name: "Run it now" })).toBeChecked();
+});
+
+test.describe("at 1280 x 600", () => {
+  test.use({ viewport: { width: 1280, height: 600 } });
+
+  test("a_click_on_send_of_an_incomplete_card_makes_the_missing_question_current_marks_it_red_and_scrolls_to_it", async ({ page }) => {
+    // Catches a click that says what is missing while the question stays out of sight, or a heading that stays red.
+    const { answers } = await open(page, ledger([asker()], [asks([FOCUS, ORDER, SIZE, TRIAL], ["high", "medium", "low", "medium"], [0, 0, null, 0])]));
+    const brief = await cardIn(page, "csv-export");
+    const lines = page.getByRole("dialog", { name: "csv-export details" }).locator(".lines");
+    await currentIs(brief, 2); // the first question with nothing chosen
+    await brief.getByRole("textbox", { name: `Other: ${FOCUS.question}` }).focus();
+    await currentIs(brief, 0);
+    await lines.evaluate((e) => (e.scrollTop = 0));
+    const heading = fieldset(brief, 2).locator("legend");
+    await expect(heading).not.toBeInViewport();
+    await expect(heading).toHaveCSS("color", "rgb(43, 34, 48)");
+    await brief.getByRole("button", { name: "Send 4 answers" }).click();
+    await expect(line(brief)).toHaveText("1 left: choose an answer for Size first.");
+    await currentIs(brief, 2);
+    await expect(heading).toHaveCSS("color", "rgb(160, 44, 44)");
+    await expect(heading).toBeInViewport({ ratio: 0.95 }); // not cut by the pane or the viewport
+    const above = await heading.evaluate((h) => h.getBoundingClientRect().bottom);
+    const foot = await brief.locator(".foot").evaluate((f) => f.getBoundingClientRect().top);
+    expect(above).toBeLessThanOrEqual(foot);
+    await page.clock.runFor(4000);
+    await expect(line(brief)).toHaveText("");
+    await expect(heading).toHaveCSS("color", "rgb(43, 34, 48)");
+    expect(answers).toEqual([]);
+  });
 });
 
 test("d_shows_and_hides_the_raw_detail", async ({ page }) => {

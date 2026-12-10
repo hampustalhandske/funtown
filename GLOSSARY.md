@@ -127,7 +127,7 @@ why; it goes after 4 s.
 
 **Current question**:
 On a card with several questions, the one 1 to 4 choose in; marked by a green rule, it moves to the
-next unanswered question after a choice.
+next unanswered question after a single-select choice (wrapping to an earlier one) and stays on a multi-select.
 _Avoid_: selected question, focused question
 
 **Armed**:
