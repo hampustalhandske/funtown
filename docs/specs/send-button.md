@@ -256,14 +256,19 @@ touched. Live `claude` runs on the subscription login need no go; never the paid
 **Setup (once):**
 
 1. `uptime`; then in the branch's checkout `npm run build`.
-2. `T=$(mktemp -d)`; `P=$(cd "$(mktemp -d)" && pwd -P)` (a throwaway project folder, real path);
-   `git init -q "$P"`; write `["$P"]` to `$T/projects.json`.
+2. `T=$(mktemp -d)`; `P=~/dev/funtown-livecheck`, the one fixed project folder I trusted for every
+   live check (a fresh temp folder asks me to trust it, which stops the lead). Make it with
+   `git init -q "$P"` when it is missing, and use its real path (`pwd -P`); write `["$P"]` to
+   `$T/projects.json`.
 3. Start the server in the background with every path in `$T`:
    `FUNTOWN_PORT=4791 FUNTOWN_URL=http://127.0.0.1:4791 FUNTOWN_PROJECTS=$T/projects.json
    FUNTOWN_ANSWERS=$T/answers.jsonl FUNTOWN_JOURNAL=$T/journal.jsonl FUNTOWN_LOG=$T/errors.log
    FUNTOWN_RUN=$T/running.json FUNTOWN_SWITCHES=$T/switches.jsonl FUNTOWN_STEWARD=$T/steward
    FUNTOWN_AVATAR=$T/avatar.json FUNTOWN_RECORDER=$T/recorder.jsonl FUNTOWN_RECIPES=$T/recipes.json
-   node server/main.ts`. Its leads inherit `FUNTOWN_URL`, so the installed hooks post to 4791.
+   node server/main.ts`. Its leads do not inherit `FUNTOWN_URL`: `claude --bg` hands the session to a
+   long-running `claude daemon`, and the session gets the daemon's environment, so the installed hooks
+   would post to the default 4777 (my town). Write `$P/.claude/settings.local.json` as
+   `{"env":{"FUNTOWN_URL":"http://127.0.0.1:4791"}}` before starting any lead; the teardown removes it.
 4. Open headless Chromium (the repo's Playwright, never a visible window) on
    `http://127.0.0.1:4791/work.html` at 1280 x 600. Start each lead from the page with
    `fetch("/runs", { method: "POST", headers: { "content-type": "application/json",
@@ -299,8 +304,9 @@ exists within 60 s. If the lead never enters plan mode, record what it did and r
 code for it.
 
 **Teardown:** stop each lead (`POST /sessions/stop` from the page, or `claude stop <id>`), stop the
-server, remove `$T` and `$P`. Record the result lines, the two screenshots and the `answers.jsonl`
-lines in the PR's review notes.
+server, remove `$T` and `$P/.claude/settings.local.json`. `$P` stays in place, trusted, and after a run
+holds only its `.git` (delete `hello.txt`, the worktrees and the rest the leads made). Record the
+result lines, the two screenshots and the `answers.jsonl` lines in the PR's review notes.
 
 Nothing here needs my eyes on a native window, so no step goes to me.
 
