@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
 import { planTop } from "../../server/brief-parts.ts";
 import type { Card, Character, House, Lead } from "../../server/types.ts";
-import { askOf, goalOf, isHeavy, sendColour, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
-import { KeyLine, useKeyLine } from "./KeyLine.tsx";
+import { askOf, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
+import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
 import { useArmed, useKey, useUndo } from "./keys.ts";
 import { useNow, waited } from "./needs.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
@@ -21,8 +21,8 @@ const PLAN_OPTIONS: Option[] = [
   { label: "Keep planning", description: "Your note goes back; nothing is edited." },
 ];
 
-/** What the key line says when a key won't act, by the reason (the rest are built from the card's questions). */
-const ENTER_SAYS = {
+/** What the key line says when Enter or a number key won't act, by the reason (the rest are built from the card's questions). */
+const KEY_SAYS = {
   moment: "One moment: Enter sends a second after the card shows.",
   heavy: "High stakes: Enter doesn't send this card. Click the Send button.",
   permission: "A permission is answered by a click: Allow or Deny.",
@@ -204,11 +204,10 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, onToggle }
 }
 
 /**
- * One held ask as its decision brief: who asks and where, the weight meter, the ask in one line, the
- * goal it serves, a heavy card's stakes, the options as tiles with the agent's pick chosen, the Queen's slot, the foot (picks,
- * Send button, key line) and the raw input one button away. `onLetter` opens the asker's newest letter. No form: nothing sends but the foot's own buttons,
- * and, with `keys` (the only card in an open pane), Enter while armed, 1 to 4, D and Q. `steward` is the Queen's listed
- * session, when there is one.
+ * One held ask as its decision brief: who asks and how heavy it is, the ask, its options as tiles, the Queen's slot
+ * (when her word is on) and the foot, whose Send button answers it. `onLetter` opens the asker's newest letter and
+ * `steward` is the Queen's listed session. With `keys` (the only card in an open pane) it also takes Enter, 1 to 4, Q
+ * and D, and a key that won't act says why on the key line.
  */
 export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { card: Card; facts: Facts; keys?: boolean; steward?: Lead; onLetter?: () => void }) {
   const [error, setError] = useState<string | null>(null);
@@ -257,37 +256,44 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   /** The question's answer as the card shows it: the typed text, else the chosen labels without " (Recommended)". */
   const shownOf = (i: number) => typed[i].trim() || chosen[i].map(shownLabel).join(", ");
   const left = questions.filter((_, i) => valueOf(i) === "").length;
-  /** A question's topic, else its number. */
-  const nameOf = (i: number) => topicOf(questions[i].header) || `question ${i + 1}`;
+  /** A question's topic, else its number; `capital` starts it with a capital, for the start of a sentence or a list. */
+  const nameOf = (i: number, capital = false) => {
+    const name = topicOf(questions[i]?.header) || `question ${i + 1}`;
+    return capital ? `${name[0].toUpperCase()}${name.slice(1)}` : name;
+  };
+  /** Scrolls question `i` of several to the top of the pane's lines, so a key never answers a question out of sight. */
+  const reveal = (i: number) => questions.length > 1 && fieldsets.current[i]?.scrollIntoView({ block: "start" });
   /**
-   * Says which question has no answer (the first one, by its topic, else its number) and makes it current. A click on
-   * Send also marks its heading while the line shows and scrolls to it, in the pane's lines too.
+   * Says which question has no answer (the first one, by its topic, else its number), after `before` when given, makes
+   * it current and scrolls to it, in the pane's lines too. With `mark` its heading also turns red while the line shows.
    */
-  function sayMissing(click: boolean) {
+  function sayMissing(mark: boolean, before = "") {
     const first = questions.findIndex((_, i) => valueOf(i) === "");
     setCurrent(first);
-    keyLine.say(questions.length === 1 ? "Choose an answer first." : `${left} left: choose an answer for ${nameOf(first)} first.`, click ? first : undefined);
-    if (click) fieldsets.current[first]?.scrollIntoView({ block: "start" });
+    keyLine.say(before + (questions.length === 1 ? "Choose an answer first." : `${left} left: choose an answer for ${nameOf(first)} first.`), mark ? first : undefined);
+    reveal(first);
   }
-  function toggle(i: number, label: string) {
+  /** A choice in question `i`; by key (`byKey`) it also scrolls to the question the keys go to next. */
+  function toggle(i: number, label: string, byKey = false) {
     keyLine.clear();
     const multi = !!questions[i].multiSelect;
     const was = chosen[i];
     const next = multi ? (was.includes(label) ? was.filter((l) => l !== label) : [...was, label]) : [label];
     setChosen(chosen.map((c, j) => (j === i ? next : c)));
     // A single choice hands the keys on: to the next question with no answer after this one, wrapping, else it stays.
-    if (multi) return;
     const gap = (j: number) => (j === i ? false : valueOf(j) === "");
-    setCurrent([...questions.keys()].map((k) => (i + 1 + k) % questions.length).find(gap) ?? i);
+    const to = multi ? current : ([...questions.keys()].map((k) => (i + 1 + k) % questions.length).find(gap) ?? i);
+    if (!multi) setCurrent(to);
+    if (byKey) reveal(to);
   }
   // What the Send button sends, and its words (also the undo window's); a permission has no one act, so no key answers it.
   const act =
     card.kind === "question"
-      ? { body: { decision: "allow", answers: Object.fromEntries(questions.map((q, i) => [q.question, valueOf(i)])) }, words: questions.length > 1 ? `${questions.length} answers` : shownOf(0) }
+      ? { body: { decision: "allow", answers: Object.fromEntries(questions.map((q, i) => [q.question, valueOf(i)])) }, words: questions.length > 1 ? `${questions.length} answers` : questions.length ? shownOf(0) : "" }
     : card.kind === "plan" ? { body: approve ? { decision: "allow" } : { decision: "deny", feedback: note.trim() || undefined }, words: approve ? "Approve plan" : "Keep planning" }
     : null;
   /** The Send button's label: "Send", with what it sends when something is chosen; a plan names its answer. */
-  const sendWords = card.kind === "plan" ? act!.words : act && (act.words ? `Send${questions.length > 1 ? " " : ": "}${act.words}` : "Send");
+  const sendWords = !act ? null : card.kind === "plan" ? act.words : act.words ? `Send${questions.length > 1 ? " " : ": "}${act.words}` : "Send";
   const [waiting, startUndo] = useUndo((what: NonNullable<typeof act>) => void send(what.body));
   const [wordError, setWordError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
@@ -306,19 +312,14 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   // undo window, else it says why.
   const settled = useArmed(keys && live);
   const armed = settled && open && act !== null && !heavy && complete;
-  const [rung, setRung] = useState<object | null>(null);
-  useEffect(() => {
-    if (!rung) return;
-    const timer = setTimeout(() => setRung(null), RING_MS);
-    return () => clearTimeout(timer);
-  }, [rung]);
+  const [ringing, ring] = useFading<true>(RING_MS);
   function enter() {
-    if (!act) return keyLine.say(ENTER_SAYS.permission);
+    if (!act) return keyLine.say(KEY_SAYS.permission);
     if (card.kind === "question" && !complete) return sayMissing(false);
-    if (!settled) return keyLine.say(ENTER_SAYS.moment);
+    if (!settled) return keyLine.say(KEY_SAYS.moment);
     if (heavy) {
-      setRung({});
-      return keyLine.say(ENTER_SAYS.heavy);
+      ring(true);
+      return keyLine.say(KEY_SAYS.heavy);
     }
     keyLine.clear();
     startUndo(act);
@@ -339,18 +340,16 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   // 1 to 4 reach the card whenever it takes keys: they choose in the current question (or on a plan), else say why not.
   const numbered = keys && open;
   const numberKey = (n: number) => () => {
-    if (card.kind === "permission") return keyLine.say(ENTER_SAYS.permission);
+    if (card.kind === "permission") return keyLine.say(KEY_SAYS.permission);
     if (card.kind === "plan") {
-      if (n >= PLAN_OPTIONS.length) return keyLine.say(ENTER_SAYS.plan);
+      if (n >= PLAN_OPTIONS.length) return keyLine.say(KEY_SAYS.plan);
       keyLine.clear();
       return setApprove(n === 0);
     }
+    if (!questions.length) return keyLine.say("This card has no question to choose in.");
     const options = questions[current].options ?? [];
-    if (n >= options.length) {
-      const name = nameOf(current);
-      return keyLine.say(`${name[0].toUpperCase()}${name.slice(1)} has ${options.length} option${options.length === 1 ? "" : "s"}.`);
-    }
-    toggle(current, options[n].label);
+    if (n >= options.length) return keyLine.say(`${nameOf(current, true)} has ${options.length} option${options.length === 1 ? "" : "s"}.`);
+    toggle(current, options[n].label, true);
   };
   useKey("1", numberKey(0), numbered);
   useKey("2", numberKey(1), numbered);
@@ -367,10 +366,14 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
     e.currentTarget.blur();
+    if (!complete) return sayMissing(false, "Typed. ");
     keyLine.say(keys && !heavy ? "Typed. Press Enter again to send." : "Typed. Click the Send button to send.");
   }
   /** A click on Send: sends at once when every question has an answer, else says which is missing. */
-  const clickSend = () => (complete ? void send(act!.body) : sayMissing(true));
+  function clickSend() {
+    if (!complete) return sayMissing(true);
+    if (act) void send(act.body);
+  }
   /** The foot's button row: Send (or Allow and Deny) and the words beside it, by the card's shape. */
   const row =
     card.kind === "permission" ? (
@@ -378,10 +381,11 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
         <button type="button" className="go" disabled={pending} onClick={() => void send({ decision: "allow" })}>{heavy ? "Allow once" : "Allow"}</button>
         <button type="button" className="go ghost" disabled={pending} onClick={() => void send({ decision: "deny" })}>Deny</button>
         <span className="hint">A permission is a click</span>
+        <span className="note">Allow runs it once; Deny tells the agent no.</span>
       </div>
     ) : (
       <div className="act">
-        <button type="button" className={`go${rung ? " ring" : ""}`} disabled={pending} onClick={clickSend}>
+        <button type="button" className={`go${ringing ? " ring" : ""}`} disabled={pending} onClick={clickSend}>
           {sendWords}
           {enterCap}
         </button>
@@ -404,7 +408,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
             <ol className="picks">
               {questions.map((q, i) => (
                 <li key={q.question} className={shownOf(i) ? undefined : "none"}>
-                  <span>{topicOf(q.header) || `Question ${i + 1}`}</span> {shownOf(i) || "not chosen yet"}
+                  <span>{nameOf(i, true)}</span> {shownOf(i) || "not chosen yet"}
                 </li>
               ))}
             </ol>
@@ -418,7 +422,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   );
 
   return (
-    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--send": sendColour(level) } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
+    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
       <p className="who">
         <b>{asker.name}</b>
         {asker.role && ` (${asker.role})`} · {project}
@@ -453,7 +457,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
       {card.kind === "question" && (
         <>
           {questions.map((q, i) => (
-            <fieldset key={q.question} ref={(el) => void (fieldsets.current[i] = el)} aria-current={questions.length > 1 && i === current ? "true" : undefined} className={questions.length > 1 && i === current ? "current" : undefined}>
+            <fieldset key={q.question} ref={(el) => void (fieldsets.current[i] = el)} aria-current={questions.length > 1 && i === current ? "true" : undefined} className={questions.length > 1 ? (i === current ? "ruled current" : "ruled") : undefined}>
               {questions.length > 1 && (
                 <legend className={keyLine.mark === i ? "missing" : undefined}>
                   <span className="num" aria-hidden="true">{i + 1}</span>
@@ -476,7 +480,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
           ) : (
             <Clamp as="p" className="plantop" lines={cut}>{plan}</Clamp>
           )}
-          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} onToggle={(label) => setApprove(label === "Approve")} />
+          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
           {!approve && <textarea className="note" aria-label="Note to the agent" placeholder="Your note to the agent (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
         </>
       )}

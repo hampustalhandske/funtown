@@ -1,21 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, EXTRAS, HIGH, implementer, ledger, LOW, MEDIUM, MEDIUM_PLAN, NO_PICK, permission, planned, tile, type Q } from "./briefs.ts";
+import { asker, asks, cardIn, EXTRAS, FOCUS, HIGH, implementer, ledger, line, LOW, MEDIUM, MEDIUM_PLAN, NO_PICK, ORDER, permission, planned, question, settle, SIZE, tile, TRIAL, type Q } from "./briefs.ts";
 
 // The foot of a card: the picks, the Send button, the key line. The page's clock is paused once the list is in, so the
 // arm second, the undo window and the key line's 4 s pass only on `clock.runFor`.
 
-const question = (header: string, text: string, labels: string[]): Q => ({
-  question: text, header, multiSelect: false, options: labels.map((label) => ({ label, description: `${label} it is.` })),
-});
-const FOCUS = question("high: Focus", "Which focus should we take?", ["Asks (Recommended)", "Play", "Houses"]);
-const ORDER = question("medium: Order", "Fixes first?", ["Fixes first", "Alongside (Recommended)"]);
-const SIZE = question("low: Size", "How many specs?", ["Five", "Seven", "Nine"]);
-const TEST = question("medium: Test", "Test first?", ["Yes (Recommended)", "Later"]);
 /** The heavy card of four questions with Size unchosen. */
-const FOUR = () => asks([FOCUS, ORDER, SIZE, TEST], ["high", "medium", "low", "medium"], [0, 1, null, 0]);
+const FOUR = () => asks([FOCUS, ORDER, SIZE, TRIAL], ["high", "medium", "low", "medium"], [0, 1, null, 0]);
 /** The same four questions on a light card, every one chosen. */
-const FOUR_LIGHT = () => asks([ORDER, SIZE, TEST, LOW], ["medium", "low", "medium", "low"], [1, 0, 0, 0]);
+const FOUR_LIGHT = () => asks([ORDER, SIZE, TRIAL, LOW], ["medium", "low", "medium", "low"], [1, 0, 0, 0]);
 
 const GREEN = "rgb(47, 111, 79)";
 const RED = "rgb(156, 52, 52)";
@@ -37,9 +30,6 @@ async function open(page: Page, initial: unknown, hold?: Promise<unknown>) {
   return { answers, send: stream.send };
 }
 const send = (brief: Locator, name: string | RegExp = /^(Send|Approve plan|Keep planning)/) => brief.getByRole("button", { name });
-const line = (brief: Locator) => brief.getByRole("status");
-/** Gives the network a moment, so a send that wrongly went out has been recorded before the test says none did. */
-const settle = (page: Page) => page.waitForTimeout(200);
 
 test.describe("at 1280 x 600", () => {
   test.use({ viewport: { width: 1280, height: 600 } });
@@ -69,8 +59,44 @@ test.describe("at 1280 x 600", () => {
     await button.click();
     await expect.poll(() => answers).toEqual([{
       card: "q1", decision: "allow",
-      answers: { [FOCUS.question]: "Asks (Recommended)", [ORDER.question]: "Alongside (Recommended)", [SIZE.question]: "Nine", [TEST.question]: "Yes (Recommended)" },
+      answers: { [FOCUS.question]: "Asks", [ORDER.question]: "Alongside", [SIZE.question]: "Nine", [TRIAL.question]: "Yes" },
     }]);
+  });
+
+  test("the_foot_wears_a_top_rule_you_can_tell_from_the_cards_own_edges_on_the_paper_ground", async ({ page }) => {
+    // Catches a stuck foot whose top rule is the same tan as the tile edge above it, so the foot looks cut off from nothing.
+    await open(page, ledger([asker()], [FOUR()]));
+    const brief = await cardIn(page, "csv-export");
+    const look = await brief.locator(".foot").evaluate((foot) => {
+      const own = getComputedStyle(foot);
+      return { width: parseFloat(own.borderTopWidth), style: own.borderTopStyle, rule: own.borderTopColor, paper: own.backgroundColor, edge: getComputedStyle(foot.parentElement!.querySelector(".tile:not(.on)")!).borderTopColor };
+    });
+    expect(look.style).toBe("solid");
+    expect(look.width).toBeGreaterThanOrEqual(2);
+    expect(look.paper).toBe("rgb(255, 250, 240)");
+    expect(look.rule).not.toBe(look.edge);
+  });
+
+  test("the_foot_of_a_heavy_card_of_four_questions_takes_no_more_than_120_px_of_the_pane", async ({ page }) => {
+    // Catches a foot so roomy that a 600 px window shows hardly any of the card above it.
+    await open(page, ledger([asker()], [FOUR()]));
+    const brief = await cardIn(page, "csv-export");
+    const box = await brief.locator(".foot").boundingBox();
+    expect(box!.height).toBeLessThanOrEqual(120);
+  });
+
+  test("the_panes_close_button_stays_on_top_of_a_scrolled_card", async ({ page }) => {
+    // Catches the card's tiles painting over the close button once the pane scrolls.
+    await open(page, ledger([asker()], [FOUR()]));
+    await cardIn(page, "csv-export");
+    const pane = page.getByRole("dialog", { name: "csv-export details" });
+    await pane.locator(".lines").evaluate((e) => (e.scrollTop = 400));
+    const close = pane.getByRole("button", { name: "Close" });
+    const hit = await close.evaluate((button) => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return document.elementFromPoint(left + width / 2, top + height / 2) === button;
+    });
+    expect(hit).toBe(true);
   });
 });
 
@@ -140,6 +166,7 @@ test("a_permission_has_allow_as_the_primary_button_deny_outlined_and_says_it_is_
   await expect(brief.getByRole("button", { name: "Allow", exact: true })).toHaveCSS("background-color", GREEN);
   await expect(brief.getByRole("button", { name: "Deny" })).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(brief.getByText("A permission is a click")).toBeVisible();
+  await expect(brief.getByText("Allow runs it once; Deny tells the agent no.")).toBeVisible();
   await expect(brief).not.toContainText("Click to answer");
   await brief.getByRole("button", { name: "Deny" }).click();
   await expect.poll(() => answers).toEqual([{ card: "c1", decision: "deny" }]);
@@ -147,6 +174,7 @@ test("a_permission_has_allow_as_the_primary_button_deny_outlined_and_says_it_is_
   await page.reload();
   const heavy = await cardIn(page, "implementer-1");
   await expect(heavy.getByRole("button", { name: "Allow once" })).toHaveCSS("background-color", RED);
+  await expect(heavy.getByText("Allow runs it once; Deny tells the agent no.")).toBeVisible();
 });
 
 test("a_click_on_send_of_an_incomplete_card_posts_nothing_and_the_key_line_goes_after_4_s_or_a_choice", async ({ page }) => {
@@ -168,21 +196,42 @@ test("a_click_on_send_of_an_incomplete_card_posts_nothing_and_the_key_line_goes_
   expect(answers).toEqual([]);
 });
 
-test("a_newer_key_line_replaces_the_old_one_and_starts_its_4_s_again", async ({ page }) => {
-  // Catches lines piling up, or a second click leaving the first one's clock running.
-  await open(page, ledger([asker()], [asks([FOCUS, ORDER], ["high", "medium"], [null, null])]));
-  const brief = await cardIn(page, "csv-export");
-  await send(brief, "Send 2 answers").click();
-  await expect(line(brief)).toHaveText("2 left: choose an answer for Focus first.");
-  await page.clock.runFor(3000);
-  await tile(brief, "Fixes first").click(); // the choice clears the line
-  await send(brief, "Send 2 answers").click();
-  await expect(line(brief)).toHaveText("1 left: choose an answer for Focus first.");
-  await page.clock.runFor(3000);
-  await expect(line(brief)).toHaveText("1 left: choose an answer for Focus first.");
-  await page.clock.runFor(1000);
-  await expect(line(brief)).toHaveText("");
-});
+// Both places that show a key line: a card's own (click Send, then a number past the options) and a two-card pane's (Enter, then a number).
+type Step = { text: string; act: (page: Page, brief: Locator) => Promise<unknown> };
+const NEWER: { caller: string; cards: () => unknown[]; first: Step; second: Step; where: (brief: Locator, pane: Locator) => Locator }[] = [
+  {
+    caller: "a_card", cards: () => [asks([FOCUS, ORDER], ["high", "medium"], [null, null])],
+    first: { text: "2 left: choose an answer for Focus first.", act: (_, brief) => send(brief, "Send 2 answers").click() },
+    second: { text: "Focus has 3 options.", act: (page) => page.keyboard.press("4") },
+    where: (brief) => line(brief),
+  },
+  {
+    caller: "a_two_card_pane", cards: () => [asks([MEDIUM], ["medium"], [0]), planned(MEDIUM_PLAN)],
+    first: { text: "Two cards here: click the one to answer.", act: (page) => page.keyboard.press("Enter") },
+    second: { text: "Two cards here: click the one to answer.", act: (page) => page.keyboard.press("2") },
+    where: (_, pane) => pane.locator("> .column > .lines > .keyline"),
+  },
+];
+for (const { caller, cards, first, second, where } of NEWER) {
+  test(`a_newer_key_line_from_${caller}_replaces_the_old_one_and_starts_its_4_s_again`, async ({ page }) => {
+    // Catches lines piling up, or a second line leaving the first one's clock running.
+    await open(page, ledger([asker()], cards()));
+    await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
+    const pane = page.getByRole("dialog", { name: "csv-export details" });
+    const brief = pane.getByRole("group", { name: /request$/ }).first();
+    const said = where(brief, pane);
+    await page.clock.runFor(1000); // the arm second: after it a card's keys act or say their own line
+    await first.act(page, brief);
+    await expect(said).toHaveText(first.text);
+    await page.clock.runFor(3000);
+    await second.act(page, brief);
+    await expect(said).toHaveText(second.text);
+    await page.clock.runFor(3999);
+    await expect(said).toHaveText(second.text);
+    await page.clock.runFor(1);
+    await expect(said).toHaveText("");
+  });
+}
 
 test("a_one_question_card_with_nothing_chosen_says_choose_an_answer_first_when_clicked", async ({ page }) => {
   const { answers } = await open(page, ledger([asker()], [asks([NO_PICK], ["medium"], [null])]));
@@ -219,6 +268,32 @@ test("the_foot_is_the_last_block_before_the_tail_and_the_queens_slot_comes_befor
   expect(await before(await cardIn(page, "csv-export"))).toEqual({ slotFirst: true, footBeforeTail: true });
 });
 
+test("a_click_on_a_plans_tile_clears_the_key_line", async ({ page }) => {
+  // Catches a key line that outlives the choice it was about, on a plan as on a question.
+  await open(page, ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]));
+  const brief = await cardIn(page, "csv-export");
+  await page.keyboard.press("3");
+  await expect(line(brief)).toHaveText("A plan has two answers: 1 Approve, 2 Keep planning.");
+  await tile(brief, "Keep planning").click();
+  await expect(line(brief)).toHaveText("");
+});
+
+for (const [name, input] of [["no_questions_field", {}], ["an_empty_question_list", { questions: [] }]] as const) {
+  test(`a_question_card_with_${name}_renders_a_send_button_and_a_number_key_says_so`, async ({ page }) => {
+    // Catches a card the page cannot draw: it must show Send and never throw, whatever the ask carried.
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const { answers } = await open(page, ledger([asker()], [{ ...asks([MEDIUM], ["medium"], [0]), input, questions: [] }]));
+    const brief = await cardIn(page, "csv-export");
+    await expect(send(brief, "Send")).toBeVisible();
+    await page.keyboard.press("1");
+    await expect(line(brief)).toHaveText("This card has no question to choose in.");
+    await settle(page);
+    expect(errors).toEqual([]);
+    expect(answers).toEqual([]);
+  });
+}
+
 const UNDO: [string, () => unknown, string, (brief: Locator) => Promise<void>][] = [
   ["four_answers", () => ledger([asker()], [FOUR_LIGHT()]), "Sending 4 answers... Esc to undo", async () => {}],
   ["one_answer", () => ledger([asker()], [asks([LOW], ["low"], [0])]), "Sending prefs... Esc to undo", async () => {}],
@@ -252,7 +327,7 @@ test("send_is_disabled_only_while_a_send_posts_so_a_double_click_sends_once", as
   await expect(button).toBeEnabled();
   await button.click();
   await expect(button).toBeDisabled();
-  await button.click({ force: true }).catch(() => {});
+  await button.click({ force: true });
   release();
   await expect(line(brief)).toHaveText("Sent. The agent goes on.");
   expect(answers.length).toBe(1);

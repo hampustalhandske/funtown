@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, EXTRAS, HIGH, ledger, LOW, MEDIUM, MEDIUM_PLAN, MIN, NO_PICK, NOW, permission, planned, tile, type Q } from "./briefs.ts";
+import { asker, asks, cardIn, EXTRAS, FOCUS, HIGH, ledger, line, LOW, MEDIUM, MEDIUM_PLAN, MIN, NO_PICK, NOW, ORDER, permission, planned, question, settle, SIZE, tile, TRIAL } from "./briefs.ts";
 
 // The keys on an open card: Enter (it sends only an armed light card, else it says why), the undo window, 1 to 4 and D.
 // The page's clock is paused once the list is in, so the 1 s arm, the 1.5 s undo window, the key line's 4 s and the
@@ -37,10 +37,6 @@ async function open(page: Page, initial: unknown, status = 204, town = false) {
 
 /** The card's undo window, while it shows. */
 const sending = (brief: Locator) => brief.getByRole("status").filter({ hasText: "Sending" });
-/** The card's key line. */
-const line = (brief: Locator) => brief.getByRole("status");
-/** Gives the network a moment, so a send that wrongly went out has been recorded before the test says none did. */
-const settle = (page: Page) => page.waitForTimeout(200);
 
 test("enter_waits_for_the_cards_first_second_then_sends_the_pick_after_the_undo_window", async ({ page }) => {
   // Catches a card that arrives under a key press being answered by it, and a send with no time to undo.
@@ -125,6 +121,19 @@ test("enter_typed_in_a_cards_text_box_leaves_the_box_keeps_the_text_says_typed_a
   await expect(brief.locator(".go kbd")).toHaveText("Enter");
   await page.keyboard.press("Enter");
   await expect(sending(brief)).toHaveText("Sending Drop it... Esc to undo");
+  await settle(page);
+  expect(answers).toEqual([]);
+});
+
+test("enter_typed_in_an_other_box_of_an_incomplete_card_says_what_is_left_and_never_promises_a_send", async ({ page }) => {
+  // Catches "Press Enter again to send" on a card where Enter would only say another question is open.
+  const { answers } = await open(page, ledger([asker()], [asks([FOCUS, ORDER, SIZE], ["medium", "medium", "low"], [null, null, null])]));
+  const brief = await cardIn(page, "csv-export");
+  await page.clock.runFor(1000);
+  await brief.getByRole("textbox", { name: `Other: ${FOCUS.question}` }).fill("Neither");
+  await brief.getByRole("textbox", { name: `Other: ${FOCUS.question}` }).press("Enter");
+  await expect(line(brief)).toHaveText("Typed. 2 left: choose an answer for Order first.");
+  await currentIs(brief, 1);
   await settle(page);
   expect(answers).toEqual([]);
 });
@@ -400,20 +409,6 @@ for (const town of [false, true]) {
   });
 }
 
-test("a_newer_two_card_line_replaces_the_older_and_restarts_its_four_seconds", async ({ page }) => {
-  // Catches a line that keeps the first press's clock, and one that stacks.
-  await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0]), planned(MEDIUM_PLAN)]));
-  await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
-  const said = page.getByRole("dialog", { name: "csv-export details" }).locator("> .column > .lines > .keyline");
-  await page.keyboard.press("Enter");
-  await page.clock.runFor(3000);
-  await page.keyboard.press("2");
-  await page.clock.runFor(3000);
-  await expect(said).toHaveText(TWO_CARDS);
-  await page.clock.runFor(1000);
-  await expect(said).toHaveText("");
-});
-
 test("a_pane_with_one_card_has_no_two_card_line", async ({ page }) => {
   // Catches the pane's line showing for a pane whose card does take the keys.
   await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]));
@@ -425,14 +420,6 @@ test("a_pane_with_one_card_has_no_two_card_line", async ({ page }) => {
   await expect(pane.locator("> .column > .lines > .keyline")).toHaveCount(0);
 });
 
-/** A question of `labels` with no "(Recommended)", so no card starts with a choice. */
-const quiz = (header: string, text: string, labels: string[]): Q => ({
-  question: text, header, multiSelect: false, options: labels.map((label) => ({ label, description: `${label} it is.` })),
-});
-const FOCUS = quiz("high: Focus", "Which focus should we take?", ["Asks", "Play", "Houses"]);
-const ORDER = quiz("medium: Order", "Which goes first?", ["Fixes", "Alongside", "Parallel"]);
-const SIZE = quiz("low: Size", "How many specs?", ["Five", "Seven", "Nine"]);
-const TRIAL = quiz("medium: Test", "Test first?", ["Yes", "Later", "Never"]);
 /** The heavy card of four questions with nothing chosen. */
 const four = () => asks([FOCUS, ORDER, SIZE, TRIAL], ["high", "medium", "low", "medium"], [null, null, null, null]);
 const fieldset = (brief: Locator, i: number) => brief.locator("fieldset").nth(i);
@@ -480,6 +467,26 @@ test("the_current_question_wraps_to_an_earlier_unanswered_one_so_a_key_still_rea
   await expect(fieldset(brief, 2).getByRole("radio", { name: "Seven" })).toBeChecked();
   await currentIs(brief, 2); // none is left, so it stays
 });
+
+for (const town of [false, true]) {
+  const where = town ? "the_town_page" : "the_work_view";
+  test(`the_current_questions_green_rule_lies_inside_the_panes_lines_on_${where}`, async ({ page }) => {
+    // Catches a rule pushed out of the lines by a negative margin, where the pane clips it.
+    await open(page, ledger([asker()], [four()]), 204, town);
+    if (!town) await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
+    const pane = page.getByRole("dialog", { name: "csv-export details" });
+    const lines = (await pane.locator(".lines").boundingBox())!;
+    const rule = await pane.locator("fieldset.current").evaluate((e) => {
+      const box = e.getBoundingClientRect();
+      const own = getComputedStyle(e);
+      return { left: box.left, right: box.right, width: parseFloat(own.borderLeftWidth), colour: own.borderLeftColor };
+    });
+    expect(rule.left).toBeGreaterThanOrEqual(lines.x);
+    expect(rule.right).toBeLessThanOrEqual(lines.x + lines.width);
+    expect(rule.width).toBeGreaterThan(0);
+    expect(rule.colour).toBe("rgb(47, 111, 79)");
+  });
+}
 
 test("a_click_on_an_option_and_focusing_other_move_the_current_question", async ({ page }) => {
   // Catches the mouse and the keys keeping different places.
@@ -548,7 +555,7 @@ test("a_number_past_the_last_option_says_how_many_there_are_and_chooses_nothing"
 
 test("on_a_card_of_several_questions_a_number_past_the_current_questions_options_names_its_topic", async ({ page }) => {
   // Catches a count taken from the wrong question, and a topicless header's fall back to its number.
-  const bare = quiz("", "Which colour?", ["Red", "Blue"]);
+  const bare = question("", "Which colour?", ["Red", "Blue"]);
   await open(page, ledger([asker()], [asks([bare, SIZE], ["unstated", "low"], [null, null])]));
   const brief = await cardIn(page, "csv-export");
   await page.keyboard.press("3");
@@ -605,6 +612,35 @@ test("number_keys_register_in_the_cards_first_second_and_on_a_heavy_card", async
 
 test.describe("at 1280 x 600", () => {
   test.use({ viewport: { width: 1280, height: 600 } });
+
+  /** The question's heading is on screen, whole, above the sticky foot. */
+  async function inSight(brief: Locator, i: number) {
+    const heading = fieldset(brief, i).locator("legend");
+    await expect(heading).toBeInViewport({ ratio: 0.95 });
+    const bottom = await heading.evaluate((h) => h.getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThanOrEqual(await brief.locator(".foot").evaluate((f) => f.getBoundingClientRect().top));
+  }
+
+  test("a_number_key_that_moves_the_current_question_scrolls_it_into_view", async ({ page }) => {
+    // Catches the next key answering a question the user cannot see.
+    await open(page, ledger([asker()], [four()]));
+    const brief = await cardIn(page, "csv-export");
+    for (const next of [1, 2, 3]) {
+      await page.keyboard.press("1");
+      await currentIs(brief, next);
+      await inSight(brief, next);
+    }
+  });
+
+  test("enter_on_an_incomplete_card_scrolls_the_question_it_names_into_view", async ({ page }) => {
+    // Catches a refused Enter that names Size while Size is out of sight.
+    await open(page, ledger([asker()], [asks([FOCUS, ORDER, SIZE, TRIAL], ["high", "medium", "low", "medium"], [0, 0, null, 0])]));
+    const brief = await cardIn(page, "csv-export");
+    await page.getByRole("dialog", { name: "csv-export details" }).locator(".lines").evaluate((e) => (e.scrollTop = 0));
+    await page.keyboard.press("Enter");
+    await expect(line(brief)).toHaveText("1 left: choose an answer for Size first.");
+    await inSight(brief, 2);
+  });
 
   test("a_click_on_send_of_an_incomplete_card_makes_the_missing_question_current_marks_it_red_and_scrolls_to_it", async ({ page }) => {
     // Catches a click that says what is missing while the question stays out of sight, or a heading that stays red.

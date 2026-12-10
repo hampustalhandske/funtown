@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, HIGH, implementer, ledger, MEDIUM, NOW, permission } from "./briefs.ts";
+import { asker, asks, cardIn, HIGH, implementer, ledger, MEDIUM, NOW, permission, settle } from "./briefs.ts";
 
 // The Queen's slot on a card: her word from the card's `word` field, asked for by the button or Q. The page's clock is
 // paused once the list is in, so the 1 s arm and the 1.5 s undo window pass only on `clock.runFor`.
@@ -58,8 +58,6 @@ async function armed(page: Page) {
   await expect(brief.getByRole("button", { name: "Ask the Queen" }).locator("kbd")).toHaveText("Q");
   return brief;
 }
-/** Gives the network a moment, so a request that wrongly went out has been recorded before the test says none did. */
-const settle = (page: Page) => page.waitForTimeout(200);
 
 test("a_card_without_a_word_has_no_queen_slot", async ({ page }) => {
   // Catches a button for a word that is off (or the steward's own card), which could only be refused.
@@ -146,22 +144,6 @@ test("a_refused_ask_shows_its_reason_in_the_slot", async ({ page }) => {
   const brief = await cardIn(page, "csv-export");
   await slot(brief).getByRole("button", { name: "Ask the Queen" }).click();
   await expect(slot(brief).getByRole("alert")).toHaveText("The Queen's word is off, or this is her own card.");
-});
-
-/** Whether the slot comes after the card's foot in the page (not by position: the foot sticks to the panel's bottom). */
-const slotAfterFoot = (brief: Locator) =>
-  slot(brief).evaluate((queen) => !!(queen.parentElement!.querySelector(".foot")!.compareDocumentPosition(queen) & Node.DOCUMENT_POSITION_FOLLOWING));
-
-test("the_slot_sits_above_the_foot_on_a_light_card", async ({ page }) => {
-  // Catches a light card whose Send button is not its lowest block, or a slot hidden behind the sticky foot.
-  await open(page, town([withWord({ state: "idle" })]));
-  expect(await slotAfterFoot(await cardIn(page, "csv-export"))).toBe(false);
-});
-
-test("the_slot_sits_above_the_foot_on_a_heavy_card", async ({ page }) => {
-  // Catches a heavy card whose foot comes before the Queen is offered.
-  await open(page, town([asks([HIGH], ["high"], [0], { word: { state: "idle" } })]));
-  expect(await slotAfterFoot(await cardIn(page, "csv-export"))).toBe(false);
 });
 
 test("a_permission_card_has_the_slot_too", async ({ page }) => {

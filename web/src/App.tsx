@@ -254,7 +254,13 @@ function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLett
   const several = pane && mine.length > 1;
   const keyLine = useKeyLine();
   const crowded = () => keyLine.say(TWO_CARDS);
-  for (const key of ["Enter", "1", "2", "3", "4", "q", "d"]) useKey(key, crowded, several);
+  useKey("Enter", crowded, several);
+  useKey("1", crowded, several);
+  useKey("2", crowded, several);
+  useKey("3", crowded, several);
+  useKey("4", crowded, several);
+  useKey("q", crowded, several);
+  useKey("d", crowded, several);
   const list = mine.map((card) => {
     const asker = subagentOf(card) ?? lead;
     if (!pane && asker.id === inPane) {

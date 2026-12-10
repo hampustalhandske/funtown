@@ -1,9 +1,10 @@
-/* The card: one look on the town and in the plain list. `--sev` is set from SEVERITY in brief.ts. */
+/* The card: one look on the town and in the plain list. `--sev` and `--high` are set from SEVERITY in brief.ts. `--green` is the one green
+   (the Send button on a light card, the current question's rule, the pick ribbon, "Sent"); a heavy card's Send button wears `--high`, even when its own `--sev` is the grey of "not stated". */
 
 /* A panel widens to 32rem while it holds a card, so a medium card fits at 1280 x 800; beside a shown terminal the card keeps the 19rem column. */
 .panel:not(.sheet):has(.answer-card) { width: min(32rem, calc(100vw - 2rem)); }
 
-.answer-card { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --paper: #fffaf0;
+.answer-card { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --paper: #fffaf0; --green: #2f6f4f; --send: var(--green);
   container-type: inline-size; margin-block: 0.6rem; color: var(--ink); font-size: 15px; line-height: 1.35;
   font-family: "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0.2; }
 .answer-card p { margin: 0; }
@@ -12,6 +13,7 @@
 .answer-card .weigh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.45rem; margin-top: 0.3rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .weigh > b { color: var(--sev); font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.72rem; }
 .answer-card .marks { display: flex; gap: 2px; }
+.answer-card:is([data-sev="high"], [data-sev="unstated"]) { --send: var(--high); }
 .answer-card .marks i { width: 0.9rem; height: 0.42rem; border-radius: 2px; border: 1.5px solid var(--sev); box-sizing: border-box; }
 .answer-card .marks i.on { background: var(--sev); }
 .answer-card[data-sev="unstated"] .marks i { border-style: dashed; }
@@ -43,8 +45,9 @@
 .answer-card legend { padding: 0; margin-top: 0.75rem; font-size: 0.92rem; font-weight: 680; }
 .answer-card legend.missing { color: #a02c2c; }
 .answer-card legend .num { display: inline-block; width: 1.4em; height: 1.4em; margin-right: 0.45rem; border-radius: 50%; background: var(--ink); color: #fff; font-size: 0.78em; font-weight: 700; line-height: 1.4em; text-align: center; }
-/* The current question: the one 1 to 4 choose in, ruled in green on its left (the Send button's green). */
-.answer-card fieldset.current { margin-left: -0.6rem; padding-left: 0.45rem; border-left: 0.15rem solid #2f6f4f; }
+/* A question of several keeps room for its rule on the left, inside the pane's lines; the current one, the one 1 to 4 choose in, shows it in green. */
+.answer-card fieldset.ruled { padding-left: 0.5rem; border-left: 0.15rem solid transparent; }
+.answer-card fieldset.ruled.current { border-left-color: var(--green); }
 .answer-card .tiles { display: grid; grid-template-columns: 1fr; gap: 0.45rem; margin-top: 0.65rem; }
 .answer-card .tile { position: relative; display: block; padding: 0.5rem 0.65rem 0.55rem; background: #fff; border: 2px solid var(--edge); border-radius: 0.7rem; cursor: pointer; }
 .answer-card .tile.on { border-color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
@@ -53,19 +56,19 @@
 .answer-card .tile > input:is([type="radio"], [type="checkbox"]) { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .answer-card .lab { display: block; font-weight: 720; font-size: 1rem; line-height: 1.2; }
 .answer-card .desc { display: block; margin-top: 0.2rem; font-size: 0.84rem; color: #4f4556; text-wrap: pretty; }
-.answer-card .ribbon { position: absolute; top: -0.55rem; right: 0.6rem; padding: 0.08rem 0.4rem; border-radius: 0.3rem; background: #2f6f4f; color: #fff;
+.answer-card .ribbon { position: absolute; top: -0.55rem; right: 0.6rem; padding: 0.08rem 0.4rem; border-radius: 0.3rem; background: var(--green); color: #fff;
   font-size: 0.64rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
 .answer-card .tile.other { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.65rem; border-style: dashed; color: var(--muted); font-size: 0.85rem; cursor: text; }
 .answer-card .tile.other input { flex: 1; min-width: 0; padding: 0.15rem 0.4rem; border: 0; border-radius: 0.3rem; background: transparent; font: inherit; color: var(--ink); }
 
-/* The foot: the picks, the button row and the key line, the card's last block before its tail. --send is the primary colour (sendColour in brief.ts). */
-.answer-card .foot { margin-top: 0.8rem; padding: 0.55rem 0 0.4rem; border-top: 2px solid var(--edge); background: var(--paper); }
-.answer-card .picks { display: grid; gap: 0.1rem; margin: 0 0 0.45rem; padding: 0; list-style: none; font-size: 0.82rem; }
+/* The foot: the picks, the button row and the key line, the card's last block before its tail. The rule on top is darker than the tiles' edges, so a stuck foot reads as a strip of its own. */
+.answer-card .foot { margin-top: 0.6rem; padding: 0.35rem 0 0.3rem; border-top: 2px solid color-mix(in srgb, var(--edge) 65%, var(--ink)); background: var(--paper); }
+.answer-card .picks { display: grid; margin: 0 0 0.3rem; padding: 0; list-style: none; font-size: 0.8rem; line-height: 1.2; }
 .answer-card .picks li { font-weight: 650; }
 .answer-card .picks li span { display: inline-block; min-width: 6.5rem; color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
 .answer-card .picks li.none { color: #a02c2c; font-weight: 500; font-style: italic; }
 .answer-card .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
-.answer-card .act .go { max-width: 100%; padding: 0.5rem 1.1rem; border: 2px solid color-mix(in srgb, var(--send) 70%, #000); border-radius: 0.6rem; background: var(--send); color: #fff;
+.answer-card .act .go { max-width: 100%; padding: 0.35rem 1.1rem; border: 2px solid color-mix(in srgb, var(--send) 70%, #000); border-radius: 0.6rem; background: var(--send); color: #fff;
   box-shadow: 0 3px 0 color-mix(in srgb, var(--send) 45%, #000); font: inherit; font-size: 1rem; font-weight: 760; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .answer-card .act .go.ring { outline: 3px solid var(--sev); outline-offset: 3px; }
 .answer-card .act .go.ghost { background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
@@ -73,6 +76,7 @@
 .answer-card .act .count { font-size: 0.85rem; font-weight: 700; color: #a8761b; }
 .answer-card .act .why { font-size: 0.82rem; font-weight: 700; color: var(--sev); }
 .answer-card .act .hint { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.answer-card .act .note { flex-basis: 100%; font-size: 0.78rem; color: var(--muted); }
 /* The key line: why a key or a click did nothing, in a pale yellow strip; flat and empty while it says nothing. A two-card pane's sits above its cards and stays at the top of the lines. */
 .keyline { margin-top: 0.4rem; padding: 0.3rem 0.55rem; border: 1.5px solid #e2c26a; border-radius: 0.4rem; background: #fff4d6; font-size: 0.84rem; font-weight: 600; color: #5a4310; }
 .keyline:empty { margin: 0; padding: 0; border: 0; }
@@ -89,6 +93,8 @@
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* The foot stays on screen: when the brief is longer than the panel or column, it sticks to the bottom edge of the panel's lines (in the plain list it stays in flow). */
 .panel .answer-card .foot { position: sticky; bottom: 0; z-index: 3; }
+/* The pane's close button stays above a scrolled card: the card is a layout container, which paints over an earlier positioned sibling. */
+.panel .close { z-index: 4; }
 /* Keycaps: the keys the card takes right now (Enter only while armed, 1 to 4 on a plan's tiles and the current question's options, D). */
 .answer-card kbd { display: inline-block; min-width: 1.35em; padding: 0 0.35em; background: transparent; color: inherit; border: 1.5px solid currentColor; border-bottom-width: 2.5px; border-radius: 0.35em;
   font: 700 0.72em/1.45 "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0, "MONO" 1; text-align: center; opacity: 0.85; vertical-align: 0.12em; }
@@ -99,7 +105,7 @@
 .answer-card .sending small { margin-left: 0.4rem; font-weight: 500; opacity: 0.85; }
 .answer-card .sending::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #f0c060; animation: drain 1.5s linear forwards; }
 @keyframes drain { to { width: 0; } }
-.answer-card .sent { font-weight: 650; color: #2f6f4f; }
+.answer-card .sent { font-weight: 650; color: var(--green); }
 .answer-card.dim .tiles { opacity: 0.5; }
 .answer-card .tail { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; margin-top: 0.6rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .tail button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
