@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, useRef, type FormEven
 import type { Card, Character, House, Lead, Parcel, Stage, Town } from "../../server/types.ts";
 import { AnswerCard, LetterById } from "./AnswerCard.tsx";
 import { keepApp } from "./app-query.ts";
+import { KeyLine, useKeyLine } from "./KeyLine.tsx";
 import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
@@ -235,18 +236,26 @@ type Select = (lead: string, id: string, review?: Review) => void;
 /** The listed steward (the Queen's session), if there is one: the card's slot tells "starting" from "busy" by it and fetches her word from it. */
 export const stewardOf = (town: Town | null): Lead | undefined => town?.houses.flatMap((house) => house.leads).find((lead) => lead.steward);
 
+/** What a pane with two or more cards says when a card key is pressed. */
+const TWO_CARDS = "Two cards here: click the one to answer.";
+
 /**
  * Cards of `lead` in `house`, each with its brief's facts; with `only`, just the cards of that character.
  * A card from a subagent the lead doesn't list yet counts as the lead's. `onLetter` gets the asker's id. In a `pane`,
  * the only card there takes the card keys. Outside one, a card of `inPane` (the character whose pane is open) is one
- * line pointing there, so the same card never shows two choices.
+ * line pointing there, so the same card never shows two choices. A pane with two or more cards takes Enter, 1 to 4, Q
+ * and D itself, only to say in a key line above its cards why none of them acts.
  */
 function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLetter }: {
   lead: Lead; house: House; cards: Card[]; steward?: Lead; only?: string; pane?: boolean; inPane?: string; onLetter: (id: string) => void;
 }) {
   const subagentOf = (card: Card) => lead.subagents.find((s) => s.id === card.agent);
   const mine = cards.filter((card) => card.lead === lead.id && (only === undefined || (subagentOf(card)?.id ?? lead.id) === only));
-  return mine.map((card) => {
+  const several = pane && mine.length > 1;
+  const keyLine = useKeyLine();
+  const crowded = () => keyLine.say(TWO_CARDS);
+  for (const key of ["Enter", "1", "2", "3", "4", "q", "d"]) useKey(key, crowded, several);
+  const list = mine.map((card) => {
     const asker = subagentOf(card) ?? lead;
     if (!pane && asker.id === inPane) {
       const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question: string }[]) : [];
@@ -255,6 +264,7 @@ function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLett
     const facts = { asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase };
     return <AnswerCard key={card.id} card={card} facts={facts} keys={pane && mine.length === 1} steward={steward} onLetter={() => onLetter(asker.id)} />;
   });
+  return several ? <><KeyLine text={keyLine.text} />{list}</> : list;
 }
 
 /** The character whose pane is open, if any. */

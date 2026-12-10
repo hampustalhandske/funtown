@@ -73,9 +73,11 @@
 .answer-card .act .count { font-size: 0.85rem; font-weight: 700; color: #a8761b; }
 .answer-card .act .why { font-size: 0.82rem; font-weight: 700; color: var(--sev); }
 .answer-card .act .hint { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
-/* The key line: why a key or a click did nothing, in a pale yellow strip; flat and empty while it says nothing. */
-.answer-card .keyline { margin-top: 0.4rem; padding: 0.3rem 0.55rem; border: 1.5px solid #e2c26a; border-radius: 0.4rem; background: #fff4d6; font-size: 0.84rem; font-weight: 600; color: #5a4310; }
-.answer-card .keyline:empty { margin: 0; padding: 0; border: 0; }
+/* The key line: why a key or a click did nothing, in a pale yellow strip; flat and empty while it says nothing. A two-card pane's sits above its cards and stays at the top of the lines. */
+.keyline { margin-top: 0.4rem; padding: 0.3rem 0.55rem; border: 1.5px solid #e2c26a; border-radius: 0.4rem; background: #fff4d6; font-size: 0.84rem; font-weight: 600; color: #5a4310; }
+.keyline:empty { margin: 0; padding: 0; border: 0; }
+.lines > .keyline { position: sticky; top: 0; z-index: 2; margin-bottom: 0.4rem; }
+.lines > .keyline:empty { margin: 0; }
 .answer-card .tile.other { margin-top: 0.45rem; }
 .answer-card .plantop { margin-top: 0.5rem; font-size: 0.84rem; white-space: pre-wrap; }
 .answer-card .plantop p { margin: 0.1rem 0; }

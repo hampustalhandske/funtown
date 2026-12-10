@@ -6,20 +6,33 @@ import { asker, asks, cardIn, EXTRAS, HIGH, ledger, LOW, MEDIUM, MEDIUM_PLAN, MI
 // The page's clock is paused once the list is in, so the 1 s arm, the 1.5 s undo window, the key line's 4 s and the
 // button's 1 s ring pass only on `clock.runFor`.
 
-/** Opens the plain list on a stubbed stream with the clock paused; records each POST /answer body and replies with `status`. */
-async function open(page: Page, initial: unknown, status = 204) {
+/**
+ * Opens the plain list (or, with `town`, the town page with the first character's pane open) on a stubbed stream with the
+ * clock paused; records each POST /answer body and /word card and replies with `status`.
+ */
+async function open(page: Page, initial: unknown, status = 204, town = false) {
   const answers: unknown[] = [];
+  const words: unknown[] = [];
   const stream = await stubStream(page, initial);
   await page.route("**/answer", (r) => {
     answers.push(r.request().postDataJSON());
     return r.fulfill({ status, contentType: "text/plain", body: "" });
   });
+  await page.route("**/word", (r) => {
+    words.push(r.request().postDataJSON());
+    return r.fulfill({ status: 204, contentType: "text/plain", body: "" });
+  });
   await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.clock.install();
-  await page.goto("/work.html");
-  await expect(page.locator("section[aria-label]").first()).toBeVisible();
+  if (town) {
+    await page.goto("/#need=s1%2Fs1");
+    await expect(page.getByRole("dialog", { name: "csv-export details" })).toBeVisible();
+  } else {
+    await page.goto("/work.html");
+    await expect(page.locator("section[aria-label]").first()).toBeVisible();
+  }
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-  return { answers, send: stream.send };
+  return { answers, words, send: stream.send };
 }
 
 /** The card's undo window, while it shows. */
@@ -359,20 +372,57 @@ test("enter_approves_a_medium_plan_after_the_undo_window", async ({ page }) => {
   await expect.poll(() => answers).toEqual([{ card: "p1", decision: "allow" }]);
 });
 
-test("two_cards_in_one_pane_take_no_card_keys", async ({ page }) => {
-  // Catches Enter, a number or D landing on one of two cards the user can't tell apart by the key.
-  const { answers } = await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0]), planned(MEDIUM_PLAN)]));
+const TWO_CARDS = "Two cards here: click the one to answer.";
+for (const town of [false, true]) {
+  const where = town ? "the_town_page" : "the_work_view";
+  test(`two_cards_in_one_pane_on_${where}_say_so_on_each_card_key_and_answer_nothing`, async ({ page }) => {
+    // Catches Enter, a number, Q or D landing on one of two cards the user can't tell apart by the key, and a refused key that says nothing.
+    const { answers, words } = await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0]), planned(MEDIUM_PLAN)]), 204, town);
+    const pane = page.getByRole("dialog", { name: "csv-export details" });
+    if (!town) await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
+    await expect(pane.getByRole("group", { name: /request$/ })).toHaveCount(2);
+    const said = pane.locator("> .column > .lines > .keyline");
+    await expect(said).toHaveText("");
+    await page.clock.runFor(1000);
+    await expect(pane.locator(".answer-card kbd")).toHaveCount(0);
+    for (const key of ["Enter", "1", "2", "4", "q", "d"]) {
+      await page.keyboard.press(key);
+      await expect(said).toHaveText(TWO_CARDS);
+      await page.clock.runFor(4000);
+      await expect(said).toHaveText("");
+    }
+    await settle(page);
+    expect(answers).toEqual([]);
+    expect(words).toEqual([]);
+    await expect(pane.getByRole("radio", { name: "Keep both" })).toBeChecked();
+    await expect(pane.locator("pre.raw")).toHaveCount(0);
+    await expect(pane.locator(".answer-card .keyline:not(:empty)")).toHaveCount(0);
+  });
+}
+
+test("a_newer_two_card_line_replaces_the_older_and_restarts_its_four_seconds", async ({ page }) => {
+  // Catches a line that keeps the first press's clock, and one that stacks.
+  await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0]), planned(MEDIUM_PLAN)]));
+  await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
+  const said = page.getByRole("dialog", { name: "csv-export details" }).locator("> .column > .lines > .keyline");
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(3000);
+  await page.keyboard.press("2");
+  await page.clock.runFor(3000);
+  await expect(said).toHaveText(TWO_CARDS);
+  await page.clock.runFor(1000);
+  await expect(said).toHaveText("");
+});
+
+test("a_pane_with_one_card_has_no_two_card_line", async ({ page }) => {
+  // Catches the pane's line showing for a pane whose card does take the keys.
+  await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]));
   await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
   const pane = page.getByRole("dialog", { name: "csv-export details" });
-  await expect(pane.getByRole("group", { name: /request$/ })).toHaveCount(2);
-  await page.clock.runFor(1000);
-  await expect(pane.locator(".answer-card kbd")).toHaveCount(0);
-  for (const key of ["Enter", "2", "d"]) await page.keyboard.press(key);
-  await page.clock.runFor(1500);
-  await settle(page);
-  expect(answers).toEqual([]);
-  await expect(pane.getByRole("radio", { name: "Keep both" })).toBeChecked();
-  await expect(pane.locator("pre.raw")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(line(pane.getByRole("group", { name: /request$/ }))).toHaveText("One moment: Enter sends a second after the card shows.");
+  await expect(pane).not.toContainText("Two cards here");
+  await expect(pane.locator("> .column > .lines > .keyline")).toHaveCount(0);
 });
 
 /** A question of `labels` with no "(Recommended)", so no card starts with a choice. */

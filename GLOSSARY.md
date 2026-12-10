@@ -123,7 +123,8 @@ sends ("Send 4 answers", "Approve plan"), green on a light card and red on a hea
 
 **Key line**:
 The line under the Send button where a key the card takes, or a click on Send that can't send, says
-why; it goes after 4 s.
+why; it goes after 4 s. A pane with two cards has one above its cards, which says "Two cards here: click
+the one to answer." when a card key is pressed.
 
 **Current question**:
 On a card with several questions, the one 1 to 4 choose in; marked by a green rule, it moves to the
