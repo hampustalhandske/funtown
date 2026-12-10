@@ -333,6 +333,28 @@ test("send_is_disabled_only_while_a_send_posts_so_a_double_click_sends_once", as
   expect(answers.length).toBe(1);
 });
 
+/** The ledger once the server has taken the answer: the asker works on and no card is held. */
+const gone = () => ledger([asker({ stage: "working", needs: undefined })], []);
+
+for (const [name, firstGone] of [["after_the_answer_came_back", false], ["before_the_answer_came_back", true]] as const) {
+  test(`sent_still_shows_when_the_server_drops_the_card_${name}`, async ({ page }) => {
+    // Catches the card leaving the stream before it can say "Sent. The agent goes on.", so the user never sees it was taken.
+    let release!: () => void;
+    const { answers, send: serve } = await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]), firstGone ? new Promise((go) => (release = () => go(null))) : undefined);
+    const brief = await cardIn(page, "csv-export");
+    const panel = page.getByRole("dialog", { name: "csv-export details" });
+    await send(brief, "Send: Keep both").click();
+    await expect.poll(() => answers.length).toBe(1);
+    serve(gone());
+    // The stub brings the stream back in about 50 ms; the card is gone from the page once it has.
+    await expect(brief).toHaveCount(0);
+    if (firstGone) release();
+    await expect(line(panel)).toHaveText("Sent. The agent goes on.");
+    await page.clock.runFor(3000);
+    await expect(line(panel)).toHaveCount(0);
+  });
+}
+
 test("in_the_plain_list_the_foot_stays_in_the_cards_flow", async ({ page }) => {
   // Catches a sticky foot floating over the list.
   await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]));

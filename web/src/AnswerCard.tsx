@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
 import { planTop } from "../../server/brief-parts.ts";
 import type { Card, Character, House, Lead } from "../../server/types.ts";
 import { askOf, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
@@ -203,13 +203,31 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, onToggle }
   );
 }
 
+/** How long "Sent. The agent goes on." stays where a card was, once the server's state has taken the card away. */
+export const SENT_NOTE_MS = 3000;
+
+/**
+ * "Sent. The agent goes on." in the place of a card that is already gone from the state, for `SENT_NOTE_MS`, then it
+ * calls `onDone`. The server takes the card away as it takes the answer, often before the card could say it itself.
+ */
+export function SentNote({ onDone }: { onDone: () => void }) {
+  // The latest `onDone`, so a new function on each render does not restart the timer.
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const timer = setTimeout(() => done.current(), SENT_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <div className="answer-card"><p className="sent" role="status">Sent. The agent goes on.</p></div>;
+}
+
 /**
  * One held ask as its decision brief: who asks and how heavy it is, the ask, its options as tiles, the Queen's slot
  * (when her word is on) and the foot, whose Send button answers it. `onLetter` opens the asker's newest letter and
  * `steward` is the Queen's listed session. With `keys` (the only card in an open pane) it also takes Enter, 1 to 4, Q
  * and D, and a key that won't act says why on the key line.
  */
-export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { card: Card; facts: Facts; keys?: boolean; steward?: Lead; onLetter?: () => void }) {
+export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSent }: { card: Card; facts: Facts; keys?: boolean; steward?: Lead; onLetter?: () => void; onSent?: (card: Card) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -239,6 +257,8 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
     setError(failed);
     setPending(false);
     setSent(!failed);
+    // Told even when the server's next state already took the card off the page, so its place can still say "Sent".
+    if (!failed) onSent?.(card);
   }
   const { level, reason } = card.severity;
   const sev = SEVERITY[level];
