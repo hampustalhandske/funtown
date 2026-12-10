@@ -87,8 +87,8 @@ const OWN_ENV = Object.fromEntries(Object.entries(process.env).filter(([name]) =
 
 /**
  * Starts the script against `url` with the `words` of the user's command, its log in a fresh
- * temp folder `dir` (also the command's working folder) and a `ps` on the PATH that leaves a
- * marker when run. `env` adds variables and `nodeArgs` goes to the script's own Node.
+ * temp folder `dir` (also the command's working folder), its posted-counts file there too
+ * (`posted.json`) and a `ps` on the PATH that leaves a marker when run. `env` adds variables and `nodeArgs` goes to the script's own Node.
  */
 export function startScript(url: string, words: string[], { env = {}, nodeArgs = [] }: { env?: NodeJS.ProcessEnv; nodeArgs?: string[] } = {}) {
   const dir = realDir();
@@ -105,7 +105,7 @@ export function startScript(url: string, words: string[], { env = {}, nodeArgs =
     detached: true,
     stdio: ["pipe", "pipe", "inherit", "ipc"],
     env: {
-      ...OWN_ENV, PATH: `${bin}:${process.env.PATH}`, FUNTOWN_URL: url, FUNTOWN_LOG: log,
+      ...OWN_ENV, PATH: `${bin}:${process.env.PATH}`, FUNTOWN_URL: url, FUNTOWN_LOG: log, FUNTOWN_POSTED: join(dir, "posted.json"),
       ENDED: ended, NODE_OPTIONS: `--import=${pathToFileURL(recordEnd).href}`, ...env,
     },
   });

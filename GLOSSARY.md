@@ -84,6 +84,16 @@ _Avoid_: card (the thing on screen that shows it)
 The short text printed at SessionStart that tells agents how to write their part of the brief.
 _Avoid_: letter (the letter is a separate text, off on this Mac)
 
+**Soft fork**:
+A choice between two reasonable ways that a session made alone and named in its letter, with no
+card. The ask text asks first when the choice is hard to undo, changes the goal or spec, or is
+medium or high.
+
+**Prose ask**:
+A decision a session waits on but writes in its letter instead of asking with a tool; never carded
+and never in the answers log.
+_Avoid_: question (a question is asked with the tool and carded)
+
 **Severity**:
 How much a decision can cost if it goes wrong: low, medium, high, or not stated.
 _Avoid_: door, priority, urgency (urgency orders the list)
@@ -175,6 +185,11 @@ the run stays in the project's house.
 **Ghost agent**:
 An agent with an empty agent type: one of Claude Code's own helpers, which Funtown ignores.
 _Avoid_: internal agent (Claude Code's word, which may cover more)
+
+**Dropped event**:
+A hook event the server never got, because the hook's 800 ms ran out (`post /events: TimeoutError`
+or `deadline exceeded` in `errors.log`).
+_Avoid_: lost event
 
 **Phase file**:
 The one small file a project keeps (`.claude/phase.json`) to tell Funtown what Claude Code and
@@ -446,13 +461,14 @@ _Avoid_: stale, expired
 
 **Usage window**:
 One of Claude Code's two limits on how much you can use: the five-hour window and the week. The
-panel shows the share left of each. A window that has reset shows a dash and a badge until a lead's
-next reply brings a new reading; Funtown never guesses 100% left.
+panel shows the share left of each. A window that has reset shows a dash and a badge until a
+session's next reply brings a new reading; Funtown never guesses 100% left.
 _Avoid_: quota, limit
 
 **Reading**:
-A usage window's numbers taken from a lead's status line run that came with a reply. A run with
-the same request count as before is not a reading, so an idle lead never makes a number look fresh.
+A usage window's numbers taken from any listed session's status line run that came with a reply.
+A run with the same request count as before is not a reading, so an idle session never makes a
+number look fresh.
 _Avoid_: poll, sample
 
 **GPU frame time**:

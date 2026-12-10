@@ -130,12 +130,14 @@ it("a_start_whose_session_is_never_listed_is_forgotten_after_unlistedMs", async 
   // Catches a start kept for ever when its session never appears, then shown on an unrelated session that gets the same short id.
   const s = await withHouse({ unlistedMs: 200 });
   s.fake.unlistedBg();
-  const sent = Date.now();
   const res = await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", recipe: "Plan", model: "opus" });
   expect(res.status).toBe(201);
+  // The server notes the start only after `claude --bg` answers, just before this reply, so the
+  // expiry counts from here, not from the request.
+  const noted = Date.now();
   const { id } = (await res.json()) as { id: string };
-  // A list the town applied after the expiry has run the expiry.
-  await townWhere(s.url, (t) => (t.listedAt ?? 0) > sent + 200, 10_000);
+  // A list the town applied well after the expiry has run the expiry.
+  await townWhere(s.url, (t) => (t.listedAt ?? 0) > noted + 250, 10_000);
   s.fake.list([listed("s1", s.cwd), listedBg(id, s.cwd)]);
   const town = await townWhere(s.url, (t) => leadsOf(t).length === 2);
   expect(leadsOf(town).find((l) => l.shortId === id)?.started).toBeUndefined();

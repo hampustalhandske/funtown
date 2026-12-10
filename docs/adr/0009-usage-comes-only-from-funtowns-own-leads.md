@@ -1,5 +1,7 @@
 # Usage comes only from Funtown's own leads
 
+Superseded by ADR 0012 (2026-12-09): usage now comes from every listed session's status line.
+
 The usage left in the five-hour window and the week reaches Funtown only through the status line
 of a lead Funtown starts. A lead's `claude --bg` call carries `--settings` with a `statusLine`
 that runs `hooks/funtown-status-line.ts`, which posts the session id, the two windows, the
