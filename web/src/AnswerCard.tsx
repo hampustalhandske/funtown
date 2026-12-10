@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
 import { planTop } from "../../server/brief-parts.ts";
 import type { Card, Character, House, Lead } from "../../server/types.ts";
 import { askOf, goalOf, isHeavy, sendColour, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
@@ -20,6 +20,16 @@ const PLAN_OPTIONS: Option[] = [
   { label: "Approve", description: "The agent leaves plan mode and starts editing." },
   { label: "Keep planning", description: "Your note goes back; nothing is edited." },
 ];
+
+/** What the key line says when Enter won't send, by the reason (the rest are built from the card's questions). */
+const ENTER_SAYS = {
+  moment: "One moment: Enter sends a second after the card shows.",
+  heavy: "High stakes: Enter doesn't send this card. Click the Send button.",
+  permission: "A permission is answered by a click: Allow or Deny.",
+} as const;
+
+/** How long the Send button rings after a refused Enter on a heavy card. */
+const RING_MS = 1000;
 
 /** 1 to 4 choose an option on a one-question card. */
 const NUMBER_KEYS = 4;
@@ -266,9 +276,29 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   }
   const [asking, startAsk] = useUndo<"ask">(() => void ask());
   const open = !pending && !sent && waiting === null && asking === null;
-  // Armed (ADR 0004): a low or medium question with a choice in every question, or a medium plan, alone in its pane.
-  const armed = useArmed(keys && open && act !== null && !heavy && complete);
-  useKey("Enter", () => act && (keyLine.clear(), startUndo(act)), armed);
+  // The arm second has passed (restarted by a text box, the terminal or the window coming back). Enter reaches the card
+  // whenever it takes keys and is open: armed (ADR 0004: a low or medium question with a choice in every question, or a
+  // medium plan, alone in its pane and settled) it sends after the undo window, else it says why.
+  const settled = useArmed(keys && open);
+  const armed = settled && act !== null && !heavy && complete;
+  const [rung, setRung] = useState<object | null>(null);
+  useEffect(() => {
+    if (!rung) return;
+    const timer = setTimeout(() => setRung(null), RING_MS);
+    return () => clearTimeout(timer);
+  }, [rung]);
+  function enter() {
+    if (!act) return keyLine.say(ENTER_SAYS.permission);
+    if (card.kind === "question" && !complete) return keyLine.say(missingWords());
+    if (!settled) return keyLine.say(ENTER_SAYS.moment);
+    if (heavy) {
+      setRung({});
+      return keyLine.say(ENTER_SAYS.heavy);
+    }
+    keyLine.clear();
+    startUndo(act);
+  }
+  useKey("Enter", enter, keys && open);
   // Q follows the same arm rule and undo window; on a card Enter skips, asking her stays a click.
   const askArmed = armed && (card.word?.state === "idle" || card.word?.state === "failed") && !posting;
   useKey("q", () => startAsk("ask"), askArmed);
@@ -285,6 +315,13 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
   const slot = card.word && (
     <QueenSlot word={card.word} asking={asking !== null} steward={steward} error={wordError} posting={posting} cap={askArmed} onAsk={() => void ask()} />
   );
+  /** Enter in an "Other" box: leaves the box (which starts the card's second again) with the text kept, and says what comes next. */
+  function typedEnter(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    e.preventDefault();
+    e.currentTarget.blur();
+    keyLine.say(keys && !heavy ? "Typed. Press Enter again to send." : "Typed. Click the Send button to send.");
+  }
   /** A click on Send: sends at once when every question has an answer, else says which is missing. */
   const clickSend = () => (complete ? void send(act!.body) : keyLine.say(missingWords()));
   /** The foot's button row: Send (or Allow and Deny) and the words beside it, by the card's shape. */
@@ -297,7 +334,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
       </div>
     ) : (
       <div className="act">
-        <button type="button" className="go" disabled={pending} onClick={clickSend}>
+        <button type="button" className={`go${rung ? " ring" : ""}`} disabled={pending} onClick={clickSend}>
           {sendWords}
           {enterCap}
         </button>
@@ -378,7 +415,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter }: { c
               <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered} onToggle={(label) => toggle(i, label)} />
               <label className="tile other">
                 Other
-                <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
+                <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
               </label>
             </fieldset>
           ))}

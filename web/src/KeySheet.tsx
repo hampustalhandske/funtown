@@ -14,7 +14,7 @@ const caps = (...parts: string[]): ReactNode =>
 const ROWS: { key: ReactNode; where: string; what: string }[] = [
   { key: caps("Space"), where: "Town, classroom, plain list, any pane", what: "Goes to the next thing that needs you and opens its pane; wraps." },
   { key: caps("Shift", "Space"), where: "Town, classroom, plain list, any pane", what: "Goes to the previous one." },
-  { key: caps("Enter"), where: "An open card", what: "Sends the card's choices, which start as the agent's pick, when the card shows the Enter key. Esc stops it in the 1.5 s before it goes." },
+  { key: caps("Enter"), where: "An open card", what: "Sends a light card when the Send button shows the Enter key (its choices start as the agent's pick); on any other card it says why. Esc stops a send in the 1.5 s before it goes." },
   { key: caps("Enter"), where: "Town, no pane open", what: "Goes into the marked house." },
   { key: caps("Enter"), where: "Classroom, no pane open", what: "Presses the board: the king walks up to it and its words show. A click on the board does the same." },
   { key: caps("Esc"), where: "Classroom, board pressed", what: "Steps back from the board. A second click on the board does the same." },

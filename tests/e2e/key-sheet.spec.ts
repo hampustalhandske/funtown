@@ -181,6 +181,16 @@ test("question_mark_opens_the_key_sheet_listing_every_key_and_where_it_works", a
   }
 });
 
+test("the_key_sheets_enter_row_for_a_card_says_it_sends_a_light_card_and_says_why_on_any_other", async ({ page }) => {
+  // Catches a sheet that still says Enter sends whenever the card shows the key, or never mentions that Enter explains itself.
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Enter$/ }) }).filter({ hasText: "An open card" });
+  await expect(row).toContainText("Sends a light card when the Send button shows the Enter key");
+  await expect(row).toContainText("on any other card it says why");
+  await expect(row).toContainText("Esc stops a send in the 1.5 s before it goes");
+});
+
 test("the_keyboard_icon_opens_the_key_sheet_on_the_town_and_the_work_view", async ({ page }) => {
   await open(page, lettered(), "/");
   await page.getByRole("button", { name: "Key sheet" }).click();
