@@ -101,9 +101,9 @@ export const PLAN = [
   "## Steps",
   "1. Add src/invoices/export-service.ts with toCsv and toPdf.",
 ].join("\n");
-export const planned = (severity: Record<string, string>) => ({
+export const planned = (severity: Record<string, string>, restores?: string) => ({
   id: "p1", lead: "s1", agent: null, kind: "plan", tool: "ExitPlanMode", cwd: "/work/ledgerline", at: NOW - MIN,
-  input: { plan: PLAN, planFilePath: "/home/me/.claude/plans/export-button.md" }, severity,
+  input: { plan: PLAN, planFilePath: "/home/me/.claude/plans/export-button.md" }, severity, ...(restores ? { restores } : {}),
 });
 export const MEDIUM_PLAN = { level: "medium", reason: "Funtown's rule: every plan is medium", source: "kind" };
 

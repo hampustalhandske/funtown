@@ -150,6 +150,30 @@ test("a_plan_offers_approve_plan_then_keep_planning_by_the_chosen_tile_and_a_hea
   await expect.poll(() => answers).toEqual([{ card: "p1", decision: "deny" }]);
 });
 
+const LANDINGS: [string | undefined, string][] = [
+  ["default", "Approve plan, back to manual"],
+  ["auto", "Approve plan, back to auto"],
+  ["acceptEdits", "Approve plan, back to accept edits"],
+  ["dontAsk", "Approve plan, back to don't ask"],
+  [undefined, "Approve plan, then manual"],
+];
+for (const [restores, words] of LANDINGS) {
+  test(`a_plan_with_restores_${restores ?? "none"}_says_${words.replace(/\W+/g, "_")}_and_the_undo_window_follows`, async ({ page }) => {
+    // Catches a button that hides which mode approving puts the session in, or an undo line that names another one.
+    const { answers } = await open(page, ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN, restores)]));
+    const brief = await cardIn(page, "csv-export");
+    await expect(send(brief, words)).toHaveText(words);
+    await tile(brief, "Keep planning").click();
+    await expect(send(brief)).toHaveText("Keep planning");
+    await tile(brief, "Approve").click();
+    await page.clock.runFor(1000);
+    await page.keyboard.press("Enter");
+    await expect(line(brief)).toHaveText(`Sending ${words}... Esc to undo`);
+    await page.clock.runFor(1500);
+    await expect.poll(() => answers).toEqual([{ card: "p1", decision: "allow" }]);
+  });
+}
+
 test("a_high_plan_wears_the_red_and_the_high_stakes_note", async ({ page }) => {
   await open(page, ledger([asker({ needs: "plan" })], [planned({ level: "high", reason: "the agent's word: high; drops a table", source: "agent" })]));
   const brief = await cardIn(page, "csv-export");
@@ -297,7 +321,7 @@ for (const [name, input] of [["no_questions_field", {}], ["an_empty_question_lis
 const UNDO: [string, () => unknown, string, (brief: Locator) => Promise<void>][] = [
   ["four_answers", () => ledger([asker()], [FOUR_LIGHT()]), "Sending 4 answers... Esc to undo", async () => {}],
   ["one_answer", () => ledger([asker()], [asks([LOW], ["low"], [0])]), "Sending prefs... Esc to undo", async () => {}],
-  ["approve_plan", () => ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]), "Sending Approve plan... Esc to undo", async () => {}],
+  ["approve_plan", () => ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]), "Sending Approve plan, then manual... Esc to undo", async () => {}],
   ["keep_planning", () => ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]), "Sending Keep planning... Esc to undo", (brief) => tile(brief, "Keep planning").click()],
 ];
 for (const [name, town, words, before] of UNDO) {

@@ -42,6 +42,9 @@ function kindOf(event: HookEvent): Card["kind"] | null {
   return event.tool_name === "AskUserQuestion" ? "question" : event.tool_name === "ExitPlanMode" ? "plan" : "permission";
 }
 
+/** The modes a plan's approval can put the session back in: `bypassPermissions` is never restored. */
+const RESTORABLE = ["default", "auto", "acceptEdits", "dontAsk"] as const;
+
 /** The hook output for `body` (a POST /answer) on `card`, or null when the body doesn't fit the card's kind. */
 function hookOutput(card: Card, body: Record<string, unknown>): object | null {
   const { decision, answers, feedback } = body;
@@ -62,7 +65,10 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
     }
     return verdict({ behavior: "allow", updatedInput: { ...card.input, answers: picked } });
   }
-  if (allow) return verdict({ behavior: "allow", updatedInput: card.input });
+  if (allow) {
+    const restore = card.restores ? { updatedPermissions: [{ type: "setMode", mode: card.restores, destination: "session" }] } : {};
+    return verdict({ behavior: "allow", updatedInput: card.input, ...restore });
+  }
   if (feedback !== undefined && typeof feedback !== "string") return null;
   return verdict({ behavior: "deny", message: feedback?.trim() || "Keep planning." });
 }
@@ -73,6 +79,11 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
  * dialog shows. The card sits beside the dialog and blocks nothing. A hold is replied to when
  * its card closes: 200 with the hook output when answered in Funtown, 204 when released. Any
  * other hook event's `/hold` (an old install's PreToolUse) gets 204 at once, with no card.
+ *
+ * Plan mode: a plan card carries `restores`, the session's last `permission_mode` other than
+ * `plan` seen in any of its events (a subagent's too; kept in memory only), when that is one of
+ * RESTORABLE; approving then also sets that mode for the session. `bypassPermissions`, an unknown
+ * value or none seen gives no `restores` and a plain allow. The page's body never names a mode.
  *
  * Releases (204): the session moving on (`event`, below), the session leaving the list
  * (`refresh`), no listing within `unlistedMs` (unlogged), a newer hold of the same ask taking
@@ -106,6 +117,8 @@ export function createHolds(
   const holds = new Map<string, Hold>();
   // open tool calls by tool_use_id
   const calls = new Map<string, Call>();
+  // each session's last permission_mode other than "plan"
+  const modes = new Map<string, string>();
   const forget = (session: string) => {
     for (const [id, c] of calls) if (c.session === session) calls.delete(id);
   };
@@ -165,7 +178,9 @@ export function createHolds(
         at: typeof event.funtown?.at === "number" ? event.funtown.at : Date.now(),
       };
       const suggestions = Array.isArray(event.permission_suggestions) ? { suggestions: event.permission_suggestions } : {};
-      const card: Card = { ...made, ...suggestions, ...rate(made) };
+      const mode = modes.get(sid);
+      const restores = kind === "plan" && RESTORABLE.includes(mode as never) ? { restores: mode as Card["restores"] } : {};
+      const card: Card = { ...made, ...suggestions, ...restores, ...rate(made) };
       const json = JSON.stringify(card.input);
       const same = [...holds.values()].find(({ card: c }) => c.lead === sid && c.agent === card.agent && c.tool === card.tool && JSON.stringify(c.input) === json);
       if (same) {
@@ -210,6 +225,7 @@ export function createHolds(
       // A ghost agent's event (an agent_id with an empty agent_type) is ignored here as in the town.
       if (typeof at !== "number" || !name || typeof sid !== "string" || (event.agent_id !== undefined && event.agent_type === "")) return;
       const agent = event.agent_id ?? null;
+      if (typeof event.permission_mode === "string" && event.permission_mode !== "plan") modes.set(sid, event.permission_mode);
       const id = typeof event.tool_use_id === "string" ? event.tool_use_id : undefined;
       const json = JSON.stringify(inputOf(event));
       if (name === "PreToolUse" && id && town.lead(sid)) calls.set(id, { session: sid, agent, tool: event.tool_name ?? "", input: json });

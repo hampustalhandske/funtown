@@ -221,6 +221,70 @@ describe("POST /hold + POST /answer: the hook output per answer", () => {
     });
   }
 
+  describe("a plan card's restores", () => {
+    const allowOf = (updatedPermissions?: object[]) => ({
+      hookSpecificOutput: {
+        hookEventName: "PermissionRequest",
+        decision: { behavior: "allow", updatedInput: { plan: "1. Do it" }, ...(updatedPermissions ? { updatedPermissions } : {}) },
+      },
+    });
+    /** Posts `modes` as events of `session` in order, then holds its plan; gives the card and the approve output. */
+    const approved = async (modes: string[], session = BG) => {
+      const s = await room();
+      let at = 10;
+      for (const permission_mode of modes) await post(s.url, ev("PreToolUse", at++, { tool_name: "Read", permission_mode }, session));
+      const { card, reply } = await held(s, asksOf("ExitPlanMode", 100, session, { permission_mode: "plan" }));
+      expect((await answer(s, { card: card.id, decision: "allow", restores: "bypassPermissions" })).status).toBe(204);
+      return { s, card, output: await (await reply).json() };
+    };
+
+    for (const mode of ["default", "auto", "acceptEdits", "dontAsk"]) {
+      it(`a_plan_card_after_mode_${mode}_restores_it_and_approve_sets_the_mode`, async () => {
+        // Breaks if an approved plan leaves the session in the wrong mode, or the mode comes from the page's body.
+        const { card, output } = await approved([mode]);
+        expect(card.restores).toBe(mode);
+        expect(output).toEqual(allowOf([{ type: "setMode", mode, destination: "session" }]));
+      });
+    }
+
+    for (const [name, modes] of [["bypassPermissions", ["bypassPermissions"]], ["an_unknown_mode", ["turbo"]], ["no_mode_seen", []]] as const) {
+      it(`a_plan_card_after_${name}_has_no_restores_and_approve_is_a_plain_allow`, async () => {
+        const { card, output } = await approved([...modes]);
+        expect(card.restores).toBeUndefined();
+        expect(output).toEqual(allowOf());
+      });
+    }
+
+    it("a_plan_mode_event_never_becomes_the_restore_value", async () => {
+      const { card } = await approved(["auto", "plan"]);
+      expect(card.restores).toBe("auto");
+    });
+
+    it("a_subagents_mode_event_counts_for_its_session", async () => {
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "acceptEdits", agent_id: "a1", agent_type: "worker" }, BG));
+      const { card } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect(card.restores).toBe("acceptEdits");
+    });
+
+    it("the_mode_memory_is_per_session", async () => {
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "auto" }, "s1"));
+      const { card } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect(card.restores).toBeUndefined();
+    });
+
+    it("keep_planning_is_unchanged_on_a_card_with_restores", async () => {
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "auto" }, BG));
+      const { card, reply } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect((await answer(s, { card: card.id, decision: "deny" })).status).toBe(204);
+      expect(await (await reply).json()).toEqual({
+        hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: "Keep planning." } },
+      });
+    });
+  });
+
   it("a_subagents_plan_or_question_card_carries_its_agent_id", async () => {
     const s = await room();
     const { card } = await held(s, question(100, { agent_id: "x1", agent_type: "Explore" }));

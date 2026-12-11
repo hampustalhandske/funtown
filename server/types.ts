@@ -167,6 +167,8 @@ export type Card = {
   cwd: string;
   /** On a permission card: the payload's `permission_suggestions` as sent, when it carries a list. */
   suggestions?: unknown[];
+  /** On a plan card: the mode (`default`, `auto`, `acceptEdits` or `dontAsk`) the session had before plan mode, which approving sets again; absent when it is unknown or `bypassPermissions`. */
+  restores?: "default" | "auto" | "acceptEdits" | "dontAsk";
   /** The hook's `funtown.at`. */
   at: number;
   /** How serious the card is; on a question card, the several-questions rule over `questions`. */

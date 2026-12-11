@@ -15,6 +15,15 @@ export const LetterById = lazy(() => import("./Letters.tsx").then((m) => ({ defa
 type Option = { label: string; description?: string };
 type Question = { question: string; header?: string; multiSelect?: boolean; options?: Option[] };
 
+/** Where Approve lands the session, by the plan card's `restores` ("" for none: Claude Code goes to manual). */
+const LANDING: Record<string, string> = {
+  default: "back to manual",
+  auto: "back to auto",
+  acceptEdits: "back to accept edits",
+  dontAsk: "back to don't ask",
+  "": "then manual",
+};
+
 /** A plan's two answers, the first being the agent's pick (it proposed the plan). */
 const PLAN_OPTIONS: Option[] = [
   { label: "Approve", description: "The agent leaves plan mode and starts editing." },
@@ -310,9 +319,9 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
   const act =
     card.kind === "question"
       ? { body: { decision: "allow", answers: Object.fromEntries(questions.map((q, i) => [q.question, valueOf(i)])) }, words: questions.length > 1 ? `${questions.length} answers` : questions.length ? shownOf(0) : "" }
-    : card.kind === "plan" ? { body: approve ? { decision: "allow" } : { decision: "deny", feedback: note.trim() || undefined }, words: approve ? "Approve plan" : "Keep planning" }
+    : card.kind === "plan" ? { body: approve ? { decision: "allow" } : { decision: "deny", feedback: note.trim() || undefined }, words: approve ? `Approve plan, ${LANDING[card.restores ?? ""]}` : "Keep planning" }
     : null;
-  /** The Send button's label: "Send", with what it sends when something is chosen; a plan names its answer. */
+  /** The Send button's label: "Send", with what it sends when something is chosen; a plan names its answer, and Approve the mode the session lands in. */
   const sendWords = !act ? null : card.kind === "plan" ? act.words : act.words ? `Send${questions.length > 1 ? " " : ": "}${act.words}` : "Send";
   const [waiting, startUndo] = useUndo((what: NonNullable<typeof act>) => void send(what.body));
   const [wordError, setWordError] = useState<string | null>(null);
