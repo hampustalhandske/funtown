@@ -4,7 +4,7 @@ import { lead, stubStream, watchProblems } from "./stream.ts";
 // The forecourt: you on your throne and the Queen on hers. The town is a canvas, so these specs read the hidden list that
 // says what the picture shows, and watch the page for errors while it draws.
 
-const claude = { version: "2.1.325", problems: [] };
+const claude = { version: "2.1.345", problems: [] };
 const steward = (over: Record<string, unknown> = {}) => lead({ id: "st1", name: "steward", kind: "background", shortId: "st1short", steward: true, ...over });
 const asker = lead({ id: "a1", name: "asker", stage: "needs_you", needs: "question", since: 5 });
 /** A town with an asker whose card carries `word`, the steward listed when `st` is given, and the avatar `avatar`. */

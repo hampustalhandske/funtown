@@ -13,7 +13,7 @@ const dotColour = (where: Locator, stage: string) =>
   where.locator(`.dot[data-stage="${stage}"]`).first().evaluate((el) => getComputedStyle(el).backgroundColor);
 
 const NOW = Date.now();
-const claude = { version: "2.1.325", problems: [] };
+const claude = { version: "2.1.345", problems: [] };
 const lead = (over: Record<string, unknown>) => ({
   id: "s1", name: "lead-1", stage: "working", activity: null, step: null, tty: null, termProgram: null,
   kind: "terminal", shortId: null, subagents: [], ...over,

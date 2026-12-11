@@ -117,6 +117,6 @@ test("the_town_page_shows_the_cant_see_icon_for_a_failing_list_and_not_for_an_ol
   const stream = await open(page, "/", { ...town([house("alpha", [lead({})])]), listedAt: stale });
   await expect(cantSee(page)).toHaveAttribute("aria-label", "Can't see: could not list sessions since 13:59");
 
-  stream.send({ ...town([house("alpha", [lead({})])]), claude: { version: "2.1.1", problems: ["Claude Code 2.1.1 is older than 2.1.325."] } });
+  stream.send({ ...town([house("alpha", [lead({})])]), claude: { version: "2.1.1", problems: ["Claude Code 2.1.1 is older than 2.1.345."] } });
   await expect(cantSee(page)).toHaveCount(0);
 });

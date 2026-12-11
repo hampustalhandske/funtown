@@ -30,7 +30,7 @@ export const alpha = (over: Partial<House> = {}): House => house("alpha", [], ov
 export const phased = (steps: string[], phase: Partial<NonNullable<House["phase"]>> = {}, over: Partial<House> = {}): House =>
   alpha({ phase: { phase: "Build", steps, at: BOARD_NOW - 3 * MIN, ...phase }, ...over });
 /** A Town of `houses` with no cards and no Claude problems. */
-export const town = (houses: House[], over: Partial<Town> = {}): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.325", problems: [] }, stats: { prs: {}, usage: {} }, ...over });
+export const town = (houses: House[], over: Partial<Town> = {}): Town => ({ houses, cards: [], started: 1, claude: { version: "2.1.345", problems: [] }, stats: { prs: {}, usage: {} }, ...over });
 /** A question card from lead `leadId`. */
 export const card = (leadId: string, over: Partial<Card> = {}): Card => ({
   id: `c-${leadId}`, lead: leadId, agent: null, kind: "question", tool: "AskUserQuestion", input: {}, cwd: "/work/alpha", at: 1,

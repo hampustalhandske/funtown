@@ -8,7 +8,7 @@ const url = (n: number) => `https://github.com/example/repo/pull/${n}`;
 const REVIEW = "Squash: Fix the parser\n\nCheck the parser tests before merging.";
 
 const town = {
-  claude: { version: "2.1.325", problems: [] },
+  claude: { version: "2.1.345", problems: [] },
   cards: [],
   houses: [
     {

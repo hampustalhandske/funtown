@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
 
 const town = {
-  claude: { version: "2.1.325", problems: [] },
+  claude: { version: "2.1.345", problems: [] },
   cards: [],
   houses: [
     {
@@ -88,9 +88,9 @@ test("an_open_panel_follows_new_states_and_closes_when_its_character_is_removed"
   const panel = page.getByRole("dialog", { name: "lead-2 details" });
   await expect(panel).toContainText("working");
   const lead2 = town.houses[1].leads[0];
-  stream.send({ claude: { version: "2.1.325", problems: [] }, cards: [], houses: [town.houses[0], { ...town.houses[1], leads: [{ ...lead2, stage: "needs_you", needs: "turn ended" }] }] });
+  stream.send({ claude: { version: "2.1.345", problems: [] }, cards: [], houses: [town.houses[0], { ...town.houses[1], leads: [{ ...lead2, stage: "needs_you", needs: "turn ended" }] }] });
   await expect(panel).toContainText("waiting for you: turn ended");
-  stream.send({ claude: { version: "2.1.325", problems: [] }, cards: [], houses: [town.houses[0]] });
+  stream.send({ claude: { version: "2.1.345", problems: [] }, cards: [], houses: [town.houses[0]] });
   await expect(panel).toHaveCount(0);
   stream.send(town);
   await expect(page.locator('section[aria-label="other-app"]')).toBeVisible();
@@ -114,7 +114,7 @@ test("equal_subagent_ids_under_two_leads_open_the_right_panel", async ({ page })
     id, name, stage: "working", activity: null, step: null, tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [sub(subName)],
   });
   const { jumps } = await open(page, { status: 204 }, {
-    claude: { version: "2.1.325", problems: [] },
+    claude: { version: "2.1.345", problems: [] },
     cards: [],
     houses: [{ project: "demo-app", cwd: "/work/demo-app", leads: [lead("a", "lead-a", "Sub-A"), lead("b", "lead-b", "Sub-B")] }],
   });
@@ -147,7 +147,7 @@ test("a_started_lead_shows_its_recipe_and_models_in_its_panel_and_no_other_lead_
 });
 
 test("a_new_session_does_not_take_over_a_panel_opened_after_it_was_started", async ({ page }) => {
-  const claude = { version: "2.1.325", problems: [] };
+  const claude = { version: "2.1.345", problems: [] };
   const stream = await open(page);
   await page.route("**/sessions", (r) => r.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "newbg001" }) }));
   await page.locator('section[aria-label="demo-app"]').getByRole("button", { name: /new session/i }).click();

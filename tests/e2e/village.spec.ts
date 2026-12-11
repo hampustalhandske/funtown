@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { E2E_URL } from "../fake-claude.ts";
 import { stubStream, visibleWords } from "./stream.ts";
 
-const claude = { version: "2.1.325", problems: [] };
+const claude = { version: "2.1.345", problems: [] };
 const lead = (id: string, name: string, over: Record<string, unknown> = {}, subagents: unknown[] = []) => ({
   id, name, stage: "working", activity: null, step: null, tty: null, termProgram: null, kind: "terminal", shortId: null, subagents, ...over,
 });

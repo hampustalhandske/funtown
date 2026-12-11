@@ -54,7 +54,7 @@ export const withPrs = (project: string, leads: unknown[], parcels: unknown[], o
  * A Town state with `houses` and `cards` and no Claude version problems, its session list always fresh: `listedAt` is
  * far ahead, so the page never judges the stubbed list old, however long a test runs or whatever its clock says.
  */
-export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.325", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER });
+export const town = (houses: unknown[], cards: unknown[] = []) => ({ claude: { version: "2.1.345", problems: [] }, houses, cards, listedAt: Number.MAX_SAFE_INTEGER });
 /** A card held for the lead `lead`'s question "Which way for <project>?" in `/work/<project>`. */
 export const askCard = (lead: string, project: string) => ({
   id: `card-${lead}`, lead, agent: null, kind: "question", tool: "AskUserQuestion", cwd: `/work/${project}`, at: Date.now(),
@@ -93,7 +93,7 @@ export async function hook(sid: string, cwd: string, name: string, extra: Record
 
 /** The stream state with a working background session `sid` named beta in `cwd` (a folder named `project`), and `cards` waiting. */
 export const betaState = (project: string, cwd: string, sid: string, cards: unknown[]) => ({
-  claude: { version: "2.1.325", problems: [] },
+  claude: { version: "2.1.345", problems: [] },
   cards,
   houses: [
     { project, cwd, leads: [{ id: sid, name: "beta", stage: "working", activity: null, step: null, tty: null, termProgram: null, kind: "background", shortId: sid.slice(0, 8), subagents: [] }] },

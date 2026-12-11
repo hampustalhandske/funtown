@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { stubStream } from "./stream.ts";
 
-const claude = { version: "2.1.325", problems: [] };
+const claude = { version: "2.1.345", problems: [] };
 const state = (avatar?: string) => ({
   claude,
   cards: [],

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 // Made-up asks from a project named ledgerline, for the card specs: the brief on a card, and the keys on it.
 export const NOW = Date.now();
 export const MIN = 60_000;
-export const claude = { version: "2.1.325", problems: [] };
+export const claude = { version: "2.1.345", problems: [] };
 
 export const PHASE = {
   at: Date.now(), phase: "implement", steps: ["spec", "tickets", "implement", "review", "merge", "ship"],
