@@ -1,6 +1,11 @@
 // The hold hook, installed on PermissionRequest only: Claude Code runs it while a session's own dialog shows (a
 // permission, a question or a plan), and it waits here until the card is answered in Funtown, which closes the dialog.
 // It prints nothing, and so lets the dialog stand, whenever Funtown has no answer.
+//
+// Once its request has reached the server, a reset or a close with no reply (the server restarting) is not an
+// answer: it posts the same body (the same `funtown.at`) again every 2 s, also while the connection is refused,
+// until the server replies or Claude ends it (its timeout, Esc, the session's end). A first request that is
+// refused exits at once, so a Mac where Funtown isn't running collects no waiting hooks.
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
@@ -9,7 +14,13 @@ import { parseObject } from "../server/json.ts";
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
 
+/** How long to wait before posting again after the connection was lost. */
+const RETRY_MS = 2000;
+
 const log = (step: string, err: unknown) => appendError(logPath, "hold", step, err);
+
+/** True when `err` is a connection lost mid-request: the server ended without a reply. */
+const isLost = (err: unknown) => (err as { code?: string } | null)?.code === "ECONNRESET";
 
 /** POSTs `body` to the server's /hold and resolves with the status and body once it replies, however long that takes. */
 function post(body: string): Promise<{ status: number; text: string }> {
@@ -36,7 +47,20 @@ try {
   const event = parseObject(readFileSync(0, "utf8"));
   event.funtown = { at: Date.now() };
   step = "post /hold";
-  const { status, text } = await post(JSON.stringify(event));
+  const body = JSON.stringify(event);
+  let reached = false;
+  let reply: { status: number; text: string } | undefined;
+  while (!reply) {
+    try {
+      reply = await post(body);
+    } catch (err) {
+      // Refused before the server was ever reached: Funtown isn't running, so exit as before.
+      if (isRefused(err) ? !reached : !isLost(err)) throw err;
+      reached = true;
+      await new Promise((r) => setTimeout(r, RETRY_MS));
+    }
+  }
+  const { status, text } = reply;
   // stdout to a pipe is async, so wait for the write or an exit cuts the output at 64 KB.
   if (status === 200) {
     step = "print answer";

@@ -36,6 +36,11 @@ const SIBLING_MS = 2000;
 /** The hook's own cap: a hook that ends this long after its card was asked ran out of time. */
 const TIME_LIMIT_MS = 86_400_000;
 
+/** A log line waiting on its session's prompt, with `key`, the ask it belongs to (see `askKey`). */
+type Wait = { line: Line; key: string; timer: NodeJS.Timeout };
+/** Names one ask: a session, agent, tool and input, the same across a hook's re-posts. */
+const askKey = (card: Card) => JSON.stringify([card.lead, card.agent, card.tool, card.input]);
+
 /** An open tool call: a PreToolUse seen (at `at`, in `cwd`) and its PostToolUse not yet; `carded` once a card is paired with it. */
 type Call = { session: string; agent: string | null; tool: string; input: string; at: number; cwd: string; carded: boolean };
 /** The tools whose call is an ask: one with no card before the session moves on is logged `unshown`. */
@@ -99,12 +104,19 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
  *
  * Releases (204): the session moving on (`event`, below), the session leaving the list
  * (`refresh`), no listing within `unlistedMs` (unlogged), a newer hold of the same ask taking
- * the card over, and the server closing. A hook that ends unanswered (its socket closes with no
+ * the card over. A hook that ends unanswered (its socket closes with no
  * reply: Esc, an exit, its time limit) takes its card away at once. A card is kept with no page open.
  *
  * Take-over: a hold of the same session, agent, tool and input as an open hold is that ask (a
  * re-post after a lost connection, a second copy of the hook): the newer request takes the
- * card, which keeps its id and `at`, and the older request ends 204, unlogged.
+ * card, which keeps its id and `at`, and the older request ends 204, unlogged. A hold with the
+ * same `at` as a waiting line's `asked` and the same ask cancels that line: the hook's connection
+ * was lost and it posted again, so the ask goes on and is logged once, when its card closes.
+ *
+ * Restart: the server's close (`close`) destroys every open hold's socket with no reply and
+ * logs nothing for it. The hook re-posts the same body (its own `funtown.at`) to the next server,
+ * which takes it like any hold, so the card comes back with its first `at` and a new id and the
+ * answer reaches the session; the pairing is lost, so the card closes by the unpaired rules.
  *
  * Pairing: a card takes the `tool_use_id` of its session's PreToolUse with the same agent,
  * tool and input, whichever reaches the server first (a PermissionRequest carries no id). The
@@ -127,7 +139,7 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
  *   ended unanswered followed within `promptMs` (default 60 s) by the same session's
  *   UserPromptSubmit, with `reason` "esc then prompt", written at the prompt;
  * - `elsewhere`: a lead's card closed by the session with no such input, the session leaving the
- *   list, or the server closing;
+ *   list;
  * - `dropped`: the hook ended unanswered and no prompt came within `promptMs`, written then or at
  *   the server's close, with `reason` "time limit" when it ended TIME_LIMIT_MS or more after `asked`;
  * - `unshown`: never carded, `reason` "no permission request": a listed session's PreToolUse of
@@ -143,7 +155,7 @@ export function createHolds(
   const { unlistedMs, promptMs = 60_000, answerLog, asked, logError, changed } = opts;
   const holds = new Map<string, Hold>();
   // lines of cards whose hook ended unanswered, waiting for the session's prompt
-  const waiting = new Set<{ line: Line; timer: NodeJS.Timeout }>();
+  const waiting = new Set<Wait>();
   // open tool calls by tool_use_id
   const calls = new Map<string, Call>();
   // each listed session's last permission_mode other than "plan"
@@ -184,7 +196,7 @@ export function createHolds(
   };
 
   /** Writes a waiting line: `terminal` for a prompt, else `dropped`, with `time limit` when the hook ended that late. */
-  const settle = (wait: { line: Line; timer: NodeJS.Timeout }, prompted: boolean) => {
+  const settle = (wait: Wait, prompted: boolean) => {
     waiting.delete(wait);
     clearTimeout(wait.timer);
     const { line } = wait;
@@ -210,7 +222,7 @@ export function createHolds(
       if (hold.res !== res || holds.get(hold.card.id) !== hold) return;
       void close(hold, null);
       if (!hold.shown || !answerLog) return;
-      const wait = { line: lineOf(hold.card, "dropped", sessionOf(hold)), timer: setTimeout(() => settle(wait, false), promptMs) };
+      const wait: Wait = { line: lineOf(hold.card, "dropped", sessionOf(hold)), key: askKey(hold.card), timer: setTimeout(() => settle(wait, false), promptMs) };
       waiting.add(wait);
     });
 
@@ -238,6 +250,12 @@ export function createHolds(
       const mode = modes.get(sid);
       const restores = kind === "plan" && RESTORABLE.includes(mode as never) ? { restores: mode as Card["restores"] } : {};
       const card: Card = { ...made, ...suggestions, ...restores, ...rate(made) };
+      // A re-post of an ask whose hook lost its connection is that ask, not a drop: its waiting line is cancelled.
+      for (const wait of waiting) {
+        if (wait.key !== askKey(card) || wait.line.asked !== card.at) continue;
+        waiting.delete(wait);
+        clearTimeout(wait.timer);
+      }
       const json = JSON.stringify(card.input);
       const same = [...holds.values()].find(({ card: c }) => c.lead === sid && c.agent === card.agent && c.tool === card.tool && JSON.stringify(c.input) === json);
       if (same) {
@@ -347,9 +365,17 @@ export function createHolds(
       return [...holds.values()].filter((h) => h.shown).map((h) => h.card).sort((a, b) => a.at - b.at);
     },
 
-    /** Releases every hold and writes the waiting lines as they stand. */
+    /**
+     * Ends every hold without a reply (its socket is destroyed, so its hook re-posts to the next
+     * server) and logs nothing for it, then writes the waiting lines as they stand.
+     */
     close(): void {
-      for (const hold of holds.values()) void close(hold, "elsewhere");
+      for (const hold of [...holds.values()]) {
+        // Gone from `holds` first, so the closing socket finds the card no longer its own.
+        holds.delete(hold.card.id);
+        clearTimeout(hold.timer);
+        hold.res.destroy();
+      }
       for (const wait of waiting) settle(wait, false);
     },
   };

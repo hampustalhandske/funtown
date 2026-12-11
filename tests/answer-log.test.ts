@@ -346,6 +346,32 @@ describe("the answer log: a hook that ends unanswered", () => {
     expect(s.lines()[0]).toMatchObject({ asked, by: "dropped", reason: "time limit" });
   });
 
+  it("a_re_post_of_the_same_ask_cancels_its_waiting_dropped_line_and_the_card_keeps_its_first_at", async () => {
+    // A hook that lost its connection and posts again while the server stayed up is one ask, not a drop and a new ask.
+    const s = await room({ promptMs: 150 });
+    const now = Date.now();
+    const first = await held(s, question(now));
+    first.abort();
+    await cardsWhere(s.url, (c) => c.length === 0);
+    const again = await held(s, question(now));
+    expect(again.card).toMatchObject({ at: now });
+    await sleep(300);
+    expect(s.lines()).toEqual([]);
+    await answer(s, { card: again.card.id, decision: "allow", answers: { "Which db?": "Postgres" } });
+    expect(s.lines()).toEqual([expect.objectContaining({ asked: now, by: "funtown" })]);
+  });
+
+  it("a_new_ask_of_the_same_input_with_another_at_leaves_the_waiting_dropped_line_to_its_own_rule", async () => {
+    const s = await room({ promptMs: 150 });
+    const now = Date.now();
+    const first = await held(s, question(now));
+    first.abort();
+    await cardsWhere(s.url, (c) => c.length === 0);
+    await held(s, question(now + 10));
+    await until(() => s.lines().length === 1);
+    expect(s.lines()).toEqual([expect.objectContaining({ asked: now, by: "dropped" })]);
+  });
+
   it("a_line_still_waiting_when_the_server_closes_is_written_dropped_at_close", async () => {
     const s = await room({ promptMs: 60_000 });
     const now = Date.now();

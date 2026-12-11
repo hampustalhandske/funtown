@@ -574,6 +574,18 @@ describe("a card's life with the session list and a second copy of its hold", ()
     expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(1);
   });
 
+  it("the_servers_close_destroys_every_open_holds_socket_with_no_reply_and_writes_no_answers_line_for_it", async () => {
+    // Breaks if a restart answers 204 (the hook exits and the ask is lost) or logs a card that is only paused.
+    const log = join(mkdtempSync(join(tmpdir(), "funtown-holds-")), "answers.jsonl");
+    const s = await room({ answerLog: log });
+    const a = await held(s, question(100));
+    const b = await held(s, permission(110));
+    await s.close();
+    await expect(a.reply).rejects.toThrow();
+    await expect(b.reply).rejects.toThrow();
+    expect(existsSync(log)).toBe(false);
+  });
+
   it("a_hold_of_another_input_or_agent_is_its_own_card", async () => {
     const s = await room();
     await held(s, permission(100, "ls"));
