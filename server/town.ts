@@ -268,7 +268,8 @@ export class TownState {
         break;
       }
       case "PermissionRequest":
-        set(lead, "needs_you", null, "permission");
+        // The card of the same ask has the same need, so `since` stays and one ask alerts once.
+        set(lead, "needs_you", null, event.tool_name === "AskUserQuestion" ? "question" : event.tool_name === "ExitPlanMode" ? "plan" : "permission");
         break;
       case "Notification": {
         const need = notificationNeed(event.notification_type);

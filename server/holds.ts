@@ -11,6 +11,7 @@ type By = "funtown" | "terminal" | "elsewhere" | "unshown" | "dropped";
 type Hold = {
   card: Card;
   toolUseId: string | undefined;
+  /** The request waiting for the reply: the newest one of the same ask. */
   res: ServerResponse;
   shown: boolean;
   timer?: NodeJS.Timeout;
@@ -35,13 +36,10 @@ const inputOf = (event: HookEvent): Record<string, unknown> => {
   return typeof input === "object" && input !== null ? input : {};
 };
 
-/** The card kind a held hook payload asks for, or null when Funtown doesn't hold it. */
+/** The card kind a held hook payload asks for: any PermissionRequest is one; null for any other event (an old install's PreToolUse hold). */
 function kindOf(event: HookEvent): Card["kind"] | null {
-  const question = event.tool_name === "AskUserQuestion";
-  const plan = event.tool_name === "ExitPlanMode";
-  if (event.hook_event_name === "PreToolUse") return question ? "question" : plan ? "plan" : null;
-  if (event.hook_event_name === "PermissionRequest") return question ? "question" : plan ? "plan" : "permission";
-  return null;
+  if (event.hook_event_name !== "PermissionRequest") return null;
+  return event.tool_name === "AskUserQuestion" ? "question" : event.tool_name === "ExitPlanMode" ? "plan" : "permission";
 }
 
 /** The hook output for `body` (a POST /answer) on `card`, or null when the body doesn't fit the card's kind. */
@@ -49,11 +47,8 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
   const { decision, answers, feedback } = body;
   if (decision !== "allow" && decision !== "deny") return null;
   const allow = decision === "allow";
-  const preToolUse = (out: object) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", ...out } });
-  if (card.kind === "permission") {
-    const verdict = allow ? { behavior: "allow" } : { behavior: "deny", message: DENIED };
-    return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: verdict } };
-  }
+  const verdict = (decision: object) => ({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+  if (card.kind === "permission") return verdict(allow ? { behavior: "allow" } : { behavior: "deny", message: DENIED });
   if (card.kind === "question") {
     if (!allow) return null;
     const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question?: unknown }[]) : [];
@@ -65,18 +60,27 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
       if (typeof given !== "string" || !given) return null;
       picked[text] = given;
     }
-    return preToolUse({ permissionDecision: "allow", updatedInput: { ...card.input, answers: picked } });
+    return verdict({ behavior: "allow", updatedInput: { ...card.input, answers: picked } });
   }
-  if (allow) return preToolUse({ permissionDecision: "allow", updatedInput: card.input });
+  if (allow) return verdict({ behavior: "allow", updatedInput: card.input });
   if (feedback !== undefined && typeof feedback !== "string") return null;
-  return preToolUse({ permissionDecision: "deny", permissionDecisionReason: feedback?.trim() || "Keep planning." });
+  return verdict({ behavior: "deny", message: feedback?.trim() || "Keep planning." });
 }
 
 /**
- * Held hook requests (`POST /hold`), each one a card once its session is listed. A hold is
- * replied to when its card closes: 200 with the hook output when answered in Funtown, 204
- * when released. Releases: the session moving on (`event`), the lead leaving the list
- * (`refresh`), no listing within `unlistedMs`, or no page for `unlistedMs` (`pages`).
+ * Held hook requests (`POST /hold`), each one a card once its session is listed: every
+ * PermissionRequest, a question or plan too, which Claude Code fires while the session's own
+ * dialog shows. The card sits beside the dialog and blocks nothing. A hold is replied to when
+ * its card closes: 200 with the hook output when answered in Funtown, 204 when released. Any
+ * other hook event's `/hold` (an old install's PreToolUse) gets 204 at once, with no card.
+ *
+ * Releases (204): the session moving on (`event`, below), the session leaving the list
+ * (`refresh`), no listing within `unlistedMs` (unlogged), a newer hold of the same ask taking
+ * the card over, and the server closing. A card is kept with no page open.
+ *
+ * Take-over: a hold of the same session, agent, tool and input as an open hold is that ask (a
+ * re-post after a lost connection, a second copy of the hook): the newer request takes the
+ * card, which keeps its id and `at`, and the older request ends 204, unlogged.
  *
  * Pairing: a card takes the `tool_use_id` of its session's PreToolUse with the same agent,
  * tool and input, whichever reaches the server first (a PermissionRequest carries no id). The
@@ -89,11 +93,10 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
  * PostToolUse never does.
  *
  * Every ask of a listed lead appends one line to `answerLog`, when given: `{ at, lead,
- * project, kind, by, severity, source, queen }` once its card closes, or at once for an ask
- * that was never carded (`by` "unshown", with a `reason`: a terminal lead's question or plan,
- * or no page open). A card released as answered elsewhere within TERMINAL_MS after input to
- * its lead on a `/term` socket (`typed`) is logged `terminal`. `asked` says whether the
- * Queen's word was asked for a card. `changed` runs whenever the open cards change.
+ * project, kind, by, severity, source, queen }` once its card closes. A card released as
+ * answered elsewhere within TERMINAL_MS after input to its lead on a `/term` socket (`typed`)
+ * is logged `terminal`. `asked` says whether the Queen's word was asked for a card. `changed`
+ * runs whenever the open cards change.
  */
 export function createHolds(
   town: TownState,
@@ -106,14 +109,11 @@ export function createHolds(
   const forget = (session: string) => {
     for (const [id, c] of calls) if (c.session === session) calls.delete(id);
   };
-  // when the last page left (or the server started), or null while a page is open
-  let noPageSince: number | null = Date.now();
-  let noPageTimer: NodeJS.Timeout | undefined;
 
-  const log = (card: Card, by: By, reason?: "terminal session" | "no page") => {
+  const log = (card: Card, by: By) => {
     if (!answerLog) return;
     const line = {
-      at: Date.now(), lead: card.lead, project: basename(card.cwd), kind: card.kind, by, ...(reason && { reason }),
+      at: Date.now(), lead: card.lead, project: basename(card.cwd), kind: card.kind, by,
       severity: card.severity.level, source: card.severity.source, queen: asked(card),
     };
     try {
@@ -137,12 +137,12 @@ export function createHolds(
       else hold.res.writeHead(204).end(resolve);
     });
   };
-  const releaseAll = () => {
-    for (const hold of holds.values()) void close(hold, "elsewhere");
-  };
-  const noPage = () => noPageSince !== null && Date.now() - noPageSince >= unlistedMs;
-  const startNoPageTimer = () => (noPageTimer = setTimeout(releaseAll, unlistedMs));
-  startNoPageTimer();
+
+  /** Closes `hold` as dropped when `res`, its current request, closes before the card does. */
+  const watch = (hold: Hold, res: ServerResponse) =>
+    res.on("close", () => {
+      if (hold.res === res && holds.get(hold.card.id) === hold) void close(hold, "dropped");
+    });
 
   return {
     /** Holds `event` (a parsed `/hold` body) until its card closes, or replies 204 at once when it isn't held. */
@@ -166,24 +166,25 @@ export function createHolds(
       };
       const suggestions = Array.isArray(event.permission_suggestions) ? { suggestions: event.permission_suggestions } : {};
       const card: Card = { ...made, ...suggestions, ...rate(made) };
-      const unshown = kind !== "permission" && lead?.kind === "terminal" ? "terminal session" : noPage() ? "no page" : null;
-      if (unshown) {
-        if (lead) log(card, "unshown", unshown);
-        res.writeHead(204).end();
+      const json = JSON.stringify(card.input);
+      const same = [...holds.values()].find(({ card: c }) => c.lead === sid && c.agent === card.agent && c.tool === card.tool && JSON.stringify(c.input) === json);
+      if (same) {
+        // The older request ends first, so its closing socket finds the card no longer its own.
+        const older = same.res;
+        same.res = res;
+        older.writeHead(204).end();
+        watch(same, res);
         return;
       }
       // The newest open call of the same agent, tool and input is this card's, unless the hold names its own.
       let toolUseId = event.tool_use_id;
-      const json = JSON.stringify(card.input);
       if (!toolUseId) for (const [id, c] of calls) {
         if (c.session === sid && c.agent === card.agent && c.tool === card.tool && c.input === json) toolUseId = id;
       }
       const hold: Hold = { card, toolUseId, res, shown: lead !== undefined };
       if (!lead) hold.timer = setTimeout(() => void close(hold, "elsewhere"), unlistedMs);
       holds.set(card.id, hold);
-      res.on("close", () => {
-        if (holds.get(card.id) === hold) void close(hold, "dropped");
-      });
+      watch(hold, res);
       changed();
     },
 
@@ -239,10 +240,6 @@ export function createHolds(
       for (const hold of holds.values()) {
         const lead = town.lead(hold.card.lead);
         if (hold.shown && !lead) void close(hold, "elsewhere");
-        else if (!hold.shown && lead?.kind === "terminal" && hold.card.kind !== "permission") {
-          log(hold.card, "unshown", "terminal session");
-          void close(hold, "elsewhere");
-        }
         else if (!hold.shown && lead) {
           hold.shown = true;
           clearTimeout(hold.timer);
@@ -256,26 +253,14 @@ export function createHolds(
       for (const hold of holds.values()) if (hold.shown && hold.card.lead === lead) hold.typedAt = Date.now();
     },
 
-    /** Tells the holds how many pages are open; with none for `unlistedMs`, every hold is released. */
-    pages(open: number): void {
-      if (open > 0) {
-        clearTimeout(noPageTimer);
-        noPageSince = null;
-      } else if (noPageSince === null) {
-        noPageSince = Date.now();
-        startNoPageTimer();
-      }
-    },
-
     /** The open cards, oldest first. */
     cards(): Card[] {
       return [...holds.values()].filter((h) => h.shown).map((h) => h.card).sort((a, b) => a.at - b.at);
     },
 
-    /** Releases every hold and stops the timers. */
+    /** Releases every hold. */
     close(): void {
-      clearTimeout(noPageTimer);
-      releaseAll();
+      for (const hold of holds.values()) void close(hold, "elsewhere");
     },
   };
 }

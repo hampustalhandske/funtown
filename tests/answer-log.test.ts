@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { connect, connectPage, CWD, evAt as ev, fakeClaude, held, hold, jsonLines, leadsOf, listed, listedBg, post, postPage, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
+import { cardsWhere, connect, connectPage, CWD, evAt as ev, fakeClaude, held, hold, jsonLines, leadsOf, listed, listedBg, post, postPage, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
 
 /**
  * The answer log (`answers.jsonl`): one line per closed ask of a listed lead, saying where it
@@ -20,17 +20,16 @@ const permission = (at: number, session = "s1", command = "rm -rf build") =>
   ev("PermissionRequest", at, { tool_name: "Bash", tool_input: { command } }, session);
 const question = (at: number, header = "low: db", session = BG) =>
   ev(
-    "PreToolUse",
+    "PermissionRequest",
     at,
     {
       tool_name: "AskUserQuestion",
-      tool_use_id: "tu1",
       tool_input: { questions: [{ question: "Which db?", header, multiSelect: false, options: [{ label: "Postgres", description: "" }, { label: "SQLite", description: "" }] }] },
     },
     session,
   );
 const plan = (at: number, session = BG) =>
-  ev("PreToolUse", at, { tool_name: "ExitPlanMode", tool_use_id: "tu2", tool_input: { plan: "1. Do it" } }, session);
+  ev("PermissionRequest", at, { tool_name: "ExitPlanMode", tool_input: { plan: "1. Do it" } }, session);
 /** The event that shows the question's tool call ran, so its card was answered somewhere else. */
 const questionRan = (session = BG) => ev("PostToolUse", 300, { tool_name: "AskUserQuestion", tool_use_id: "tu1" }, session);
 
@@ -99,7 +98,7 @@ describe("the answer log: a card that was shown", () => {
     writeFileSync(reviewFile, "");
     const s = await room({ stewardDir: join(root, "funtown", "steward"), stewardPrompt: reviewFile, stewardCardPrompt: cardFile });
     const asked = await held(s, permission(100));
-    const quiet = await held(s, permission(200));
+    const quiet = await held(s, permission(200, "s1", "rm -rf dist"));
     expect((await postPage(s, "/word", { card: asked.card.id })).status).toBe(204);
     await answer(s, { card: asked.card.id, decision: "allow" });
     await answer(s, { card: quiet.card.id, decision: "allow" });
@@ -178,15 +177,18 @@ describe("the answer log: terminal and elsewhere", () => {
   });
 });
 
-describe("the answer log: unshown asks", () => {
-  it("a_terminal_leads_question_or_plan_is_logged_unshown_with_the_reason_terminal_session_and_still_answered_204", async () => {
+describe("the answer log: asks of sessions in every kind", () => {
+  it("a_terminal_leads_question_and_plan_are_cards_answered_in_funtown_and_logged_as_such_with_no_unshown_line", async () => {
+    // Breaks if a terminal session's ask is still released and logged for being a terminal session's.
     const s = await room();
-    expect((await hold(s.url, question(100, "high: data", "s1")).reply).status).toBe(204);
-    expect((await hold(s.url, plan(200, "s1")).reply).status).toBe(204);
+    const q = await held(s, question(100, "high: data", "s1"));
+    await answer(s, { card: q.card.id, decision: "allow", answers: { "Which db?": "Postgres" } });
+    const p = await held(s, plan(200, "s1"));
+    await answer(s, { card: p.card.id, decision: "allow" });
     await until(() => s.lines().length === 2);
     expect(s.lines()).toEqual([
-      { at: expect.any(Number), lead: "s1", project: "demo-app", kind: "question", by: "unshown", reason: "terminal session", severity: "high", source: "agent", queen: false },
-      { at: expect.any(Number), lead: "s1", project: "demo-app", kind: "plan", by: "unshown", reason: "terminal session", severity: "medium", source: "kind", queen: false },
+      { at: expect.any(Number), lead: "s1", project: "demo-app", kind: "question", by: "funtown", severity: "high", source: "agent", queen: false },
+      { at: expect.any(Number), lead: "s1", project: "demo-app", kind: "plan", by: "funtown", severity: "medium", source: "kind", queen: false },
     ]);
   });
 
@@ -200,30 +202,30 @@ describe("the answer log: unshown asks", () => {
     expect(s.lines()[0]).toMatchObject({ by: "dropped" });
   });
 
-  it("any_ask_of_a_listed_lead_while_no_page_is_open_is_logged_unshown_with_the_reason_no_page", async () => {
+  it("a_card_stays_with_no_page_open_past_unlistedMs_and_logs_nothing_until_it_closes", async () => {
+    // Breaks if an ask is dropped, or logged, for having no page open.
     const s = await room({ page: false, unlistedMs: 150 });
     await sleep(250);
-    expect((await hold(s.url, permission(100)).reply).status).toBe(204);
-    expect((await hold(s.url, question(200)).reply).status).toBe(204);
-    await until(() => s.lines().length === 2);
-    expect(s.lines()).toEqual([
-      expect.objectContaining({ lead: "s1", kind: "permission", by: "unshown", reason: "no page", severity: "high", source: "rule" }),
-      expect.objectContaining({ lead: BG, kind: "question", by: "unshown", reason: "no page", severity: "low", source: "agent" }),
-    ]);
+    const a = hold(s.url, permission(100));
+    const b = hold(s.url, question(200));
+    await sleep(500);
+    expect(await Promise.race([Promise.all([a.reply, b.reply]).then(() => "replied"), sleep(0).then(() => "waiting")])).toBe("waiting");
+    expect(s.lines()).toEqual([]);
+    expect((await cardsWhere(s.url, (c) => c.length === 2)).map((c) => c.lead).sort()).toEqual([BG, "s1"]);
   });
 
   it("asks_from_a_session_that_is_not_listed_are_never_logged", async () => {
     // Breaks if Funtown logs asks from sessions outside the listed projects.
-    const s = await room({ page: false, unlistedMs: 150 });
-    await sleep(250);
+    const s = await room({ unlistedMs: 150 });
+    const t0 = Date.now();
     expect((await hold(s.url, permission(100, "ghost")).reply).status).toBe(204);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(100);
     await sleep(150);
     expect(s.lines()).toEqual([]);
   });
 
   it("a_tool_call_that_is_not_an_ask_is_not_logged", async () => {
-    const s = await room({ page: false, unlistedMs: 150 });
-    await sleep(250);
+    const s = await room({ unlistedMs: 150 });
     expect((await hold(s.url, ev("PreToolUse", 100, { tool_name: "Bash", tool_input: { command: "ls" } })).reply).status).toBe(204);
     await sleep(150);
     expect(s.lines()).toEqual([]);

@@ -900,7 +900,7 @@ describe("the steward's word on a card", () => {
       header: "medium: data",
       options: [{ label: "Keep it (Recommended)", description: "Old files still load." }, { label: "Drop it", description: "x".repeat(9_000) }],
     }];
-    const card = await cardFrom(s, p, ev("PreToolUse", { cwd: p.project, tool_name: "AskUserQuestion", tool_input: { questions } }, BG));
+    const card = await cardFrom(s, p, ev("PermissionRequest", { cwd: p.project, tool_name: "AskUserQuestion", tool_input: { questions } }, BG));
     expect(await askWord(s, card.id)).toBe(204);
     await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
     const [text] = pastes(fake.attachInput(SHORT));
@@ -926,7 +926,7 @@ describe("the steward's word on a card", () => {
     const fake = fakeClaude().list([listedBg(BG, p.project, { name: "beta" }), steward("idle")]).prs(p.project, []);
     const s = await startSteward(p, fake);
     await townWhere(s.url, (t) => houseAt(t, p.project)?.leads.length === 1);
-    const card = await cardFrom(s, p, ev("PreToolUse", { cwd: p.project, tool_name: "ExitPlanMode", tool_input: { plan: "Goal: ship it" } }, BG));
+    const card = await cardFrom(s, p, ev("PermissionRequest", { cwd: p.project, tool_name: "ExitPlanMode", tool_input: { plan: "Goal: ship it" } }, BG));
     expect(await askWord(s, card.id)).toBe(204);
     await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
     expect(pastes(fake.attachInput(SHORT))[0]).toContain("  The agent's pick: Approve\n");

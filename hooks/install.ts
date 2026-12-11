@@ -106,9 +106,9 @@ if (action === "install") {
     }
     (settings.hooks[event] ??= []).push({ hooks: [{ type: "command", command, timeout: 2, async: true }] });
   }
-  const hold = { type: "command", command: `node ${shellQuote(join(import.meta.dirname, HOLD))}`, timeout: 7200 };
+  // The one hold hook: it waits (up to 24 h) while the session's own dialog shows, so any ask becomes a card beside it.
+  const hold = { type: "command", command: `node ${shellQuote(join(import.meta.dirname, HOLD))}`, timeout: 86400 };
   settings.hooks.PermissionRequest.push({ hooks: [hold] });
-  settings.hooks.PreToolUse.push({ matcher: "AskUserQuestion|ExitPlanMode", hooks: [hold] });
   // At SessionStart, prints the user's own copy of `file` in ~/.funtown when there is one (empty = off), else the repo's.
   const sessionStart = settings.hooks.SessionStart;
   const printed = (file: string, marker: string) => {

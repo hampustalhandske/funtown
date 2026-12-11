@@ -15,7 +15,7 @@ async function room() {
 /** The card `payload` becomes once held. */
 const held = async (s: { url: string }, payload: Json) => (await holding(s, payload)).card;
 
-const ask = (questions: Json[]) => ev("PreToolUse", { tool_name: "AskUserQuestion", tool_use_id: "tu1", tool_input: { questions } }, BG);
+const ask = (questions: Json[]) => ev("PermissionRequest", { tool_name: "AskUserQuestion", tool_input: { questions } }, BG);
 const q = (header: string, labels: string[] = ["A", "B"]): Json => ({
   question: `Q ${header}?`,
   header,
@@ -79,13 +79,13 @@ describe("severity and the pick on a question card", () => {
 
   it("a_question_card_with_no_questions_is_unstated", async () => {
     const s = await room();
-    const card = await held(s, ev("PreToolUse", { tool_name: "AskUserQuestion", tool_use_id: "t", tool_input: {} }, BG));
+    const card = await held(s, ev("PermissionRequest", { tool_name: "AskUserQuestion", tool_input: {} }, BG));
     expect(card.severity).toEqual({ level: "unstated", reason: "the agent didn't say", source: "agent" });
     expect(card.questions).toEqual([]);
   });
 });
 
-const exit = (plan: unknown) => ev("PreToolUse", { tool_name: "ExitPlanMode", tool_use_id: "tp", tool_input: { plan } }, BG);
+const exit = (plan: unknown) => ev("PermissionRequest", { tool_name: "ExitPlanMode", tool_input: { plan } }, BG);
 const MEDIUM_PLAN = { level: "medium", reason: "Funtown's rule: every plan is medium", source: "kind" };
 
 describe("severity on a plan card", () => {

@@ -1,3 +1,6 @@
+// The hold hook, installed on PermissionRequest only: Claude Code runs it while a session's own dialog shows (a
+// permission, a question or a plan), and it waits here until the card is answered in Funtown, which closes the dialog.
+// It prints nothing, and so lets the dialog stand, whenever Funtown has no answer.
 import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";

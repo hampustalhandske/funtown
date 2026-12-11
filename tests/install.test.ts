@@ -124,7 +124,8 @@ it("a_misspelled_settings_flag_exits_non_zero_and_writes_no_file", () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-it("install_adds_the_two_hold_entries_without_async_and_uninstall_leaves_none", () => {
+it("install_adds_the_one_hold_entry_without_async_with_a_24h_timeout_and_no_pretooluse_hold_and_uninstall_leaves_none", () => {
+  // Breaks if the hold hook comes back to PreToolUse (it would block a dialog before it shows) or its cap stays at 2 h.
   const s = setup();
   const after = s.run("install");
   const holds = (name: string) =>
@@ -135,18 +136,30 @@ it("install_adds_the_two_hold_entries_without_async_and_uninstall_leaves_none", 
   expect(permMore).toEqual([]);
   expect(perm.matcher).toBeUndefined();
   expect(perm.hooks).toHaveLength(1);
-  expect(perm.hooks[0]).toMatchObject({ type: "command", timeout: 7200 });
+  expect(perm.hooks[0]).toMatchObject({ type: "command", timeout: 86400 });
   expect(perm.hooks[0].command).toMatch(/^node '.*\/hooks\/funtown-hold\.ts'$/);
   expect(perm.hooks[0].async).toBeUndefined();
-
-  const [ask, ...askMore] = holds("PreToolUse");
-  expect(askMore).toEqual([]);
-  expect(ask.matcher).toBe("AskUserQuestion|ExitPlanMode");
-  expect(ask.hooks[0]).toMatchObject({ type: "command", timeout: 7200 });
-  expect(ask.hooks[0].async).toBeUndefined();
+  expect(holds("PreToolUse")).toEqual([]);
 
   s.run("install");
   expect(JSON.stringify(s.run("uninstall"))).not.toContain("funtown-hold");
+});
+
+it("reinstalling_over_an_old_install_strips_its_pretooluse_hold_group_and_keeps_the_users_own", () => {
+  // The old install put the hold hook on PreToolUse for questions and plans, with a 2 h cap.
+  const old = { type: "command", command: "node '/old/checkout/hooks/funtown-hold.ts'", timeout: 7200 };
+  const s = setup({
+    hooks: {
+      PreToolUse: [mine, { matcher: "AskUserQuestion|ExitPlanMode", hooks: [old] }],
+      PermissionRequest: [{ hooks: [old] }],
+    },
+  });
+  const after = s.run("install");
+  expect(after.hooks.PreToolUse[0]).toEqual(mine);
+  expect(JSON.stringify(after.hooks.PreToolUse)).not.toContain("funtown-hold");
+  expect(JSON.stringify(after.hooks.PermissionRequest).match(/funtown-hold/g)).toHaveLength(1);
+  expect(JSON.stringify(after.hooks.PermissionRequest)).toContain("86400");
+  expect(JSON.stringify(after.hooks.PermissionRequest)).not.toContain("/old/checkout");
 });
 
 it("install_without_settings_flag_writes_into_CLAUDE_CONFIG_DIR_when_it_is_set", () => {
