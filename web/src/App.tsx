@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef, type FormEvent } from "react";
 import type { Card, Character, House, Lead, Parcel, Stage, Town } from "../../server/types.ts";
-import { AnswerCard, LetterById } from "./AnswerCard.tsx";
+import { AnswerCard, LetterById, SentNote } from "./AnswerCard.tsx";
 import { keepApp } from "./app-query.ts";
+import { KeyLine, useKeyLine } from "./KeyLine.tsx";
 import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
@@ -235,26 +236,47 @@ type Select = (lead: string, id: string, review?: Review) => void;
 /** The listed steward (the Queen's session), if there is one: the card's slot tells "starting" from "busy" by it and fetches her word from it. */
 export const stewardOf = (town: Town | null): Lead | undefined => town?.houses.flatMap((house) => house.leads).find((lead) => lead.steward);
 
+/** What a pane with two or more cards says when a card key is pressed. */
+const TWO_CARDS = "Two cards here: click the one to answer.";
+
 /**
  * Cards of `lead` in `house`, each with its brief's facts; with `only`, just the cards of that character.
  * A card from a subagent the lead doesn't list yet counts as the lead's. `onLetter` gets the asker's id. In a `pane`,
  * the only card there takes the card keys. Outside one, a card of `inPane` (the character whose pane is open) is one
- * line pointing there, so the same card never shows two choices.
+ * line pointing there, so the same card never shows two choices. A pane with two or more cards takes Enter, 1 to 4, Q
+ * and D itself, only to say in a key line above its cards why none of them acts. A card that took its answer and has
+ * left the state leaves "Sent. The agent goes on." in its place for a moment (`SentNote`), as the card could not say it.
  */
 function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLetter }: {
   lead: Lead; house: House; cards: Card[]; steward?: Lead; only?: string; pane?: boolean; inPane?: string; onLetter: (id: string) => void;
 }) {
   const subagentOf = (card: Card) => lead.subagents.find((s) => s.id === card.agent);
   const mine = cards.filter((card) => card.lead === lead.id && (only === undefined || (subagentOf(card)?.id ?? lead.id) === only));
-  return mine.map((card) => {
+  const several = pane && mine.length > 1;
+  const keyLine = useKeyLine();
+  // Ids of cards this list sent an answer for, whose note shows once the card is no longer in `mine`.
+  const [sent, setSent] = useState<string[]>([]);
+  const dropNote = useCallback((id: string) => setSent((ids) => ids.filter((x) => x !== id)), []);
+  const notes = sent.filter((id) => !mine.some((card) => card.id === id));
+  const crowded = () => keyLine.say(TWO_CARDS);
+  useKey("Enter", crowded, several);
+  useKey("1", crowded, several);
+  useKey("2", crowded, several);
+  useKey("3", crowded, several);
+  useKey("4", crowded, several);
+  useKey("q", crowded, several);
+  useKey("d", crowded, several);
+  const list = mine.map((card) => {
     const asker = subagentOf(card) ?? lead;
     if (!pane && asker.id === inPane) {
       const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question: string }[]) : [];
       return <p key={card.id} className="in-pane">{asker.name}: {askOf(card, questions)} · open in the panel</p>;
     }
     const facts = { asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase };
-    return <AnswerCard key={card.id} card={card} facts={facts} keys={pane && mine.length === 1} steward={steward} onLetter={() => onLetter(asker.id)} />;
+    return <AnswerCard key={card.id} card={card} facts={facts} keys={pane && mine.length === 1} steward={steward} onLetter={() => onLetter(asker.id)} onSent={(sentCard) => setSent((ids) => [...ids, sentCard.id])} />;
   });
+  const afterwards = notes.map((id) => <SentNote key={id} onDone={() => dropNote(id)} />);
+  return several ? <><KeyLine text={keyLine.text} />{list}{afterwards}</> : <>{list}{afterwards}</>;
 }
 
 /** The character whose pane is open, if any. */

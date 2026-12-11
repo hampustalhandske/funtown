@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, HIGH, implementer, ledger, MEDIUM, NOW, permission } from "./briefs.ts";
+import { asker, asks, cardIn, HIGH, implementer, ledger, MEDIUM, NOW, permission, settle } from "./briefs.ts";
 
 // The Queen's slot on a card: her word from the card's `word` field, asked for by the button or Q. The page's clock is
 // paused once the list is in, so the 1 s arm and the 1.5 s undo window pass only on `clock.runFor`.
@@ -58,8 +58,6 @@ async function armed(page: Page) {
   await expect(brief.getByRole("button", { name: "Ask the Queen" }).locator("kbd")).toHaveText("Q");
   return brief;
 }
-/** Gives the network a moment, so a request that wrongly went out has been recorded before the test says none did. */
-const settle = (page: Page) => page.waitForTimeout(200);
 
 test("a_card_without_a_word_has_no_queen_slot", async ({ page }) => {
   // Catches a button for a word that is off (or the steward's own card), which could only be refused.
@@ -148,22 +146,6 @@ test("a_refused_ask_shows_its_reason_in_the_slot", async ({ page }) => {
   await expect(slot(brief).getByRole("alert")).toHaveText("The Queen's word is off, or this is her own card.");
 });
 
-/** Whether the slot comes after the card's act row in the page (not by position: the act row sticks to the panel's bottom). */
-const slotAfterAct = (brief: Locator) =>
-  slot(brief).evaluate((queen) => !!(queen.parentElement!.querySelector(".act")!.compareDocumentPosition(queen) & Node.DOCUMENT_POSITION_FOLLOWING));
-
-test("the_slot_sits_under_the_act_row_on_a_light_card", async ({ page }) => {
-  // Catches a light card whose act row is pushed down by the second opinion.
-  await open(page, town([withWord({ state: "idle" })]));
-  expect(await slotAfterAct(await cardIn(page, "csv-export"))).toBe(true);
-});
-
-test("the_slot_sits_above_the_act_row_on_a_heavy_card", async ({ page }) => {
-  // Catches a heavy card whose act row comes before the Queen is offered.
-  await open(page, town([asks([HIGH], ["high"], [0], { word: { state: "idle" } })]));
-  expect(await slotAfterAct(await cardIn(page, "csv-export"))).toBe(false);
-});
-
 test("a_permission_card_has_the_slot_too", async ({ page }) => {
   // Catches a slot built only into the question branch.
   const card = permission({ command: "npm test", description: "Run the tests" }, { level: "medium", reason: "Funtown's rule: unknown command", source: "rule" });
@@ -227,15 +209,25 @@ test("q_on_a_failed_word_asks_again", async ({ page }) => {
   await expect.poll(() => words).toEqual([{ card: "q1" }]);
 });
 
-for (const word of [{ state: "queued" }, { state: "writing" }, { state: "ready", letter: "w1" }, undefined]) {
-  test(`q_asks_nothing_when_her_word_is_${word?.state ?? "off"}`, async ({ page }) => {
-    // Catches a press that costs usage while her word is queued, writing or ready, and one with the word off.
+/** The card's key line: where Q says why it won't ask. */
+const keyline = (brief: Locator) => brief.locator(".keyline");
+
+for (const [word, says] of [
+  [{ state: "queued" }, "The Queen is already on it."],
+  [{ state: "writing" }, "The Queen is already on it."],
+  [{ state: "ready", letter: "w1" }, "Her word is on the card."],
+  [undefined, "The Queen's word is off for this card."],
+] as const) {
+  test(`q_asks_nothing_and_says_why_when_her_word_is_${word?.state ?? "off"}`, async ({ page }) => {
+    // Catches a press that costs usage while her word is queued, writing or ready, and one with the word off, or one that does it silently.
     const { words } = await open(page, town([withWord(word)], queen()));
     const brief = await cardIn(page, "csv-export");
     await page.clock.runFor(1000);
     await expect(brief.getByRole("button", { name: /Raw detail/ })).toBeVisible();
+    await expect(keyline(brief)).toHaveText("");
     await page.keyboard.press("q");
-    await page.clock.runFor(3000);
+    await expect(keyline(brief)).toHaveText(says);
+    await page.clock.runFor(1500);
     await settle(page);
     expect(words).toEqual([]);
     await expect(page.getByText("Asking the Queen")).toHaveCount(0);
@@ -246,22 +238,83 @@ const HEAVY = asks([HIGH], ["high"], [0], { word: { state: "idle" } });
 const UNCHOSEN = asks([MEDIUM], ["medium"], [null], { word: { state: "idle" } });
 const PERMISSION = { ...permission({ command: "npm test" }, { level: "medium", reason: "Funtown's rule: unknown command", source: "rule" }), lead: "s1", agent: null, word: { state: "idle" } };
 for (const [name, card] of [["a_heavy_card", HEAVY], ["a_permission", PERMISSION], ["a_card_with_nothing_chosen", UNCHOSEN]] as const) {
-  test(`q_follows_enters_arm_rule_so_on_${name}_it_asks_nothing_and_the_button_still_does`, async ({ page }) => {
-    // Catches a Q that arms where Enter doesn't, so a key spends usage on a card the user has to aim at.
+  test(`q_asks_on_${name}_after_the_second_through_the_undo_window`, async ({ page }) => {
+    // Catches a Q that follows Enter's arm rule, so the cards that most need her word get no key for it.
     const { words } = await open(page, town([card]));
     const brief = await cardIn(page, "csv-export");
-    await page.clock.runFor(1000);
     const button = brief.getByRole("button", { name: "Ask the Queen" });
-    await expect(button).toBeVisible();
-    await expect(button.locator("kbd")).toHaveCount(0);
+    await page.clock.runFor(1000);
+    await expect(button.locator("kbd")).toHaveText("Q");
     await page.keyboard.press("q");
-    await page.clock.runFor(3000);
+    await expect(slot(brief)).toContainText("Asking the Queen... Esc to undo");
+    await page.clock.runFor(1499);
     await settle(page);
     expect(words).toEqual([]);
-    await button.click();
+    await page.clock.runFor(1);
     await expect.poll(() => words).toEqual([{ card: card.id }]);
   });
 }
+
+test("q_on_a_heavy_card_at_half_a_second_says_one_moment_and_posts_nothing", async ({ page }) => {
+  // Catches a Q that asks before the card has settled, and one that stays silent there.
+  const { words } = await open(page, town([HEAVY]));
+  const brief = await cardIn(page, "csv-export");
+  await page.clock.runFor(500);
+  await page.keyboard.press("q");
+  await expect(keyline(brief)).toHaveText("One moment: Q asks a second after the card shows.");
+  await expect(page.getByText("Asking the Queen")).toHaveCount(0);
+  await page.clock.runFor(3000);
+  await settle(page);
+  expect(words).toEqual([]);
+});
+
+test("a_second_q_in_the_asking_window_says_the_queen_is_already_on_it_and_one_ask_goes", async ({ page }) => {
+  // Catches a second press that restarts the window or posts twice (ADR 0003: one ask per press).
+  const { words } = await open(page, town([withWord({ state: "idle" })]));
+  const brief = await armed(page);
+  await page.keyboard.press("q");
+  await expect(slot(brief)).toContainText("Asking the Queen");
+  await page.keyboard.press("q");
+  await expect(keyline(brief)).toHaveText("The Queen is already on it.");
+  await page.clock.runFor(1500);
+  await expect.poll(() => words).toEqual([{ card: "q1" }]);
+  await page.clock.runFor(3000);
+  await settle(page);
+  expect(words).toHaveLength(1);
+});
+
+test("a_held_q_asks_once_and_says_nothing_more", async ({ page }) => {
+  // Catches key repeat counting as presses.
+  const { words } = await open(page, town([withWord({ state: "idle" })]));
+  const brief = await armed(page);
+  await page.keyboard.down("q");
+  await page.keyboard.down("q");
+  await page.keyboard.down("q");
+  await page.keyboard.up("q");
+  await expect(keyline(brief)).toHaveText("");
+  await page.clock.runFor(1500);
+  await expect.poll(() => words).toEqual([{ card: "q1" }]);
+  await page.clock.runFor(3000);
+  await settle(page);
+  expect(words).toHaveLength(1);
+});
+
+test("the_q_keycap_is_on_ask_the_queen_only_while_q_would_ask", async ({ page }) => {
+  // Catches a keycap that promises a key that would only explain itself.
+  const { send } = await open(page, town([HEAVY]));
+  const brief = await cardIn(page, "csv-export");
+  const cap = brief.getByRole("button", { name: "Ask the Queen" }).locator("kbd");
+  await expect(cap).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(cap).toHaveText("Q");
+  await page.keyboard.press("q");
+  await expect(cap).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(cap).toHaveText("Q");
+  send(town([{ ...HEAVY, word: { state: "queued" } }], queen()));
+  await expect(slot(brief)).toContainText("The Queen is busy", { timeout: 10_000 });
+  await expect(brief.locator(".q-btn kbd")).toHaveCount(0);
+});
 
 test("q_is_not_armed_with_two_cards_in_the_pane", async ({ page }) => {
   // Catches a Q that could ask about the wrong card of two (ADR 0004's rule, shared).

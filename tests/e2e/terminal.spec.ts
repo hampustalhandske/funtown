@@ -450,7 +450,7 @@ test.describe("the terminal sheet at 1280 x 800", () => {
     expect(after.count).toBeGreaterThan(before.count);
   });
 
-  test("a_card_sits_in_the_19rem_column_and_its_act_row_stays_on_screen_while_the_column_scrolls", async ({ page }) => {
+  test("a_card_sits_in_the_19rem_column_and_its_foot_stays_on_screen_while_the_column_scrolls", async ({ page }) => {
     // Catches a card that widens the column (costing the terminal columns) or pushes its answer below the window.
     fake.list([bg()]);
     await page.goto("/work.html");
@@ -467,7 +467,7 @@ test.describe("the terminal sheet at 1280 x 800", () => {
     const card = (await panel.getByRole("group", { name: "question request" }).boundingBox())!;
     expect(card.x + card.width).toBeLessThanOrEqual(column.x + column.width);
     expect(await panel.locator(".lines").evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
-    await expect(panel.getByRole("button", { name: /^Send: / })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole("button", { name: "Send 3 answers" })).toBeInViewport({ ratio: 1 });
   });
 
   test("a_card_shows_in_the_column_and_takes_no_rows_from_the_terminal", async ({ page }) => {

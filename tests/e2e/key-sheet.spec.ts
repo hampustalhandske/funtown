@@ -173,12 +173,41 @@ test("question_mark_opens_the_key_sheet_listing_every_key_and_where_it_works", a
     sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: new RegExp(`^${key.replace(/[+?]/g, "\\$&")}$`) }) }).filter({ hasText: where }).first();
   for (const [key, where] of [
     ["Space", "any pane"], ["Shift+Space", "any pane"], ["Enter", "An open card"], ["Enter", "no pane open"], ["Enter", "Classroom, no pane open"], ["Esc", "board pressed"], ["Esc", "terminal"],
-    ["← → ↑ ↓", "no pane open"], ["1–4", "one question"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
+    ["← → ↑ ↓", "no pane open"], ["1–4", "An open card"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
     ["Cmd+Enter", "reply box"], ["M", "typing places"], ["L", "typing places"], ["?", "typing places"], ["Cmd+Esc", "terminal"],
     ["N", "the room you're in"], ["1–9", "What next pane"],
   ]) {
     await expect(row(key, where), `${key} (${where})`).toBeVisible();
   }
+});
+
+test("the_key_sheets_enter_row_for_a_card_says_it_sends_a_light_card_and_says_why_on_any_other", async ({ page }) => {
+  // Catches a sheet that still says Enter sends whenever the card shows the key, or never mentions that Enter explains itself.
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Enter$/ }) }).filter({ hasText: "An open card" });
+  await expect(row).toContainText("Sends a light card when the Send button shows the Enter key");
+  await expect(row).toContainText("on any other card it says why");
+  await expect(row).toContainText("Esc stops a send in the 1.5 s before it goes");
+});
+
+test("the_key_sheets_number_row_says_the_current_question_and_plans_and_that_it_never_sends", async ({ page }) => {
+  // Catches a row that still says the numbers work on a card with one question only.
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^1–4$/ }) }).filter({ hasText: "An open card" });
+  await expect(row).toContainText("Chooses in the current question");
+  await expect(row).toContainText("Approve and Keep planning on a plan");
+  await expect(row).toContainText("Never sends");
+});
+
+test("the_key_sheets_q_row_says_a_second_after_the_card_shows_and_one_ask_per_press", async ({ page }) => {
+  // Catches a row that still says Q follows Enter's rule, which a heavy card or a half-answered one breaks.
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Q$/ }) }).filter({ hasText: "An open card" });
+  await expect(row).toContainText("an open card, a second after it shows; one ask per press");
+  await expect(row).not.toContainText("Enter's rule");
 });
 
 test("the_keyboard_icon_opens_the_key_sheet_on_the_town_and_the_work_view", async ({ page }) => {

@@ -78,6 +78,20 @@ export const EXTRAS: Q = {
   options: [{ label: "Card limit", description: "One call to the bank." }, { label: "Fraud score", description: "Adds 300 ms." }],
 };
 export const tile = (brief: Locator, label: string) => brief.locator(".tile").filter({ hasText: label });
+/** The card's key line (a status). While the card sends, its undo window is a status too. */
+export const line = (brief: Locator) => brief.getByRole("status");
+/** Gives the network a moment, so a send or ask that wrongly went out has been recorded before the test says none did. */
+export const settle = (page: Page) => page.waitForTimeout(200);
+
+/** A single-select question of `labels` (none "(Recommended)"), each with a one-line description. */
+export const question = (header: string, text: string, labels: string[]): Q => ({
+  question: text, header, multiSelect: false, options: labels.map((label) => ({ label, description: `${label} it is.` })),
+});
+// The four questions of the heavy card the specs build: Focus high, Order and Trial medium, Size low.
+export const FOCUS = question("high: Focus", "Which focus should we take?", ["Asks", "Play", "Houses"]);
+export const ORDER = question("medium: Order", "Which goes first?", ["Fixes", "Alongside", "Parallel"]);
+export const SIZE = question("low: Size", "How many specs?", ["Five", "Seven", "Nine"]);
+export const TRIAL = question("medium: Test", "Test first?", ["Yes", "Later", "Never"]);
 
 export const PLAN = [
   "Goal: invoices export as CSV and PDF from one button.",
