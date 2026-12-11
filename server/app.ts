@@ -114,7 +114,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * card, beside the session's own dialog, until `POST /answer` (page Origin and token) answers it or it is released; `answerLog` (a
  * JSONL path) gets one line per ask of a listed lead (see `createHolds`). `journal` (a JSONL path) gets a line per kept letter and per character that
  * becomes stuck, and feeds `GET /morning?since=<ms>` (page token). `unlistedMs` (default 10 s)
- * is how long hook data and holds wait for their session to be listed. `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
+ * is how long hook data and holds wait for their session to be listed; `promptMs` (default 60 s) how long the log line of an ask whose hook ended
+ * unanswered waits for its session's prompt (see `createHolds`). `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
  * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
@@ -151,6 +152,7 @@ export async function startServer(opts: {
   answerLog?: string;
   journal?: string;
   unlistedMs?: number;
+  promptMs?: number;
   errorLog?: string;
   switchLog?: string;
   gh?: string;
@@ -183,6 +185,7 @@ export async function startServer(opts: {
   const town = new TownState(version, unlistedMs, journal);
   const holds = createHolds(town, {
     unlistedMs,
+    promptMs: opts.promptMs,
     answerLog: opts.answerLog,
     asked: (card) => {
       const state = steward?.word(card)?.state;

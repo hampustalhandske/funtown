@@ -536,6 +536,23 @@ describe("a card's life with the session list and a second copy of its hold", ()
     await closed(s, reply);
   });
 
+  it("a_session_leaving_the_list_forgets_its_mode_so_its_plan_card_after_relisting_has_no_restores_until_a_new_mode_event", async () => {
+    // Breaks if the mode memory grows with every session ever seen, or a relisted session restores a mode from before.
+    const s = await polling();
+    await post(s.url, ev("PreToolUse", 50, { tool_name: "Read", permission_mode: "auto" }, "s1"));
+    s.onlyBg();
+    await townWhere(s.url, (t) => leadsOf(t).length === 1);
+    s.both();
+    await townWhere(s.url, (t) => leadsOf(t).length === 2);
+    const first = await held(s, asksOf("ExitPlanMode", 100, "s1"));
+    expect(first.card.restores).toBeUndefined();
+    await post(s.url, ev("PreToolUse", 110, { tool_name: "Read", permission_mode: "acceptEdits" }, "s1"));
+    await post(s.url, ev("Stop", 120, {}, "s1"));
+    await closed(s, first.reply);
+    const second = await held(s, asksOf("ExitPlanMode", 200, "s1"));
+    expect(second.card.restores).toBe("acceptEdits");
+  });
+
   it("a_second_hold_of_the_same_ask_takes_the_card_over_with_the_same_id_and_at_and_the_older_one_ends_204_unlogged", async () => {
     // A re-post after a lost connection, or a second copy of the hook: one card, answered through the newer request.
     const log = join(mkdtempSync(join(tmpdir(), "funtown-holds-")), "answers.jsonl");
