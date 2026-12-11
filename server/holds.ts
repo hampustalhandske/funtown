@@ -23,14 +23,24 @@ const DENIED = "The user denied this in Funtown.";
 const TERMINAL_MS = 10_000;
 /** Events that show a session went on past any request it had open. */
 const MOVED_ON = ["Stop", "SubagentStop", "UserPromptSubmit", "SessionStart"];
+/** How long after a card another call's PreToolUse may still be a parallel sibling (gate check 5 saw 76 ms). */
+const SIBLING_MS = 2000;
+
+/** An open tool call: a PreToolUse seen and its PostToolUse not yet. */
+type Call = { session: string; agent: string | null; tool: string; input: string };
+
+/** An event's tool input as a card keeps it: the object, or `{}`. */
+const inputOf = (event: HookEvent): Record<string, unknown> => {
+  const input = event.tool_input;
+  return typeof input === "object" && input !== null ? input : {};
+};
 
 /** The card kind a held hook payload asks for, or null when Funtown doesn't hold it. */
 function kindOf(event: HookEvent): Card["kind"] | null {
   const question = event.tool_name === "AskUserQuestion";
   const plan = event.tool_name === "ExitPlanMode";
   if (event.hook_event_name === "PreToolUse") return question ? "question" : plan ? "plan" : null;
-  // A permission card's Allow can't carry answers; questions and plans are held at PreToolUse.
-  if (event.hook_event_name === "PermissionRequest") return question || plan ? null : "permission";
+  if (event.hook_event_name === "PermissionRequest") return question ? "question" : plan ? "plan" : "permission";
   return null;
 }
 
@@ -65,8 +75,19 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
 /**
  * Held hook requests (`POST /hold`), each one a card once its session is listed. A hold is
  * replied to when its card closes: 200 with the hook output when answered in Funtown, 204
- * when released. Releases: a later event of the same agent (`event`), the lead leaving the
- * list (`refresh`), no listing within `unlistedMs`, or no page for `unlistedMs` (`pages`).
+ * when released. Releases: the session moving on (`event`), the lead leaving the list
+ * (`refresh`), no listing within `unlistedMs`, or no page for `unlistedMs` (`pages`).
+ *
+ * Pairing: a card takes the `tool_use_id` of its session's PreToolUse with the same agent,
+ * tool and input, whichever reaches the server first (a PermissionRequest carries no id). The
+ * open calls a listed session's PreToolUse events start are kept until their PostToolUse, the
+ * session's Stop or SessionStart, or the session leaving the list. A card of the same session
+ * and agent closes as answered elsewhere on: the PostToolUse with its id; unpaired, a question
+ * or plan on a PostToolUse of its tool and a permission on one of its tool and input; Stop,
+ * SubagentStop, UserPromptSubmit or SessionStart; another call's PreToolUse more than
+ * SIBLING_MS after the card. Only events after the card's `at` close it; another call's
+ * PostToolUse never does.
+ *
  * Every ask of a listed lead appends one line to `answerLog`, when given: `{ at, lead,
  * project, kind, by, severity, source, queen }` once its card closes, or at once for an ask
  * that was never carded (`by` "unshown", with a `reason`: a terminal lead's question or plan,
@@ -80,6 +101,11 @@ export function createHolds(
 ) {
   const { unlistedMs, answerLog, asked, logError, changed } = opts;
   const holds = new Map<string, Hold>();
+  // open tool calls by tool_use_id
+  const calls = new Map<string, Call>();
+  const forget = (session: string) => {
+    for (const [id, c] of calls) if (c.session === session) calls.delete(id);
+  };
   // when the last page left (or the server started), or null while a page is open
   let noPageSince: number | null = Date.now();
   let noPageTimer: NodeJS.Timeout | undefined;
@@ -128,14 +154,13 @@ export function createHolds(
         res.writeHead(204).end();
         return;
       }
-      const input = event.tool_input;
       const made = {
         id: randomUUID(),
         lead: sid,
         agent: event.agent_id ?? null,
         kind,
         tool: event.tool_name ?? "",
-        input: typeof input === "object" && input !== null ? input : {},
+        input: inputOf(event),
         cwd: typeof event.cwd === "string" ? event.cwd : "",
         at: typeof event.funtown?.at === "number" ? event.funtown.at : Date.now(),
       };
@@ -147,7 +172,13 @@ export function createHolds(
         res.writeHead(204).end();
         return;
       }
-      const hold: Hold = { card, toolUseId: event.tool_use_id, res, shown: lead !== undefined };
+      // The newest open call of the same agent, tool and input is this card's, unless the hold names its own.
+      let toolUseId = event.tool_use_id;
+      const json = JSON.stringify(card.input);
+      if (!toolUseId) for (const [id, c] of calls) {
+        if (c.session === sid && c.agent === card.agent && c.tool === card.tool && c.input === json) toolUseId = id;
+      }
+      const hold: Hold = { card, toolUseId, res, shown: lead !== undefined };
       if (!lead) hold.timer = setTimeout(() => void close(hold, "elsewhere"), unlistedMs);
       holds.set(card.id, hold);
       res.on("close", () => {
@@ -166,27 +197,45 @@ export function createHolds(
       return 204;
     },
 
-    /** Releases the holds an applied hook event shows were answered elsewhere. */
+    /**
+     * Notes the tool calls a hook event opens or ends, pairs cards with them, and releases the
+     * holds it shows were answered elsewhere. Takes stale events too: a PreToolUse posted after
+     * its card still pairs, and each rule compares the event's own `at`.
+     */
     event(event: HookEvent): void {
       const at = event.funtown?.at;
       const name = event.hook_event_name;
-      if (typeof at !== "number" || !name) return;
+      const sid = event.session_id;
+      // A ghost agent's event (an agent_id with an empty agent_type) is ignored here as in the town.
+      if (typeof at !== "number" || !name || typeof sid !== "string" || (event.agent_id !== undefined && event.agent_type === "")) return;
+      const agent = event.agent_id ?? null;
+      const id = typeof event.tool_use_id === "string" ? event.tool_use_id : undefined;
+      const json = JSON.stringify(inputOf(event));
+      if (name === "PreToolUse" && id && town.lead(sid)) calls.set(id, { session: sid, agent, tool: event.tool_name ?? "", input: json });
+      if (name === "PostToolUse" && id) calls.delete(id);
+      if (name === "Stop" || name === "SessionStart") forget(sid);
       for (const hold of holds.values()) {
-        const { card, toolUseId } = hold;
-        if (card.lead !== event.session_id || card.agent !== (event.agent_id ?? null) || at <= card.at) continue;
-        // A PermissionRequest carries no tool_use_id, so its own tool call is matched by tool and input.
-        const own = toolUseId !== undefined
-          ? event.tool_use_id === toolUseId
-          : event.tool_name === card.tool && JSON.stringify(event.tool_input) === JSON.stringify(card.input);
-        // Moved past the card: its own tool ran, a new call started, or the turn ended. A parallel
-        // sibling's PostToolUse proves nothing.
-        const moved = name === "PostToolUse" ? own : name === "PreToolUse" ? !own : MOVED_ON.includes(name);
+        const { card } = hold;
+        if (card.lead !== sid || card.agent !== agent) continue;
+        const same = event.tool_name === card.tool && json === JSON.stringify(card.input);
+        if (name === "PreToolUse" && hold.toolUseId === undefined && same && id) {
+          hold.toolUseId = id;
+          continue;
+        }
+        if (at <= card.at) continue;
+        const paired = hold.toolUseId !== undefined;
+        let moved: boolean;
+        if (name === "PreToolUse") moved = !(paired ? id === hold.toolUseId : same) && at - card.at > SIBLING_MS;
+        // A session shows one question or plan at a time, so an unpaired one's tool finishing is its own.
+        else if (name === "PostToolUse") moved = paired ? id === hold.toolUseId : card.kind === "permission" ? same : event.tool_name === card.tool;
+        else moved = MOVED_ON.includes(name);
         if (moved) void close(hold, hold.typedAt !== undefined && Date.now() - hold.typedAt <= TERMINAL_MS ? "terminal" : "elsewhere");
       }
     },
 
     /** Matches holds to the current list: a newly listed lead's hold becomes a card, a gone lead's card is released. */
     refresh(): void {
+      for (const c of calls.values()) if (!town.lead(c.session)) forget(c.session);
       for (const hold of holds.values()) {
         const lead = town.lead(hold.card.lead);
         if (hold.shown && !lead) void close(hold, "elsewhere");

@@ -568,8 +568,10 @@ export async function startServer(opts: {
       // Before the reducer, so a ghost agent's event and a stale one are recorded too.
       if (typeof event?.cwd === "string" && inProject(event.cwd)) recorder?.record(event);
       try {
-        if (town.apply(event)) {
-          holds.event(event);
+        const applied = town.apply(event);
+        // A stale event still reaches the holds: a PreToolUse can arrive after its card's own event.
+        holds.event(event);
+        if (applied) {
           steward?.event(event);
           steward?.pump();
         }
