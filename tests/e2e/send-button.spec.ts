@@ -156,6 +156,7 @@ const LANDINGS: [string | undefined, string][] = [
   ["acceptEdits", "Approve plan, back to accept edits"],
   ["dontAsk", "Approve plan, back to don't ask"],
   [undefined, "Approve plan, then manual"],
+  ["bypassPermissions", "Approve plan, then manual"],
 ];
 for (const [restores, words] of LANDINGS) {
   test(`a_plan_with_restores_${restores ?? "none"}_says_${words.replace(/\W+/g, "_")}_and_the_undo_window_follows`, async ({ page }) => {

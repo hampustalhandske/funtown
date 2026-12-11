@@ -54,8 +54,10 @@ try {
     try {
       reply = await post(body);
     } catch (err) {
-      // Refused before the server was ever reached: Funtown isn't running, so exit as before.
-      if (isRefused(err) ? !reached : !isLost(err)) throw err;
+      // Refused before the server was ever reached: Funtown isn't running, so the dialog stands alone.
+      if (isRefused(err) && !reached) throw err;
+      // Refused after a reach is a restart under way, and a lost connection is one starting; anything else is a failure.
+      if (!isRefused(err) && !isLost(err)) throw err;
       reached = true;
       await new Promise((r) => setTimeout(r, RETRY_MS));
     }

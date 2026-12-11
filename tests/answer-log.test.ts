@@ -254,16 +254,15 @@ describe("the answer log: asks of sessions in every kind", () => {
     expect(s.lines()[0]).toMatchObject({ by: "dropped" });
   });
 
-  it("a_card_stays_with_no_page_open_past_unlistedMs_and_logs_nothing_until_it_closes", async () => {
-    // Breaks if an ask is dropped, or logged, for having no page open.
+  it("a_card_with_no_page_open_logs_nothing_past_unlistedMs_and_one_line_when_it_closes", async () => {
+    // Breaks if an ask is logged for having no page open; holds.test.ts checks that the card is kept.
     const s = await room({ page: false, unlistedMs: 150 });
     await sleep(250);
-    const a = hold(s.url, permission(100));
-    const b = hold(s.url, question(200));
+    const a = await held(s, permission(100));
     await sleep(500);
-    expect(await Promise.race([Promise.all([a.reply, b.reply]).then(() => "replied"), sleep(0).then(() => "waiting")])).toBe("waiting");
     expect(s.lines()).toEqual([]);
-    expect((await cardsWhere(s.url, (c) => c.length === 2)).map((c) => c.lead).sort()).toEqual([BG, "s1"]);
+    await answer(s, { card: a.card.id, decision: "allow" });
+    expect(s.lines()).toEqual([expect.objectContaining({ asked: 100, by: "funtown" })]);
   });
 
   it("asks_from_a_session_that_is_not_listed_are_never_logged", async () => {
@@ -308,9 +307,22 @@ describe("the answer log: a hook that ends unanswered", () => {
     const q = await held(s, question(now));
     q.abort();
     await cardsWhere(s.url, (c) => c.length === 0);
-    await post(s.url, prompt(now + 1));
+    await post(s.url, prompt(Date.now()));
     await until(() => s.lines().length === 1);
     expect(s.lines()[0]).toMatchObject({ asked: now, session: "background", by: "terminal", reason: "esc then prompt" });
+  });
+
+  it("a_prompt_from_before_the_hook_ended_does_not_count", async () => {
+    // Breaks if a prompt sent while the card was still up (its post delayed) is taken for one typed after Esc.
+    const s = await room({ promptMs: 400 });
+    const now = Date.now();
+    const q = await held(s, question(now));
+    await sleep(50);
+    q.abort();
+    await cardsWhere(s.url, (c) => c.length === 0);
+    await post(s.url, prompt(now + 1));
+    await until(() => s.lines().length === 1);
+    expect(s.lines()[0]).toMatchObject({ by: "dropped" });
   });
 
   it("another_sessions_prompt_does_not_count", async () => {
@@ -406,6 +418,20 @@ describe("the answer log: an ask that was never carded", () => {
       expect(s.lines()).toEqual([line(100, "s1", "terminal"), line(300, BG, "background")]);
     });
   }
+
+  it("another_calls_pretooluse_more_than_2s_after_an_ask_logs_it_unshown_and_one_within_2s_does_not", async () => {
+    // Breaks if an ask whose PermissionRequest never came stays uncounted while the session goes on to other calls.
+    const s = await room();
+    await post(s.url, pre(100, "a", "AskUserQuestion", QUESTION_INPUT));
+    await post(s.url, pre(2100, "r1", "Read", { file_path: "/a" }));
+    await sleep(150);
+    expect(s.lines()).toEqual([]);
+    await post(s.url, pre(2101, "r2", "Read", { file_path: "/b" }));
+    await until(() => s.lines().length === 1);
+    await post(s.url, ev("PostToolUse", 2200, { tool_name: "AskUserQuestion", tool_use_id: "a", tool_input: QUESTION_INPUT }, "s1"));
+    await sleep(150);
+    expect(s.lines()).toEqual([expect.objectContaining({ asked: 100, lead: "s1", by: "unshown", reason: "no permission request" })]);
+  });
 
   it("a_pretooluse_whose_card_did_come_logs_no_unshown_before_or_after_the_card", async () => {
     const s = await room();

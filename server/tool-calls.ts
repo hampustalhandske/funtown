@@ -1,0 +1,91 @@
+import { basename } from "node:path";
+import type { Line } from "./holds.ts";
+import { rate } from "./severity.ts";
+import type { HookEvent, TownState } from "./town.ts";
+import { ASKS } from "./types.ts";
+
+/** One ask as a card and its tool call both name it. */
+export type Ask = { session: string; agent: string | null; tool: string; input: Record<string, unknown> };
+/** The same string for the same session, agent, tool and input: a hook's re-posts, a card and its PreToolUse. */
+export const askKey = (ask: Ask) => JSON.stringify([ask.session, ask.agent, ask.tool, ask.input]);
+/** The ask `event` of session `session` names; a tool input that isn't an object is `{}`. */
+export function askOf(event: HookEvent, session: string): Ask {
+  const input = event.tool_input;
+  return { session, agent: event.agent_id ?? null, tool: event.tool_name ?? "", input: typeof input === "object" && input !== null ? input : {} };
+}
+
+/** Events that show a session went on past any request it had open. */
+export const MOVED_ON = ["Stop", "SubagentStop", "UserPromptSubmit", "SessionStart"];
+/** How long after an ask another call's PreToolUse may still be a parallel sibling's. */
+export const SIBLING_MS = 2000;
+
+/** An open tool call: its PreToolUse seen at `at` (and by the server at `seen`), its PostToolUse not yet. */
+type Call = { ask: Ask; key: string; at: number; cwd: string; seen: number; carded: boolean; listed: boolean };
+
+/**
+ * The open tool calls the hook events show, by `tool_use_id`, for pairing cards with them; an ask's
+ * call whose card never came is logged `unshown` (through `write`) when the session moves past it.
+ * A call lives until its PostToolUse, its session's Stop or SessionStart, its session leaving the
+ * list, or `unlistedMs` with its session never listed.
+ */
+export function createToolCalls(town: TownState, opts: { unlistedMs: number; write: (line: Line) => void }) {
+  const { unlistedMs, write } = opts;
+  const calls = new Map<string, Call>();
+
+  /** Logs `call`, an ask whose card never came, `unshown`, while its session is listed. */
+  const unshown = (call: Call) => {
+    const lead = town.lead(call.ask.session);
+    const kind = ASKS.get(call.ask.tool);
+    if (!lead || !kind) return;
+    const { severity } = rate({ kind, tool: call.ask.tool, input: call.ask.input, cwd: call.cwd });
+    write({
+      at: Date.now(), asked: call.at, lead: call.ask.session, project: basename(call.cwd), kind, session: lead.kind,
+      by: "unshown", reason: "no permission request", severity: severity.level, source: severity.source, queen: false,
+    });
+  };
+
+  return {
+    /**
+     * Notes the call `event` (at `at`, of `ask`) opens or ends. An uncarded ask's call ends, logged
+     * `unshown`, on its PostToolUse, a later moved-on event of its agent, or its agent's next call's
+     * PreToolUse more than SIBLING_MS after it.
+     */
+    event(event: HookEvent, ask: Ask, at: number): void {
+      const name = event.hook_event_name ?? "";
+      const id = event.tool_use_id;
+      if (name === "PreToolUse" && id) {
+        const cwd = typeof event.cwd === "string" ? event.cwd : "";
+        calls.set(id, { ask, key: askKey(ask), at, cwd, seen: Date.now(), carded: false, listed: town.lead(ask.session) !== undefined });
+      }
+      for (const [callId, c] of calls) {
+        if (c.ask.session !== ask.session || c.ask.agent !== ask.agent || c.carded || !ASKS.has(c.ask.tool)) continue;
+        const ended = name === "PostToolUse" ? callId === id
+          : name === "PreToolUse" ? callId !== id && at - c.at > SIBLING_MS
+          : MOVED_ON.includes(name) && at > c.at;
+        if (!ended) continue;
+        unshown(c);
+        calls.delete(callId);
+      }
+      if (name === "PostToolUse" && id) calls.delete(id);
+      if (name === "Stop" || name === "SessionStart") for (const [callId, c] of calls) if (c.ask.session === ask.session) calls.delete(callId);
+    },
+
+    /** Pairs a card of `key` with its call, `own` when given, else the newest open call of the same ask; gives the call's id. */
+    pair(key: string, own?: string): string | undefined {
+      let id = own;
+      if (!id) for (const [callId, c] of calls) if (c.key === key) id = callId;
+      const call = id ? calls.get(id) : undefined;
+      if (call) call.carded = true;
+      return id;
+    },
+
+    /** Forgets the calls of sessions that left the list, and of sessions still unlisted `unlistedMs` after the call. */
+    refresh(): void {
+      const now = Date.now();
+      for (const [id, c] of calls) {
+        if (town.lead(c.ask.session)) c.listed = true;
+        else if (c.listed || now - c.seen >= unlistedMs) calls.delete(id);
+      }
+    },
+  };
+}

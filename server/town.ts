@@ -3,7 +3,7 @@ import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
 import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
-import { WAITING_ON, type Card, type Character, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
+import { askKindOf, WAITING_ON, type Card, type Character, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
 import { shownPhase, type PhaseFile } from "./workflow.ts";
 
 /** The hook payload fields the reducer reads. */
@@ -269,7 +269,7 @@ export class TownState {
       }
       case "PermissionRequest":
         // The card of the same ask has the same need, so `since` stays and one ask alerts once.
-        set(lead, "needs_you", null, event.tool_name === "AskUserQuestion" ? "question" : event.tool_name === "ExitPlanMode" ? "plan" : "permission");
+        set(lead, "needs_you", null, askKindOf(event.tool_name));
         break;
       case "Notification": {
         const need = notificationNeed(event.notification_type);

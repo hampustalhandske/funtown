@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
 import { planTop } from "../../server/brief-parts.ts";
-import type { Card, Character, House, Lead } from "../../server/types.ts";
+import type { Card, Character, House, Lead, Restorable } from "../../server/types.ts";
 import { askOf, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
 import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
 import { useArmed, useKey, useUndo } from "./keys.ts";
@@ -15,14 +15,13 @@ export const LetterById = lazy(() => import("./Letters.tsx").then((m) => ({ defa
 type Option = { label: string; description?: string };
 type Question = { question: string; header?: string; multiSelect?: boolean; options?: Option[] };
 
-/** Where Approve lands the session, by the plan card's `restores` ("" for none: Claude Code goes to manual). */
-const LANDING: Record<string, string> = {
+/** Where Approve lands the session, by the plan card's `restores`; with none, or one this page doesn't know, Claude Code goes to manual. */
+const LANDING = new Map(Object.entries({
   default: "back to manual",
   auto: "back to auto",
   acceptEdits: "back to accept edits",
   dontAsk: "back to don't ask",
-  "": "then manual",
-};
+} satisfies Record<Restorable, string>));
 
 /** A plan's two answers, the first being the agent's pick (it proposed the plan). */
 const PLAN_OPTIONS: Option[] = [
@@ -319,7 +318,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
   const act =
     card.kind === "question"
       ? { body: { decision: "allow", answers: Object.fromEntries(questions.map((q, i) => [q.question, valueOf(i)])) }, words: questions.length > 1 ? `${questions.length} answers` : questions.length ? shownOf(0) : "" }
-    : card.kind === "plan" ? { body: approve ? { decision: "allow" } : { decision: "deny", feedback: note.trim() || undefined }, words: approve ? `Approve plan, ${LANDING[card.restores ?? ""]}` : "Keep planning" }
+    : card.kind === "plan" ? { body: approve ? { decision: "allow" } : { decision: "deny", feedback: note.trim() || undefined }, words: approve ? `Approve plan, ${LANDING.get(card.restores ?? "") ?? "then manual"}` : "Keep planning" }
     : null;
   /** The Send button's label: "Send", with what it sends when something is chosen; a plan names its answer, and Approve the mode the session lands in. */
   const sendWords = !act ? null : card.kind === "plan" ? act.words : act.words ? `Send${questions.length > 1 ? " " : ": "}${act.words}` : "Send";

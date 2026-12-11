@@ -9,7 +9,7 @@ const BG = "bg111111-0000-4000-8000-000000000000";
 const permission = (at: number, command = "rm -rf build", extra: Json = {}) =>
   ev("PermissionRequest", at, { tool_name: "Bash", tool_input: { command }, ...extra });
 /** A PermissionRequest hold of AskUserQuestion or ExitPlanMode from `session`, as Claude Code sends it while the dialog shows (no tool_use_id). */
-const asksOf = (tool: "AskUserQuestion" | "ExitPlanMode", at: number, session: string, extra: Json = {}) =>
+const asksOf = (tool: "AskUserQuestion" | "ExitPlanMode", at: number, session = BG, extra: Json = {}) =>
   ev("PermissionRequest", at, { tool_name: tool, tool_input: tool === "AskUserQuestion" ? QUESTIONS : { plan: "1. Do it" }, ...extra }, session);
 const question = (at: number, extra: Json = {}) => asksOf("AskUserQuestion", at, BG, extra);
 const QUESTIONS = {
@@ -33,7 +33,6 @@ type S = Awaited<ReturnType<typeof room>>;
 const answer = (s: S, body: Json, headers: Record<string, string> = { origin: s.url, "x-funtown-token": s.token }) =>
   fetch(`${s.url}/answer`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
-const asks = (tool: "AskUserQuestion" | "ExitPlanMode", at: number) => asksOf(tool, at, BG);
 /** A PreToolUse or PostToolUse event of call `id` from `session`. */
 const call = (name: "PreToolUse" | "PostToolUse", at: number, id: string, tool: string, input: Json, session = BG) =>
   ev(name, at, { tool_name: tool, tool_use_id: id, tool_input: input }, session);
@@ -56,7 +55,7 @@ describe("a card paired with its tool call", () => {
       // or if the pairing is lost and any PostToolUse of the tool closes it.
       const s = await room();
       await post(s.url, call("PreToolUse", 90, "own", tool, input));
-      const { card, reply } = await held(s, asks(tool, 100));
+      const { card, reply } = await held(s, asksOf(tool, 100));
       expect(card.kind).toBe(tool === "AskUserQuestion" ? "question" : "plan");
       await post(s.url, call("PostToolUse", 200, "sibling", tool, after));
       await sleep(150);
@@ -68,8 +67,8 @@ describe("a card paired with its tool call", () => {
     it(`a_${tool}_card_pairs_with_its_pretooluse_arriving_after_it`, async () => {
       // The PreToolUse's post can reach the server after the card and after the PermissionRequest's own event.
       const s = await room();
-      await post(s.url, asks(tool, 100));
-      const { card, reply } = await held(s, asks(tool, 100));
+      await post(s.url, asksOf(tool, 100));
+      const { card, reply } = await held(s, asksOf(tool, 100));
       await post(s.url, call("PreToolUse", 90, "own", tool, input));
       await post(s.url, call("PostToolUse", 200, "sibling", tool, after));
       await sleep(150);
@@ -80,7 +79,7 @@ describe("a card paired with its tool call", () => {
 
     it(`an_unpaired_${tool}_card_closes_on_a_posttooluse_of_the_same_tool_after_it`, async () => {
       const s = await room();
-      const { card, reply } = await held(s, asks(tool, 100));
+      const { card, reply } = await held(s, asksOf(tool, 100));
       await post(s.url, call("PostToolUse", 50, "old", tool, after));
       await post(s.url, call("PostToolUse", 200, "x", "Read", { file_path: "/a" }));
       await sleep(150);
@@ -107,8 +106,8 @@ describe("a card paired with its tool call", () => {
     // Gate check 5 saw a sibling's PreToolUse 76 ms after the ask; a call after the user acted comes seconds later.
     const s = await room();
     const shapes: [string, Json, string][] = [
-      ["question", asks("AskUserQuestion", 100), BG],
-      ["plan", asks("ExitPlanMode", 100), BG],
+      ["question", asksOf("AskUserQuestion", 100), BG],
+      ["plan", asksOf("ExitPlanMode", 100), BG],
       ["permission", permission(100), "s1"],
     ];
     for (const [what, payload, session] of shapes) {
@@ -125,12 +124,39 @@ describe("a card paired with its tool call", () => {
   it("a_plan_sent_back_in_the_terminal_is_closed_by_the_next_plans_pretooluse_so_two_plan_cards_are_never_up", async () => {
     const s = await room();
     await post(s.url, call("PreToolUse", 90, "p1", "ExitPlanMode", { plan: "1. Do it" }));
-    const first = await held(s, asks("ExitPlanMode", 100));
+    const first = await held(s, asksOf("ExitPlanMode", 100));
     // Sent back in the terminal: no PostToolUse; the model plans again and asks with a new call.
     await post(s.url, call("PreToolUse", 5000, "p2", "ExitPlanMode", { plan: "1. Do it" }));
     await closed(s, first.reply);
-    const second = await held(s, asks("ExitPlanMode", 5100));
+    const second = await held(s, asksOf("ExitPlanMode", 5100));
     expect(await openIds(s)).toEqual([second.card.id]);
+  });
+
+  it("a_pretooluse_from_before_its_sessions_first_listing_pairs_with_its_card_once_listed", async () => {
+    // Breaks if a new terminal session's first ask, whose PreToolUse comes before the 2 s poll lists it, is never paired.
+    const s = await room({ pollMs: 100, unlistedMs: 3000 });
+    await post(s.url, call("PreToolUse", 90, "own", "AskUserQuestion", QUESTIONS, "late"));
+    s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listed("late", CWD)]);
+    await townWhere(s.url, (t) => leadsOf(t).length === 3);
+    const { card, reply } = await held(s, asksOf("AskUserQuestion", 100, "late"));
+    await post(s.url, call("PostToolUse", 200, "sibling", "AskUserQuestion", QUESTIONS, "late"));
+    await sleep(150);
+    expect(await openIds(s)).toEqual([card.id]);
+    await post(s.url, call("PostToolUse", 300, "own", "AskUserQuestion", QUESTIONS, "late"));
+    await closed(s, reply);
+  });
+
+  it("an_unlisted_sessions_open_call_is_forgotten_once_it_stays_unlisted_for_unlistedMs", async () => {
+    // Breaks if the open calls of sessions that are never listed pile up.
+    const s = await room({ pollMs: 100, unlistedMs: 300 });
+    await post(s.url, call("PreToolUse", 90, "own", "AskUserQuestion", QUESTIONS, "late"));
+    await sleep(700);
+    s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listed("late", CWD)]);
+    await townWhere(s.url, (t) => leadsOf(t).length === 3);
+    const { reply } = await held(s, asksOf("AskUserQuestion", 100, "late"));
+    // Unpaired, any PostToolUse of its tool after it is its own.
+    await post(s.url, call("PostToolUse", 200, "sibling", "AskUserQuestion", QUESTIONS, "late"));
+    await closed(s, reply);
   });
 
   for (const forget of ["PostToolUse", "Stop", "SessionStart"] as const) {
@@ -254,6 +280,17 @@ describe("POST /hold + POST /answer: the hook output per answer", () => {
         expect(output).toEqual(allowOf());
       });
     }
+
+    it("an_event_older_than_the_last_mode_seen_does_not_change_restores", async () => {
+      // Breaks if a delayed older event's mode, or one from before plan mode began, becomes the mode Approve sets.
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 20, { tool_name: "Read", permission_mode: "auto" }, BG));
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "acceptEdits" }, BG));
+      await post(s.url, ev("PreToolUse", 30, { tool_name: "Read", permission_mode: "plan" }, BG));
+      await post(s.url, ev("PreToolUse", 25, { tool_name: "Read", permission_mode: "dontAsk" }, BG));
+      const { card } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect(card.restores).toBe("auto");
+    });
 
     it("a_plan_mode_event_never_becomes_the_restore_value", async () => {
       const { card } = await approved(["auto", "plan"]);
@@ -447,7 +484,7 @@ describe("when a card is released", () => {
   });
 
   it("a_card_stays_past_unlistedMs_when_the_last_page_leaves", async () => {
-    // Breaks if a card is dropped for having no page open: nothing blocks the session now, and the card must be there hours later.
+    // Breaks if a card is dropped for having no page open: nothing Funtown holds blocks the session, and the card must be there hours later.
     const s = await start({ pollMs: 100, unlistedMs: 300 });
     s.fake.list([listedBg(BG, CWD)]);
     const page = new AbortController();
@@ -592,6 +629,16 @@ describe("a card's life with the session list and a second copy of its hold", ()
     await held(s, permission(110, "pwd"));
     await held(s, permission(120, "ls", { agent_id: "x1", agent_type: "Explore" }));
     expect(await cardsWhere(s.url, (c) => c.length === 3)).toHaveLength(3);
+  });
+
+  it("a_re_post_after_the_hooks_connection_was_lost_gets_the_cards_first_id_and_at", async () => {
+    // Breaks if a pane showing the card loses it when the hook posts again: the spec keeps the id.
+    const s = await room();
+    const first = await held(s, question(100));
+    first.abort();
+    await cardsWhere(s.url, (c) => c.length === 0);
+    const again = await held(s, question(100));
+    expect(again.card).toMatchObject({ id: first.card.id, at: 100 });
   });
 
   it("a_closing_older_request_of_a_taken_over_card_does_not_drop_it", async () => {

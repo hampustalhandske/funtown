@@ -69,7 +69,7 @@
 .answer-card .picks li.none { color: #a02c2c; font-weight: 500; font-style: italic; }
 .answer-card .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.7rem; }
 .answer-card .act .go { max-width: 100%; padding: 0.35rem 1.1rem; border: 2px solid color-mix(in srgb, var(--send) 70%, #000); border-radius: 0.6rem; background: var(--send); color: #fff;
-  box-shadow: 0 3px 0 color-mix(in srgb, var(--send) 45%, #000); font: inherit; font-size: 1rem; font-weight: 760; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--send) 45%, #000); font: inherit; font-size: 1rem; font-weight: 760; text-align: left; overflow-wrap: anywhere; text-wrap: balance; cursor: pointer; }
 .answer-card .act .go.ring { outline: 3px solid var(--sev); outline-offset: 3px; }
 .answer-card .act .go.ghost { background: #fff; color: var(--ink); border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
 .answer-card .act .go:disabled { opacity: 0.45; cursor: default; }

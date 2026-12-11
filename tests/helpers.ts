@@ -13,7 +13,7 @@ import type { Card, Town } from "../server/types.ts";
 export type Json = Record<string, unknown>;
 
 type Server = Awaited<ReturnType<typeof startServer>> & { fake: FakeClaude };
-type StartOptions = Omit<Parameters<typeof startServer>[0], "port" | "claude">;
+type StartOptions = Omit<Parameters<typeof startServer>[0], "port" | "claude"> & { port?: number };
 const open: Server[] = [];
 const fakes: FakeClaude[] = [];
 const dirs: string[] = [];
@@ -74,7 +74,7 @@ function minimalPage(): string {
 }
 
 /**
- * Starts a server on a free port with a fake `claude` (never the real one), also used as its
+ * Starts a server on a free port (or `port`) with a fake `claude` (never the real one), also used as its
  * `gh` unless one is given, polling every `pollMs` (default 100). `fake.list(...)` steers what it
  * lists, `fake.prs(...)` the PRs; with a long `pollMs`, list on a `fake` passed in, before the
  * start, or the first poll may read the list before it is written. Closed after each test.

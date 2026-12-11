@@ -25,7 +25,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 
 ## Holds
 
-`holds.ts` keeps the cards. Every ask of a listed session (a question, a plan or a permission) arrives as a
+`holds.ts` keeps the cards; `tool-calls.ts` the open tool calls they pair with. Every ask of a listed session (a question, a plan or a permission) arrives as a
 `POST /hold` from the hold hook at PermissionRequest, while the session's own dialog shows, and becomes a card beside
 it: one ask in two places, and the first answer to reach Claude wins. A card answered in Funtown replies 200 with the
 hook's output, which closes the dialog. A dialog answered first leaves the hook waiting and untold, so the card closes
@@ -34,15 +34,16 @@ agent, tool and input) or on its next moved-on event: Stop, SubagentStop, UserPr
 call's PreToolUse over 2 s after the card. Nothing Funtown holds blocks a session. A plan card carries `restores`, the
 session's last mode other than plan, so Approve returns to it (never to `bypassPermissions`).
 
-A hold survives a restart. The server closes without a reply, the hook re-posts the same ask every 2 s, and the card
-comes back with its first time. Known limits: an event lost while the server was down can leave a card up until the
-session's next moved-on event, and cards open at the first `install-server` after this change are lost once, so install
-with no card up.
+A hold survives a lost connection and a restart. The server closes without a reply, the hook re-posts the same ask
+every 2 s, and the card comes back with its first time (and, while the server stayed up, its id). Known limits: an
+event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
+started by an older hold script doesn't re-post, so install with no card up.
 
 `answers.jsonl` gets one line per ask of a listed session: `at` (when it closed), `asked` (when it was carded),
 `session` (`terminal` or `background`), `by` and `reason`. `by` is `funtown`, `terminal` (also `esc then prompt`: the
-hook ended unanswered and the session's next prompt came within 60 s), `elsewhere`, `dropped` (`time limit` after 24 h)
-or `unshown`, an ask whose PermissionRequest never came, so a gap stays visible.
+hook ended unanswered and the session's next prompt came within 60 s after it ended), `elsewhere`, `dropped` (`time limit` after 24 h)
+or `unshown`, an ask whose PermissionRequest never came before its PostToolUse or a moved-on event, so a gap stays
+visible. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
 
 ## In a fork
 

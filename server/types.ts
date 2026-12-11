@@ -151,6 +151,14 @@ export type Level = "low" | "medium" | "high" | "unstated";
 export type Severity = { level: Level; reason: string; source: "rule" | "agent" | "kind" };
 /** What one question of a question card carries: the agent's level for it and the index of its recommended option, or null. */
 export type QuestionRating = { level: Level; pick: number | null };
+/** The modes a plan's approval can put the session back in; `bypassPermissions` is never restored. */
+export const RESTORABLE = ["default", "auto", "acceptEdits", "dontAsk"] as const;
+export type Restorable = (typeof RESTORABLE)[number];
+/** The tools whose call is an ask, by the card kind it makes. */
+export const ASKS = new Map<string, "question" | "plan">([["AskUserQuestion", "question"], ["ExitPlanMode", "plan"]]);
+/** The card kind of a PermissionRequest of `tool`: an ask's, else a permission. */
+export const askKindOf = (tool: string | undefined): Card["kind"] => ASKS.get(tool ?? "") ?? "permission";
+
 /** A held request waiting for the user's answer. */
 export type Card = {
   /** Server-made, unique per start. */
@@ -168,7 +176,7 @@ export type Card = {
   /** On a permission card: the payload's `permission_suggestions` as sent, when it carries a list. */
   suggestions?: unknown[];
   /** On a plan card: the mode (`default`, `auto`, `acceptEdits` or `dontAsk`) the session had before plan mode, which approving sets again; absent when it is unknown or `bypassPermissions`. */
-  restores?: "default" | "auto" | "acceptEdits" | "dontAsk";
+  restores?: Restorable;
   /** The hook's `funtown.at`. */
   at: number;
   /** How serious the card is; on a question card, the several-questions rule over `questions`. */
