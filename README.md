@@ -11,7 +11,7 @@ Early and in progress.
 
 - macOS
 - Node.js 22.18 or later
-- Claude Code 2.1.325 or later (`claude --version`)
+- Claude Code 2.1.345 or later (`claude --version`)
 
 ## Run it
 
@@ -111,9 +111,9 @@ runs a small status line script (`hooks/funtown-status-line.ts`) that sends this
 server the session id, the two usage windows (the share used and when each resets), the
 session's request count and the time the script started, nothing else. It prints only what
 your own status line command prints, if you have one. Each ask of a session you've added adds a line
-to `~/.funtown/answers.jsonl`: where it was answered (on a card in Funtown, in Funtown's own
-terminal, elsewhere, or never shown because it came from a terminal session or no page was
-open), with its kind, how serious it was and whether you asked the Queen for her word.
+to `~/.funtown/answers.jsonl`: when it was asked and closed, where it was answered (on a card in Funtown,
+in a terminal, elsewhere, dropped when its hook ended unanswered, or never shown because Claude Code sent
+no permission request for it), with its kind, how serious it was and whether you asked the Queen for her word.
 
 ## Development
 

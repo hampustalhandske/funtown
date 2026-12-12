@@ -25,7 +25,7 @@ const out = (s) => process.stdout.write(s);
 
 if (argv[0] === "--version") {
   if (fs.existsSync(file("version-fail"))) process.exit(1);
-  out(`${read("version", "2.1.325").trim()} (Claude Code)\n`);
+  out(`${read("version", "2.1.345").trim()} (Claude Code)\n`);
 } else if (argv[0] === "agents" && argv[1] === "--json") {
   if (fs.existsSync(file("list-fail"))) {
     process.stderr.write("agents failed\n");

@@ -21,7 +21,7 @@ it("started_with_a_temp_HOME_it_writes_the_hooks_of_its_checkout_into_HOME_claud
   await e.running();
   const commands = commandsIn(join(e.home, ".claude", "settings.json"));
   expect(commands.filter((c) => c.includes(join(CHECKOUT, "hooks", "funtown-hook.ts"))).length).toBeGreaterThan(0);
-  expect(commands.filter((c) => c.includes(join(CHECKOUT, "hooks", "funtown-hold.ts")))).toHaveLength(2);
+  expect(commands.filter((c) => c.includes(join(CHECKOUT, "hooks", "funtown-hold.ts")))).toHaveLength(1);
   expect(errorLines(e.log)).toEqual([]);
 }, 20_000);
 

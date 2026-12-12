@@ -8,8 +8,12 @@ question until the user answers on a card. Each one exits 0, even when the serve
 - `funtown-hook.ts`: async, runs on every event. It adds the time (`at`) and the terminal (`tty`), which it looks up only on
   SessionStart, UserPromptSubmit and Stop (within 200 ms; every other event posts `tty: null`), and posts the event to
   `/events`. It has 800 ms in all, and logs a failure to the error log instead of failing.
-- `funtown-hold.ts`: sync, up to 2 h, for PermissionRequest, AskUserQuestion and ExitPlanMode. It waits on `/hold` and
-  prints the hook output the server answers with (204 means released).
+- `funtown-hold.ts`: sync, up to 24 h, for PermissionRequest only, which Claude Code fires while a session's own dialog
+  shows, for a permission, a question or a plan alike. It waits on `/hold` and prints the hook output the server answers
+  with (204 means released); printing nothing leaves the dialog standing. Once its request has reached the server, a
+  lost connection (the server restarting) is not an answer: it posts the same event again every 2 s until the server
+  replies. It must stay a hook in the user's `settings.json`: since Claude Code 2.1.345, auto mode ignores approvals
+  from hooks in skills, commands and agents.
 - `funtown-status-line.ts`: the status line of every session, through the user's settings (wrapped by `install.ts`) or a lead's. It posts the session id, the two usage windows and the request count
   to `/events` and prints nothing of its own. Given arguments, it runs them as the user's own command and passes on
   its output.

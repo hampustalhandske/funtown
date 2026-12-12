@@ -72,8 +72,29 @@ _Avoid_: modal, overlay, fullscreen
 A text box or the terminal, where every key is typing and Funtown takes none. Cmd+Esc leaves the
 terminal.
 
+**Dialog**:
+A session's own ask on screen in a terminal, the user's own terminal or an attach (Funtown's own
+terminal for a lead included).
+_Avoid_: prompt (the user's message to Claude)
+
 **Card**:
-One held ask (a question, a plan or a permission) waiting at the Desk.
+One open ask (a question, a plan or a permission) at the Desk, shown beside its session's dialog;
+the first answer, on the card or in the dialog, closes both.
+
+**First answer wins**:
+Claude takes the first answer to reach it, from the card or the dialog, and ignores the other.
+
+**Hold**:
+The hook request a card rides on; it waits for the card's answer and never keeps the dialog from
+showing. It comes back after a server restart.
+_Avoid_: block
+
+**Unshown**:
+An ask of a listed session that never became a card, because no PermissionRequest came for it.
+
+**Answered in the terminal**:
+An answer typed in a dialog, the session's own terminal for a terminal session or Funtown's own for a
+lead, or an Esc followed by the user's own message within a minute; the answers log's `by: terminal`.
 
 **Decision brief**:
 What every card carries: who asks and where, the ask in one line, the goal it serves, the options

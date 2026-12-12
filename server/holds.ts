@@ -5,14 +5,24 @@ import { basename, dirname } from "node:path";
 import type { LogError } from "./errors.ts";
 import { rate } from "./severity.ts";
 import type { HookEvent, TownState } from "./town.ts";
-import type { Card } from "./types.ts";
+import { askKey, askOf, createToolCalls, MOVED_ON, SIBLING_MS } from "./tool-calls.ts";
+import { askKindOf, RESTORABLE, type Card, type Lead, type Restorable } from "./types.ts";
 
 type By = "funtown" | "terminal" | "elsewhere" | "unshown" | "dropped";
+/** One line of the answers log. */
+export type Line = {
+  at: number; asked: number; lead: string; project: string; kind: Card["kind"]; session: Lead["kind"];
+  by: By; reason?: string; severity: Card["severity"]["level"]; source: Card["severity"]["source"]; queen: boolean;
+};
 type Hold = {
   card: Card;
+  /** The card's ask (see `askKey`). */
+  key: string;
   toolUseId: string | undefined;
+  /** The request waiting for the reply: the newest one of the same ask. */
   res: ServerResponse;
-  shown: boolean;
+  /** The kind of the card's session when it was last listed; undefined while it never was, so no card shows. */
+  session: Lead["kind"] | undefined;
   timer?: NodeJS.Timeout;
   /** When input last reached the lead's terminal socket while the card was open. */
   typedAt?: number;
@@ -21,29 +31,23 @@ type Hold = {
 const DENIED = "The user denied this in Funtown.";
 /** How long after input on Funtown's own terminal for its lead a card's close still counts as answered there. */
 const TERMINAL_MS = 10_000;
-/** Events that show a session went on past any request it had open. */
-const MOVED_ON = ["Stop", "SubagentStop", "UserPromptSubmit", "SessionStart"];
+/** The hook's own cap: a hook that ends this long after its card was asked ran out of time. */
+const TIME_LIMIT_MS = 86_400_000;
 
-/** The card kind a held hook payload asks for, or null when Funtown doesn't hold it. */
-function kindOf(event: HookEvent): Card["kind"] | null {
-  const question = event.tool_name === "AskUserQuestion";
-  const plan = event.tool_name === "ExitPlanMode";
-  if (event.hook_event_name === "PreToolUse") return question ? "question" : plan ? "plan" : null;
-  // A permission card's Allow can't carry answers; questions and plans are held at PreToolUse.
-  if (event.hook_event_name === "PermissionRequest") return question || plan ? null : "permission";
-  return null;
-}
+/** The log line of a card whose hook ended unanswered, waiting on its session's prompt; `key` and `id` are the card's, for a re-post. */
+type Wait = { line: Line; key: string; id: string; timer: NodeJS.Timeout };
+
+/** The card kind a held hook payload asks for; null for any event but a PermissionRequest (an old install's PreToolUse hold). */
+const kindOf = (event: HookEvent): Card["kind"] | null => (event.hook_event_name === "PermissionRequest" ? askKindOf(event.tool_name) : null);
+const isRestorable = (mode: string | undefined): mode is Restorable => RESTORABLE.some((m) => m === mode);
 
 /** The hook output for `body` (a POST /answer) on `card`, or null when the body doesn't fit the card's kind. */
 function hookOutput(card: Card, body: Record<string, unknown>): object | null {
   const { decision, answers, feedback } = body;
   if (decision !== "allow" && decision !== "deny") return null;
   const allow = decision === "allow";
-  const preToolUse = (out: object) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", ...out } });
-  if (card.kind === "permission") {
-    const verdict = allow ? { behavior: "allow" } : { behavior: "deny", message: DENIED };
-    return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: verdict } };
-  }
+  const verdict = (decision: object) => ({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+  if (card.kind === "permission") return verdict(allow ? { behavior: "allow" } : { behavior: "deny", message: DENIED });
   if (card.kind === "question") {
     if (!allow) return null;
     const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question?: unknown }[]) : [];
@@ -55,41 +59,38 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
       if (typeof given !== "string" || !given) return null;
       picked[text] = given;
     }
-    return preToolUse({ permissionDecision: "allow", updatedInput: { ...card.input, answers: picked } });
+    return verdict({ behavior: "allow", updatedInput: { ...card.input, answers: picked } });
   }
-  if (allow) return preToolUse({ permissionDecision: "allow", updatedInput: card.input });
+  if (allow) {
+    const restore = card.restores ? { updatedPermissions: [{ type: "setMode", mode: card.restores, destination: "session" }] } : {};
+    return verdict({ behavior: "allow", updatedInput: card.input, ...restore });
+  }
   if (feedback !== undefined && typeof feedback !== "string") return null;
-  return preToolUse({ permissionDecision: "deny", permissionDecisionReason: feedback?.trim() || "Keep planning." });
+  return verdict({ behavior: "deny", message: feedback?.trim() || "Keep planning." });
 }
 
 /**
- * Held hook requests (`POST /hold`), each one a card once its session is listed. A hold is
- * replied to when its card closes: 200 with the hook output when answered in Funtown, 204
- * when released. Releases: a later event of the same agent (`event`), the lead leaving the
- * list (`refresh`), no listing within `unlistedMs`, or no page for `unlistedMs` (`pages`).
- * Every ask of a listed lead appends one line to `answerLog`, when given: `{ at, lead,
- * project, kind, by, severity, source, queen }` once its card closes, or at once for an ask
- * that was never carded (`by` "unshown", with a `reason`: a terminal lead's question or plan,
- * or no page open). A card released as answered elsewhere within TERMINAL_MS after input to
- * its lead on a `/term` socket (`typed`) is logged `terminal`. `asked` says whether the
- * Queen's word was asked for a card. `changed` runs whenever the open cards change.
+ * Held hook requests (`POST /hold`): each PermissionRequest is a card once its session is listed,
+ * replied 200 with the hook output when answered in Funtown and 204 when released; any other
+ * event's hold gets 204 at once. The rules (pairing, moved-on events, take-over, restart, the
+ * Esc-then-prompt window) are server/README.md's Holds and CLAUDE.md's Contracts. Every ask of a
+ * listed session appends one line to `answerLog`, when given; `asked` says whether the Queen's
+ * word was asked for a card, `promptMs` (60 s) is the Esc-then-prompt window, and `changed`
+ * runs whenever the open cards change.
  */
 export function createHolds(
   town: TownState,
-  opts: { unlistedMs: number; answerLog?: string; asked: (card: Card) => boolean; logError: LogError; changed: () => void },
+  opts: { unlistedMs: number; promptMs?: number; answerLog?: string; asked: (card: Card) => boolean; logError: LogError; changed: () => void },
 ) {
-  const { unlistedMs, answerLog, asked, logError, changed } = opts;
+  const { unlistedMs, promptMs = 60_000, answerLog, asked, logError, changed } = opts;
   const holds = new Map<string, Hold>();
-  // when the last page left (or the server started), or null while a page is open
-  let noPageSince: number | null = Date.now();
-  let noPageTimer: NodeJS.Timeout | undefined;
+  // lines of cards whose hook ended unanswered, waiting for the session's prompt
+  const waiting = new Set<Wait>();
+  // each listed session's last permission_mode other than "plan", and the `at` of its newest event with any mode
+  const modes = new Map<string, { mode?: string; at: number }>();
 
-  const log = (card: Card, by: By, reason?: "terminal session" | "no page") => {
+  const write = (line: Line) => {
     if (!answerLog) return;
-    const line = {
-      at: Date.now(), lead: card.lead, project: basename(card.cwd), kind: card.kind, by, ...(reason && { reason }),
-      severity: card.severity.level, source: card.severity.source, queen: asked(card),
-    };
     try {
       mkdirSync(dirname(answerLog), { recursive: true });
       appendFileSync(answerLog, `${JSON.stringify(line)}\n`);
@@ -97,12 +98,17 @@ export function createHolds(
       logError("answer log", err);
     }
   };
+  const calls = createToolCalls(town, { unlistedMs, write });
+  /** The line for `card` closing now by `by`; `session` is its session's kind now, else `last`, when it was last listed. */
+  const lineOf = (card: Card, by: By, last: Lead["kind"]): Line => ({
+    at: Date.now(), asked: card.at, lead: card.lead, project: basename(card.cwd), kind: card.kind, session: town.lead(card.lead)?.kind ?? last, by,
+    severity: card.severity.level, source: card.severity.source, queen: asked(card),
+  });
 
-  /** Closes `hold`: replies 200 with `output` or 204 without, logs `by` when it was a card; resolves once the reply is sent. */
-  const close = (hold: Hold, by: By, output?: object): Promise<void> => {
+  /** Ends `hold`'s request: 200 with `output` or 204 without, with no log line; resolves once the reply is sent. */
+  const release = (hold: Hold, output?: object): Promise<void> => {
     holds.delete(hold.card.id);
     clearTimeout(hold.timer);
-    if (hold.shown) log(hold.card, by);
     changed();
     return new Promise((resolve) => {
       hold.res.once("close", resolve);
@@ -111,12 +117,33 @@ export function createHolds(
       else hold.res.writeHead(204).end(resolve);
     });
   };
-  const releaseAll = () => {
-    for (const hold of holds.values()) void close(hold, "elsewhere");
+  /** Closes `hold` as `release` does and logs it `by` when its card was shown. */
+  const close = (hold: Hold, by: By, output?: object): Promise<void> => {
+    if (hold.session) write(lineOf(hold.card, by, hold.session));
+    return release(hold, output);
   };
-  const noPage = () => noPageSince !== null && Date.now() - noPageSince >= unlistedMs;
-  const startNoPageTimer = () => (noPageTimer = setTimeout(releaseAll, unlistedMs));
-  startNoPageTimer();
+
+  const drop = (wait: Wait) => {
+    waiting.delete(wait);
+    clearTimeout(wait.timer);
+  };
+  /** Writes a waiting line: `terminal` for a prompt, else `dropped`, with `time limit` when the hook ended that late. */
+  const settle = (wait: Wait, prompted: boolean) => {
+    drop(wait);
+    const { line } = wait;
+    const reason = prompted ? "esc then prompt" : line.at - line.asked >= TIME_LIMIT_MS ? "time limit" : undefined;
+    write({ ...line, by: prompted ? "terminal" : "dropped", ...(reason ? { reason } : {}) });
+  };
+
+  /** When `res`, `hold`'s current request, closes before the card does: the card goes at once, its line waits `promptMs` for the session's prompt. */
+  const watch = (hold: Hold, res: ServerResponse) =>
+    res.on("close", () => {
+      if (hold.res !== res || holds.get(hold.card.id) !== hold) return;
+      void release(hold);
+      if (!hold.session) return;
+      const wait: Wait = { line: lineOf(hold.card, "dropped", hold.session), key: hold.key, id: hold.card.id, timer: setTimeout(() => settle(wait, false), promptMs) };
+      waiting.add(wait);
+    });
 
   return {
     /** Holds `event` (a parsed `/hold` body) until its card closes, or replies 204 at once when it isn't held. */
@@ -128,74 +155,99 @@ export function createHolds(
         res.writeHead(204).end();
         return;
       }
-      const input = event.tool_input;
-      const made = {
-        id: randomUUID(),
-        lead: sid,
-        agent: event.agent_id ?? null,
-        kind,
-        tool: event.tool_name ?? "",
-        input: typeof input === "object" && input !== null ? input : {},
-        cwd: typeof event.cwd === "string" ? event.cwd : "",
-        at: typeof event.funtown?.at === "number" ? event.funtown.at : Date.now(),
-      };
-      const suggestions = Array.isArray(event.permission_suggestions) ? { suggestions: event.permission_suggestions } : {};
-      const card: Card = { ...made, ...suggestions, ...rate(made) };
-      const unshown = kind !== "permission" && lead?.kind === "terminal" ? "terminal session" : noPage() ? "no page" : null;
-      if (unshown) {
-        if (lead) log(card, "unshown", unshown);
-        res.writeHead(204).end();
+      const ask = askOf(event, sid);
+      const key = askKey(ask);
+      const at = typeof event.funtown?.at === "number" ? event.funtown.at : Date.now();
+      // A re-post of an ask whose hook lost its connection is that ask, not a drop: it takes the card's id and cancels its waiting line.
+      let id: string = randomUUID();
+      for (const wait of waiting) {
+        if (wait.key !== key || wait.line.asked !== at) continue;
+        drop(wait);
+        id = wait.id;
+      }
+      const same = [...holds.values()].find((h) => h.key === key);
+      if (same) {
+        // The older request ends first, so its closing socket finds the card no longer its own.
+        const older = same.res;
+        same.res = res;
+        older.writeHead(204).end();
+        watch(same, res);
         return;
       }
-      const hold: Hold = { card, toolUseId: event.tool_use_id, res, shown: lead !== undefined };
-      if (!lead) hold.timer = setTimeout(() => void close(hold, "elsewhere"), unlistedMs);
+      const made = { id, lead: sid, agent: ask.agent, kind, tool: ask.tool, input: ask.input, cwd: typeof event.cwd === "string" ? event.cwd : "", at };
+      const suggestions = Array.isArray(event.permission_suggestions) ? { suggestions: event.permission_suggestions } : {};
+      const mode = modes.get(sid)?.mode;
+      const restores = kind === "plan" && isRestorable(mode) ? { restores: mode } : {};
+      const card: Card = { ...made, ...suggestions, ...restores, ...rate(made) };
+      const hold: Hold = { card, key, toolUseId: calls.pair(key, event.tool_use_id), res, session: lead?.kind };
+      if (!lead) hold.timer = setTimeout(() => void release(hold), unlistedMs);
       holds.set(card.id, hold);
-      res.on("close", () => {
-        if (holds.get(card.id) === hold) void close(hold, "dropped");
-      });
+      watch(hold, res);
       changed();
     },
 
     /** Answers the card `body.card` from a POST /answer body; gives 204 once the hold has its reply, 404 or 400. */
     async answer(body: Record<string, unknown>): Promise<204 | 400 | 404> {
       const hold = typeof body.card === "string" ? holds.get(body.card) : undefined;
-      if (!hold?.shown) return 404;
+      if (!hold?.session) return 404;
       const output = hookOutput(hold.card, body);
       if (!output) return 400;
       await close(hold, "funtown", output);
       return 204;
     },
 
-    /** Releases the holds an applied hook event shows were answered elsewhere. */
+    /**
+     * Notes the tool calls a hook event opens or ends, pairs cards with them, and releases the
+     * holds it shows were answered elsewhere. Takes stale events too: a PreToolUse posted after
+     * its card still pairs, and each rule compares the event's own `at`.
+     */
     event(event: HookEvent): void {
       const at = event.funtown?.at;
       const name = event.hook_event_name;
-      if (typeof at !== "number" || !name) return;
+      const sid = event.session_id;
+      // A ghost agent's event (an agent_id with an empty agent_type) is ignored here as in the town.
+      if (typeof at !== "number" || !name || typeof sid !== "string" || (event.agent_id !== undefined && event.agent_type === "")) return;
+      const ask = askOf(event, sid);
+      const { agent } = ask;
+      if (name === "UserPromptSubmit") {
+        for (const wait of waiting) if (wait.line.lead === sid && at >= wait.line.at && at - wait.line.at <= promptMs) settle(wait, true);
+      }
+      // Only an event newer than the last one with a mode moves it, so a late post can't restore an older mode.
+      const mode = event.permission_mode;
+      const last = modes.get(sid);
+      if (typeof mode === "string" && town.lead(sid) && (!last || at > last.at)) modes.set(sid, { mode: mode === "plan" ? last?.mode : mode, at });
+      calls.event(event, ask, at);
+      const id = event.tool_use_id;
+      const key = askKey(ask);
       for (const hold of holds.values()) {
-        const { card, toolUseId } = hold;
-        if (card.lead !== event.session_id || card.agent !== (event.agent_id ?? null) || at <= card.at) continue;
-        // A PermissionRequest carries no tool_use_id, so its own tool call is matched by tool and input.
-        const own = toolUseId !== undefined
-          ? event.tool_use_id === toolUseId
-          : event.tool_name === card.tool && JSON.stringify(event.tool_input) === JSON.stringify(card.input);
-        // Moved past the card: its own tool ran, a new call started, or the turn ended. A parallel
-        // sibling's PostToolUse proves nothing.
-        const moved = name === "PostToolUse" ? own : name === "PreToolUse" ? !own : MOVED_ON.includes(name);
-        if (moved) void close(hold, hold.typedAt !== undefined && Date.now() - hold.typedAt <= TERMINAL_MS ? "terminal" : "elsewhere");
+        const { card } = hold;
+        if (card.lead !== sid || card.agent !== agent) continue;
+        const same = key === hold.key;
+        if (name === "PreToolUse" && hold.toolUseId === undefined && same && id) {
+          hold.toolUseId = calls.pair(key, id);
+          continue;
+        }
+        if (at <= card.at) continue;
+        const paired = hold.toolUseId !== undefined;
+        let moved: boolean;
+        if (name === "PreToolUse") moved = !(paired ? id === hold.toolUseId : same) && at - card.at > SIBLING_MS;
+        // A session shows one question or plan at a time, so an unpaired one's tool finishing is its own.
+        else if (name === "PostToolUse") moved = paired ? id === hold.toolUseId : card.kind === "permission" ? same : event.tool_name === card.tool;
+        else moved = MOVED_ON.includes(name);
+        const typed = hold.typedAt !== undefined && Date.now() - hold.typedAt <= TERMINAL_MS;
+        if (moved) void close(hold, town.lead(sid)?.kind === "terminal" || typed ? "terminal" : "elsewhere");
       }
     },
 
     /** Matches holds to the current list: a newly listed lead's hold becomes a card, a gone lead's card is released. */
     refresh(): void {
+      calls.refresh();
+      for (const session of modes.keys()) if (!town.lead(session)) modes.delete(session);
       for (const hold of holds.values()) {
         const lead = town.lead(hold.card.lead);
-        if (hold.shown && !lead) void close(hold, "elsewhere");
-        else if (!hold.shown && lead?.kind === "terminal" && hold.card.kind !== "permission") {
-          log(hold.card, "unshown", "terminal session");
-          void close(hold, "elsewhere");
-        }
-        else if (!hold.shown && lead) {
-          hold.shown = true;
+        if (hold.session && !lead) void close(hold, "elsewhere");
+        else if (!hold.session && lead) {
+          hold.session = lead.kind;
           clearTimeout(hold.timer);
           changed();
         }
@@ -204,29 +256,26 @@ export function createHolds(
 
     /** Notes that input reached `lead`'s terminal socket: its open cards may be answered there. */
     typed(lead: string): void {
-      for (const hold of holds.values()) if (hold.shown && hold.card.lead === lead) hold.typedAt = Date.now();
-    },
-
-    /** Tells the holds how many pages are open; with none for `unlistedMs`, every hold is released. */
-    pages(open: number): void {
-      if (open > 0) {
-        clearTimeout(noPageTimer);
-        noPageSince = null;
-      } else if (noPageSince === null) {
-        noPageSince = Date.now();
-        startNoPageTimer();
-      }
+      for (const hold of holds.values()) if (hold.session && hold.card.lead === lead) hold.typedAt = Date.now();
     },
 
     /** The open cards, oldest first. */
     cards(): Card[] {
-      return [...holds.values()].filter((h) => h.shown).map((h) => h.card).sort((a, b) => a.at - b.at);
+      return [...holds.values()].filter((h) => h.session).map((h) => h.card).sort((a, b) => a.at - b.at);
     },
 
-    /** Releases every hold and stops the timers. */
+    /**
+     * Ends every hold without a reply (its socket is destroyed, so its hook re-posts to the next
+     * server) and logs nothing for it, then writes the waiting lines as they stand.
+     */
     close(): void {
-      clearTimeout(noPageTimer);
-      releaseAll();
+      for (const hold of [...holds.values()]) {
+        // Gone from `holds` first, so the closing socket finds the card no longer its own.
+        holds.delete(hold.card.id);
+        clearTimeout(hold.timer);
+        hold.res.destroy();
+      }
+      for (const wait of waiting) settle(wait, false);
     },
   };
 }

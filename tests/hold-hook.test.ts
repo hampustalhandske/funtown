@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { errorLines, realDir, refusedUrl, runScript } from "./helpers.ts";
+import { errorLines, realDir, refusedUrl, runScript, until } from "./helpers.ts";
+import { freePort } from "./ports.ts";
 
 const HOLD = resolve(import.meta.dirname, "../hooks/funtown-hold.ts");
 const event = {
@@ -67,13 +68,67 @@ it("hold_hook_prints_nothing_exits_0_at_once_and_logs_nothing_when_no_server_is_
   expect(r.ms).toBeLessThan(2000);
 });
 
-it("hold_hook_prints_nothing_exits_0_and_logs_post_hold_when_the_server_drops_the_connection", async () => {
-  server = createServer((req) => req.socket.destroy());
-  await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
-  const r = await runScript(HOLD, `http://127.0.0.1:${(server.address() as { port: number }).port}`, input);
+/** A server on `port` that destroys the first `drops` requests, then answers `status` and `body`; records each body. */
+async function flaky(port: number, drops: number, status: number, body: string) {
+  const bodies: string[] = [];
+  const srv = createServer((req, res) => {
+    let b = "";
+    req.on("data", (c) => (b += c));
+    req.on("end", () => {
+      bodies.push(b);
+      if (bodies.length <= drops) return req.socket.destroy();
+      res.statusCode = status;
+      res.end(body);
+    });
+  });
+  await new Promise<void>((r) => srv.listen(port, "127.0.0.1", r));
+  server = srv;
+  return { bodies, srv };
+}
+
+it("hold_hook_posts_the_same_body_again_every_2_seconds_after_a_reset_until_the_server_replies_and_logs_nothing", async () => {
+  // Catches a hook that gives up on a lost connection (the ask is lost with the restart) or re-posts with a new funtown.at.
+  const reply = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}';
+  const port = await freePort();
+  const s = await flaky(port, 2, 200, reply);
+  const r = await runScript(HOLD, `http://127.0.0.1:${port}`, input);
+  expect(r).toMatchObject({ code: 0, out: reply, lines: [] });
+  expect(s.bodies).toHaveLength(3);
+  expect(new Set(s.bodies).size).toBe(1);
+  expect(r.ms).toBeGreaterThanOrEqual(3900);
+}, 15_000);
+
+it("hold_hook_exits_at_once_on_a_204_after_a_reset_and_prints_nothing", async () => {
+  const port = await freePort();
+  const s = await flaky(port, 1, 204, "");
+  const r = await runScript(HOLD, `http://127.0.0.1:${port}`, input);
+  expect(r).toMatchObject({ code: 0, out: "", lines: [] });
+  expect(s.bodies).toHaveLength(2);
+}, 15_000);
+
+it("hold_hook_logs_and_exits_on_a_5xx_after_a_reset", async () => {
+  const port = await freePort();
+  await flaky(port, 1, 500, "no");
+  const r = await runScript(HOLD, `http://127.0.0.1:${port}`, input);
   expect(r).toMatchObject({ code: 0, out: "" });
   expect(r.lines).toEqual([expect.objectContaining({ source: "hold", step: "post /hold" })]);
-});
+  expect(r.lines[0].message).toContain("500");
+}, 15_000);
+
+it("hold_hook_keeps_trying_while_the_server_refuses_after_having_once_reached_it", async () => {
+  // Catches a hook that treats the refusal of a restarting server as "Funtown isn't running" and exits, losing the ask.
+  const port = await freePort();
+  const first = await flaky(port, 1, 200, "unused");
+  const reply = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny"}}}';
+  const hook = runScript(HOLD, `http://127.0.0.1:${port}`, input);
+  await until(() => first.bodies.length === 1);
+  first.srv.close(); // refuses from here on
+  await new Promise((r) => setTimeout(r, 2500)); // past one refused retry
+  const second = await flaky(port, 0, 200, reply);
+  const r = await hook;
+  expect(r).toMatchObject({ code: 0, out: reply, lines: [] });
+  expect(second.bodies).toEqual(first.bodies);
+}, 15_000);
 
 it.each(["made-up {", "\"made-up\""])("hold_hook_prints_nothing_exits_0_logs_a_fixed_read_event_line_and_posts_nothing_when_stdin_is_%s", async (text) => {
   // Catches input that is not a JSON object stopping the hook (Claude would show no dialog), being posted on, or getting anything but a fixed log line.

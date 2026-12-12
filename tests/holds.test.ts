@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere, type Json } from "./helpers.ts";
 
@@ -5,10 +8,10 @@ const BG = "bg111111-0000-4000-8000-000000000000";
 
 const permission = (at: number, command = "rm -rf build", extra: Json = {}) =>
   ev("PermissionRequest", at, { tool_name: "Bash", tool_input: { command }, ...extra });
-const question = (at: number, extra: Json = {}) =>
-  ev("PreToolUse", at, { tool_name: "AskUserQuestion", tool_use_id: "tu1", tool_input: QUESTIONS, ...extra }, BG);
-const plan = (at: number) =>
-  ev("PreToolUse", at, { tool_name: "ExitPlanMode", tool_use_id: "tu2", tool_input: { plan: "1. Do it" } }, BG);
+/** A PermissionRequest hold of AskUserQuestion or ExitPlanMode from `session`, as Claude Code sends it while the dialog shows (no tool_use_id). */
+const asksOf = (tool: "AskUserQuestion" | "ExitPlanMode", at: number, session = BG, extra: Json = {}) =>
+  ev("PermissionRequest", at, { tool_name: tool, tool_input: tool === "AskUserQuestion" ? QUESTIONS : { plan: "1. Do it" }, ...extra }, session);
+const question = (at: number, extra: Json = {}) => asksOf("AskUserQuestion", at, BG, extra);
 const QUESTIONS = {
   questions: [
     { question: "Which db?", header: "DB", multiSelect: false, options: [{ label: "Postgres", description: "" }, { label: "SQLite", description: "" }] },
@@ -29,6 +32,151 @@ async function room(opts: Parameters<typeof start>[0] = {}) {
 type S = Awaited<ReturnType<typeof room>>;
 const answer = (s: S, body: Json, headers: Record<string, string> = { origin: s.url, "x-funtown-token": s.token }) =>
   fetch(`${s.url}/answer`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+/** A PreToolUse or PostToolUse event of call `id` from `session`. */
+const call = (name: "PreToolUse" | "PostToolUse", at: number, id: string, tool: string, input: Json, session = BG) =>
+  ev(name, at, { tool_name: tool, tool_use_id: id, tool_input: input }, session);
+const openIds = async (s: { url: string }) => (await cardsWhere(s.url, () => true)).map((c) => c.id);
+/** Waits until no card is open and checks the hold got its 204. */
+const closed = async (s: { url: string }, reply: Promise<Response>) => {
+  await cardsWhere(s.url, (c) => c.length === 0);
+  expect((await reply).status).toBe(204);
+};
+
+describe("a card paired with its tool call", () => {
+  const SHAPES = [
+    ["AskUserQuestion", QUESTIONS, { ...QUESTIONS, answers: { "Which db?": "Postgres", "Which extras?": "A" } }],
+    ["ExitPlanMode", { plan: "1. Do it" }, {}],
+  ] as const;
+
+  for (const [tool, input, after] of SHAPES) {
+    it(`a_${tool}_card_paired_by_its_pretooluse_before_it_closes_only_on_the_posttooluse_with_its_id`, async () => {
+      // Breaks if a terminal-answered question or plan leaves its card up (the PostToolUse's input differs),
+      // or if the pairing is lost and any PostToolUse of the tool closes it.
+      const s = await room();
+      await post(s.url, call("PreToolUse", 90, "own", tool, input));
+      const { card, reply } = await held(s, asksOf(tool, 100));
+      expect(card.kind).toBe(tool === "AskUserQuestion" ? "question" : "plan");
+      await post(s.url, call("PostToolUse", 200, "sibling", tool, after));
+      await sleep(150);
+      expect(await openIds(s)).toEqual([card.id]);
+      await post(s.url, call("PostToolUse", 300, "own", tool, after));
+      await closed(s, reply);
+    });
+
+    it(`a_${tool}_card_pairs_with_its_pretooluse_arriving_after_it`, async () => {
+      // The PreToolUse's post can reach the server after the card and after the PermissionRequest's own event.
+      const s = await room();
+      await post(s.url, asksOf(tool, 100));
+      const { card, reply } = await held(s, asksOf(tool, 100));
+      await post(s.url, call("PreToolUse", 90, "own", tool, input));
+      await post(s.url, call("PostToolUse", 200, "sibling", tool, after));
+      await sleep(150);
+      expect(await openIds(s)).toEqual([card.id]);
+      await post(s.url, call("PostToolUse", 300, "own", tool, after));
+      await closed(s, reply);
+    });
+
+    it(`an_unpaired_${tool}_card_closes_on_a_posttooluse_of_the_same_tool_after_it`, async () => {
+      const s = await room();
+      const { card, reply } = await held(s, asksOf(tool, 100));
+      await post(s.url, call("PostToolUse", 50, "old", tool, after));
+      await post(s.url, call("PostToolUse", 200, "x", "Read", { file_path: "/a" }));
+      await sleep(150);
+      expect(await openIds(s)).toEqual([card.id]);
+      await post(s.url, call("PostToolUse", 300, "x", tool, after));
+      await closed(s, reply);
+    });
+  }
+
+  it("a_permission_card_paired_by_id_stays_for_its_own_pretooluse_and_a_same_input_sibling_and_closes_on_its_posttooluse", async () => {
+    const s = await room();
+    const npm = { command: "npm test" };
+    await post(s.url, call("PreToolUse", 90, "own", "Bash", npm, "s1"));
+    const { card, reply } = await held(s, permission(100, "npm test"));
+    await post(s.url, call("PreToolUse", 2500, "own", "Bash", npm, "s1"));
+    await post(s.url, call("PostToolUse", 2600, "sibling", "Bash", npm, "s1"));
+    await sleep(150);
+    expect(await openIds(s)).toEqual([card.id]);
+    await post(s.url, call("PostToolUse", 2700, "own", "Bash", npm, "s1"));
+    await closed(s, reply);
+  });
+
+  it("a_siblings_pretooluse_within_2s_leaves_each_shape_open_and_one_after_2s_closes_it", async () => {
+    // Gate check 5 saw a sibling's PreToolUse 76 ms after the ask; a call after the user acted comes seconds later.
+    const s = await room();
+    const shapes: [string, Json, string][] = [
+      ["question", asksOf("AskUserQuestion", 100), BG],
+      ["plan", asksOf("ExitPlanMode", 100), BG],
+      ["permission", permission(100), "s1"],
+    ];
+    for (const [what, payload, session] of shapes) {
+      const { card, reply } = await held(s, payload);
+      await post(s.url, call("PreToolUse", 2100, `read-${what}`, "Read", { file_path: "/a" }, session));
+      await post(s.url, call("PostToolUse", 2100, `read-${what}`, "Read", { file_path: "/a" }, session));
+      await sleep(150);
+      expect(await openIds(s), what).toEqual([card.id]);
+      await post(s.url, call("PreToolUse", 2101, `next-${what}`, "Read", { file_path: "/b" }, session));
+      await closed(s, reply);
+    }
+  });
+
+  it("a_plan_sent_back_in_the_terminal_is_closed_by_the_next_plans_pretooluse_so_two_plan_cards_are_never_up", async () => {
+    const s = await room();
+    await post(s.url, call("PreToolUse", 90, "p1", "ExitPlanMode", { plan: "1. Do it" }));
+    const first = await held(s, asksOf("ExitPlanMode", 100));
+    // Sent back in the terminal: no PostToolUse; the model plans again and asks with a new call.
+    await post(s.url, call("PreToolUse", 5000, "p2", "ExitPlanMode", { plan: "1. Do it" }));
+    await closed(s, first.reply);
+    const second = await held(s, asksOf("ExitPlanMode", 5100));
+    expect(await openIds(s)).toEqual([second.card.id]);
+  });
+
+  it("a_pretooluse_from_before_its_sessions_first_listing_pairs_with_its_card_once_listed", async () => {
+    // Breaks if a new terminal session's first ask, whose PreToolUse comes before the 2 s poll lists it, is never paired.
+    const s = await room({ pollMs: 100, unlistedMs: 3000 });
+    await post(s.url, call("PreToolUse", 90, "own", "AskUserQuestion", QUESTIONS, "late"));
+    s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listed("late", CWD)]);
+    await townWhere(s.url, (t) => leadsOf(t).length === 3);
+    const { card, reply } = await held(s, asksOf("AskUserQuestion", 100, "late"));
+    await post(s.url, call("PostToolUse", 200, "sibling", "AskUserQuestion", QUESTIONS, "late"));
+    await sleep(150);
+    expect(await openIds(s)).toEqual([card.id]);
+    await post(s.url, call("PostToolUse", 300, "own", "AskUserQuestion", QUESTIONS, "late"));
+    await closed(s, reply);
+  });
+
+  it("an_unlisted_sessions_open_call_is_forgotten_once_it_stays_unlisted_for_unlistedMs", async () => {
+    // Breaks if the open calls of sessions that are never listed pile up.
+    const s = await room({ pollMs: 100, unlistedMs: 300 });
+    await post(s.url, call("PreToolUse", 90, "own", "AskUserQuestion", QUESTIONS, "late"));
+    await sleep(700);
+    s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listed("late", CWD)]);
+    await townWhere(s.url, (t) => leadsOf(t).length === 3);
+    const { reply } = await held(s, asksOf("AskUserQuestion", 100, "late"));
+    // Unpaired, any PostToolUse of its tool after it is its own.
+    await post(s.url, call("PostToolUse", 200, "sibling", "AskUserQuestion", QUESTIONS, "late"));
+    await closed(s, reply);
+  });
+
+  for (const forget of ["PostToolUse", "Stop", "SessionStart"] as const) {
+    it(`an_open_call_is_forgotten_at_its_session_${forget}_so_a_later_card_with_the_same_input_is_not_paired_with_it`, async () => {
+      const s = await room();
+      const npm = { command: "npm test" };
+      await post(s.url, call("PreToolUse", 50, "old", "Bash", npm, "s1"));
+      if (forget === "PostToolUse") await post(s.url, call("PostToolUse", 60, "old", "Bash", npm, "s1"));
+      else await post(s.url, ev(forget, 60, forget === "SessionStart" ? { source: "resume" } : {}));
+      const { card, reply } = await held(s, permission(100, "npm test"));
+      await post(s.url, call("PreToolUse", 110, "new", "Bash", npm, "s1"));
+      // Paired with "new", the old call's late PostToolUse is a sibling's.
+      await post(s.url, call("PostToolUse", 200, "old", "Bash", npm, "s1"));
+      await sleep(150);
+      expect(await openIds(s)).toEqual([card.id]);
+      await post(s.url, call("PostToolUse", 300, "new", "Bash", npm, "s1"));
+      await closed(s, reply);
+    });
+  }
+});
 
 describe("POST /hold + POST /answer: the hook output per answer", () => {
   it("a_permission_card_carries_the_payload_and_allow_replies_with_the_exact_allow_output", async () => {
@@ -66,34 +214,132 @@ describe("POST /hold + POST /answer: the hook output per answer", () => {
     expect(card.agent).toBe("x1");
   });
 
-  it("a_question_reply_puts_the_answers_into_the_tool_input_and_allows", async () => {
-    const s = await room();
-    const { card, reply } = await held(s, question(100));
-    expect(card).toMatchObject({ lead: BG, kind: "question", tool: "AskUserQuestion", input: QUESTIONS });
-    const answers = { "Which db?": "Postgres", "Which extras?": "A, B" };
-    expect((await answer(s, { card: card.id, decision: "allow", answers })).status).toBe(204);
-    expect(await (await reply).json()).toEqual({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...QUESTIONS, answers } },
+  for (const [who, session] of [["a_terminal_session", "s1"], ["a_background_lead", BG]] as const) {
+    it(`${who}s_question_is_carded_at_permissionrequest_and_the_answers_go_into_the_tool_input_of_an_allow`, async () => {
+      // Breaks if a question still waits for PreToolUse, or its answers reach the dialog by the wrong output.
+      const s = await room();
+      const { card, reply } = await held(s, asksOf("AskUserQuestion", 100, session));
+      expect(card).toMatchObject({ lead: session, kind: "question", tool: "AskUserQuestion", input: QUESTIONS });
+      const answers = { "Which db?": "Postgres", "Which extras?": "A, B" };
+      expect((await answer(s, { card: card.id, decision: "allow", answers })).status).toBe(204);
+      expect(await (await reply).json()).toEqual({
+        hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { ...QUESTIONS, answers } } },
+      });
+    });
+
+    it(`${who}s_plan_is_carded_at_permissionrequest_approve_allows_with_the_input_and_keep_denies_with_the_feedback_or_keep_planning`, async () => {
+      const s = await room();
+      const first = await held(s, asksOf("ExitPlanMode", 100, session));
+      expect(first.card).toMatchObject({ lead: session, kind: "plan", tool: "ExitPlanMode", input: { plan: "1. Do it" } });
+      expect((await answer(s, { card: first.card.id, decision: "allow" })).status).toBe(204);
+      expect(await (await first.reply).json()).toEqual({
+        hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { plan: "1. Do it" } } },
+      });
+
+      const keep = async (body: Json) => {
+        const h = await held(s, asksOf("ExitPlanMode", 200, session));
+        expect((await answer(s, { card: h.card.id, decision: "deny", ...body })).status).toBe(204);
+        return h.reply.then((r) => r.json());
+      };
+      const out = (message: string) => ({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message } } });
+      expect(await keep({ feedback: "Split step 1" })).toEqual(out("Split step 1"));
+      expect(await keep({})).toEqual(out("Keep planning."));
+    });
+  }
+
+  describe("a plan card's restores", () => {
+    const allowOf = (updatedPermissions?: object[]) => ({
+      hookSpecificOutput: {
+        hookEventName: "PermissionRequest",
+        decision: { behavior: "allow", updatedInput: { plan: "1. Do it" }, ...(updatedPermissions ? { updatedPermissions } : {}) },
+      },
+    });
+    /** Posts `modes` as events of `session` in order, then holds its plan; gives the card and the approve output. */
+    const approved = async (modes: string[], session = BG) => {
+      const s = await room();
+      let at = 10;
+      for (const permission_mode of modes) await post(s.url, ev("PreToolUse", at++, { tool_name: "Read", permission_mode }, session));
+      const { card, reply } = await held(s, asksOf("ExitPlanMode", 100, session, { permission_mode: "plan" }));
+      expect((await answer(s, { card: card.id, decision: "allow", restores: "bypassPermissions" })).status).toBe(204);
+      return { s, card, output: await (await reply).json() };
+    };
+
+    for (const mode of ["default", "auto", "acceptEdits", "dontAsk"]) {
+      it(`a_plan_card_after_mode_${mode}_restores_it_and_approve_sets_the_mode`, async () => {
+        // Breaks if an approved plan leaves the session in the wrong mode, or the mode comes from the page's body.
+        const { card, output } = await approved([mode]);
+        expect(card.restores).toBe(mode);
+        expect(output).toEqual(allowOf([{ type: "setMode", mode, destination: "session" }]));
+      });
+    }
+
+    for (const [name, modes] of [["bypassPermissions", ["bypassPermissions"]], ["an_unknown_mode", ["turbo"]], ["no_mode_seen", []]] as const) {
+      it(`a_plan_card_after_${name}_has_no_restores_and_approve_is_a_plain_allow`, async () => {
+        const { card, output } = await approved([...modes]);
+        expect(card.restores).toBeUndefined();
+        expect(output).toEqual(allowOf());
+      });
+    }
+
+    it("an_event_older_than_the_last_mode_seen_does_not_change_restores", async () => {
+      // Breaks if a delayed older event's mode, or one from before plan mode began, becomes the mode Approve sets.
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 20, { tool_name: "Read", permission_mode: "auto" }, BG));
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "acceptEdits" }, BG));
+      await post(s.url, ev("PreToolUse", 30, { tool_name: "Read", permission_mode: "plan" }, BG));
+      await post(s.url, ev("PreToolUse", 25, { tool_name: "Read", permission_mode: "dontAsk" }, BG));
+      const { card } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect(card.restores).toBe("auto");
+    });
+
+    it("a_plan_mode_event_never_becomes_the_restore_value", async () => {
+      const { card } = await approved(["auto", "plan"]);
+      expect(card.restores).toBe("auto");
+    });
+
+    it("a_subagents_mode_event_counts_for_its_session", async () => {
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "acceptEdits", agent_id: "a1", agent_type: "worker" }, BG));
+      const { card } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect(card.restores).toBe("acceptEdits");
+    });
+
+    it("the_mode_memory_is_per_session", async () => {
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "auto" }, "s1"));
+      const { card } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect(card.restores).toBeUndefined();
+    });
+
+    it("keep_planning_is_unchanged_on_a_card_with_restores", async () => {
+      const s = await room();
+      await post(s.url, ev("PreToolUse", 10, { tool_name: "Read", permission_mode: "auto" }, BG));
+      const { card, reply } = await held(s, asksOf("ExitPlanMode", 100, BG));
+      expect((await answer(s, { card: card.id, decision: "deny" })).status).toBe(204);
+      expect(await (await reply).json()).toEqual({
+        hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: "Keep planning." } },
+      });
     });
   });
 
-  it("plan_approve_allows_with_the_input_unchanged_and_keep_denies_with_the_feedback_or_keep_planning", async () => {
+  it("a_subagents_plan_or_question_card_carries_its_agent_id", async () => {
     const s = await room();
-    const first = await held(s, plan(100));
-    expect(first.card).toMatchObject({ kind: "plan", tool: "ExitPlanMode", input: { plan: "1. Do it" } });
-    expect((await answer(s, { card: first.card.id, decision: "allow" })).status).toBe(204);
-    expect(await (await first.reply).json()).toEqual({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { plan: "1. Do it" } },
-    });
+    const { card } = await held(s, question(100, { agent_id: "x1", agent_type: "Explore" }));
+    expect(card).toMatchObject({ kind: "question", agent: "x1" });
+  });
 
-    const keep = async (body: Json) => {
-      const h = await held(s, plan(200));
-      expect((await answer(s, { card: h.card.id, decision: "deny", ...body })).status).toBe(204);
-      return h.reply.then((r) => r.json());
-    };
-    const out = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
-    expect(await keep({ feedback: "Split step 1" })).toEqual(out("Split step 1"));
-    expect(await keep({})).toEqual(out("Keep planning."));
+  it("a_pretooluse_hold_of_a_question_or_a_plan_gets_204_at_once_and_makes_no_card", async () => {
+    // An old install's hook still posts these; it must never block a session nor card it.
+    const s = await room();
+    for (const session of ["s1", BG]) {
+      for (const tool of ["AskUserQuestion", "ExitPlanMode"]) {
+        const t0 = Date.now();
+        const res = await hold(s.url, ev("PreToolUse", 100, { tool_name: tool, tool_use_id: "t", tool_input: QUESTIONS }, session)).reply;
+        expect(res.status).toBe(204);
+        expect(Date.now() - t0).toBeLessThan(1500);
+      }
+    }
+    expect(await cardsWhere(s.url, () => true)).toEqual([]);
   });
 });
 
@@ -145,16 +391,22 @@ describe("a held question or plan in the Town", () => {
     expect(leadsOf(town).find((l) => l.id === BG)).toMatchObject({ stage: "needs_you", needs: "question" });
   });
 
-  it("a_terminal_leads_question_is_released_at_once_but_its_permission_is_held", async () => {
-    const s = await room();
-    const t0 = Date.now();
-    const res = await hold(s.url, ev("PreToolUse", 100, { tool_name: "AskUserQuestion", tool_use_id: "t", tool_input: QUESTIONS })).reply;
-    expect(res.status).toBe(204);
-    expect(Date.now() - t0).toBeLessThan(1500);
-    expect(await cardsWhere(s.url, () => true)).toEqual([]);
-    const { card } = await held(s, permission(200));
-    expect(card.lead).toBe("s1");
-  });
+  for (const [tool, need] of [["AskUserQuestion", "question"], ["ExitPlanMode", "plan"]] as const) {
+    it(`a_permissionrequest_of_${tool}_sets_the_need_${need}_from_the_event_alone_and_the_card_keeps_since`, async () => {
+      // Breaks if the character reads `permission` first and `since` moves when the card arrives, alerting twice for one ask.
+      const s = await room();
+      expect(await post(s.url, asksOf(tool, 100, "s1"))).toBe(204);
+      const first = await townWhere(s.url, (t) => leadsOf(t).find((l) => l.id === "s1")?.needs === need);
+      const since = leadsOf(first).find((l) => l.id === "s1")!.since;
+      expect(since).toBe(100);
+      await sleep(30);
+      // The hold hook runs a moment after the event hook, so its `at` is later.
+      const { card } = await held(s, asksOf(tool, 150, "s1"));
+      expect(card.kind).toBe(need);
+      const after = await townWhere(s.url, (t) => leadsOf(t).find((l) => l.id === "s1")?.needs === need);
+      expect(leadsOf(after).find((l) => l.id === "s1")).toMatchObject({ needs: need, since });
+    });
+  }
 });
 
 describe("when a card is released", () => {
@@ -179,16 +431,17 @@ describe("when a card is released", () => {
     expect((await answer(s, { card: card.id, decision: "allow", answers: {} })).status).toBe(404);
   });
 
-  it("a_permission_card_stays_for_the_same_tools_pretooluse_with_a_tool_use_id_and_closes_for_a_different_input", async () => {
+  it("a_permission_card_stays_for_its_own_pretooluse_and_a_different_inputs_within_2s_and_closes_for_one_after_2s", async () => {
     const s = await room();
     const { card, reply } = await held(s, permission(100, "npm test"));
-    const pre = (at: number, command: string) =>
-      ev("PreToolUse", at, { tool_name: "Bash", tool_use_id: "tuX", tool_input: { command } });
-    await post(s.url, pre(200, "npm test"));
+    const pre = (at: number, command: string, id: string) =>
+      ev("PreToolUse", at, { tool_name: "Bash", tool_use_id: id, tool_input: { command } });
+    await post(s.url, pre(200, "npm test", "tuX"));
+    await post(s.url, pre(2100, "npm run other", "tuY"));
     await sleep(200);
     expect((await cardsWhere(s.url, () => true)).map((c) => c.id)).toEqual([card.id]);
 
-    await post(s.url, pre(300, "npm run other"));
+    await post(s.url, pre(2101, "npm run other", "tuZ"));
     await cardsWhere(s.url, (c) => c.length === 0);
     expect((await reply).status).toBe(204);
   });
@@ -208,29 +461,61 @@ describe("when a card is released", () => {
     expect((await reply).status).toBe(204);
   });
 
-  it("a_hold_is_released_after_unlistedMs_when_the_last_page_leaves", async () => {
-    const s = await start({ pollMs: 100, unlistedMs: 400 });
+  it("moved_on_events_of_the_same_session_and_agent_close_a_card_and_other_agents_or_sessions_do_not", async () => {
+    // Breaks if a turn's end, a new prompt or a restart leaves a card up, or if another agent's or session's does.
+    const s = await room();
+    const cases: [string, Json][] = [
+      ["Stop", ev("Stop", 300, {})],
+      ["UserPromptSubmit", ev("UserPromptSubmit", 300, {})],
+      ["SessionStart", ev("SessionStart", 300, { source: "resume" })],
+      ["SubagentStop", ev("SubagentStop", 300, { agent_id: "x1", agent_type: "Explore" })],
+    ];
+    for (const [name, moved] of cases) {
+      const agent = name === "SubagentStop" ? { agent_id: "x1", agent_type: "Explore" } : {};
+      const { card, reply } = await held(s, permission(200, `cmd ${name}`, agent));
+      await post(s.url, { ...moved, agent_id: "other", agent_type: "Plan" });
+      await post(s.url, { ...moved, session_id: BG });
+      await sleep(150);
+      expect(await openIds(s), name).toEqual([card.id]);
+      await post(s.url, moved);
+      await cardsWhere(s.url, (c) => c.length === 0);
+      expect((await reply).status, name).toBe(204);
+    }
+  });
+
+  it("a_card_stays_past_unlistedMs_when_the_last_page_leaves", async () => {
+    // Breaks if a card is dropped for having no page open: nothing Funtown holds blocks the session, and the card must be there hours later.
+    const s = await start({ pollMs: 100, unlistedMs: 300 });
     s.fake.list([listedBg(BG, CWD)]);
     const page = new AbortController();
     onTestFinished(() => page.abort());
     fetch(`${s.url}/stream`, { signal: page.signal }).then((r) => r.body!.pipeTo(new WritableStream())).catch(() => {});
     await sleep(250);
     const { card, reply } = await held(s, question(100));
-    expect(card.kind).toBe("question");
     page.abort();
-    const t0 = Date.now();
-    expect((await reply).status).toBe(204);
-    expect(Date.now() - t0).toBeLessThan(3000);
+    await sleep(900);
+    expect(await Promise.race([reply.then(() => "replied"), sleep(0).then(() => "waiting")])).toBe("waiting");
+    expect((await cardsWhere(s.url, () => true)).map((c) => c.id)).toEqual([card.id]);
   });
 
-  it("a_hold_with_no_page_connected_is_released_after_unlistedMs", async () => {
+  it("a_card_made_with_no_page_ever_connected_is_kept_past_unlistedMs_and_then_answerable", async () => {
     const s = await start({ pollMs: 100, unlistedMs: 300 });
     s.fake.list([listedBg(BG, CWD)]);
-    await sleep(250);
-    const t0 = Date.now();
-    const res = await hold(s.url, question(100)).reply;
+    await townWhere(s.url, (t) => leadsOf(t).length === 1);
+    await sleep(500);
+    const h = hold(s.url, question(100));
+    await sleep(900);
+    expect(await Promise.race([h.reply.then(() => "replied"), sleep(0).then(() => "waiting")])).toBe("waiting");
+    const [card] = await cardsWhere(s.url, (c) => c.length === 1);
+    const token = await tokenOf(s.url);
+    const answers = { "Which db?": "Postgres", "Which extras?": "A" };
+    const res = await fetch(`${s.url}/answer`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: s.url, "x-funtown-token": token },
+      body: JSON.stringify({ card: card.id, decision: "allow", answers }),
+    });
     expect(res.status).toBe(204);
-    expect(Date.now() - t0).toBeLessThan(3000);
+    expect((await h.reply).status).toBe(200);
   });
 
   it("a_hold_for_a_session_that_is_never_listed_is_released_after_unlistedMs", async () => {
@@ -248,5 +533,124 @@ describe("when a card is released", () => {
     s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" }), listed("late", CWD)]);
     const cards = await cardsWhere(s.url, (c) => c.length === 1);
     expect(cards[0]).toMatchObject({ lead: "late", kind: "permission" });
+  });
+});
+
+describe("a card's life with the session list and a second copy of its hold", () => {
+  /** A server polling every 100 ms with s1 and BG listed and a page open; `fake` steers the list. */
+  async function polling() {
+    const s = await room({ pollMs: 100 });
+    const both = () => s.fake.list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]);
+    const onlyBg = () => s.fake.list([listedBg(BG, CWD, { status: "busy" })]);
+    return { ...s, both, onlyBg };
+  }
+
+  it("a_listed_session_leaving_the_list_closes_its_cards_with_204_and_leaves_the_others", async () => {
+    const s = await polling();
+    const mine = await held(s, permission(100));
+    const other = await held(s, question(110));
+    s.onlyBg();
+    expect((await mine.reply).status).toBe(204);
+    expect((await cardsWhere(s.url, () => true)).map((c) => c.id)).toEqual([other.card.id]);
+  });
+
+  it("a_session_leaving_the_list_forgets_its_open_pretooluse_calls_so_a_card_after_it_is_listed_again_is_not_paired_with_the_old_id", async () => {
+    // Carries ticket 01's rule: an old id paired by mistake would make a sibling's late PostToolUse close the new card.
+    const s = await polling();
+    const npm = { command: "npm test" };
+    await post(s.url, call("PreToolUse", 50, "old", "Bash", npm, "s1"));
+    s.onlyBg();
+    await townWhere(s.url, (t) => leadsOf(t).length === 1);
+    s.both();
+    await townWhere(s.url, (t) => leadsOf(t).length === 2);
+    const { card, reply } = await held(s, permission(100, "npm test"));
+    await post(s.url, call("PreToolUse", 110, "new", "Bash", npm, "s1"));
+    // Paired with "new", the old call's PostToolUse is a sibling's and leaves the card up.
+    await post(s.url, call("PostToolUse", 200, "old", "Bash", npm, "s1"));
+    await sleep(150);
+    expect(await openIds(s)).toEqual([card.id]);
+    await post(s.url, call("PostToolUse", 300, "new", "Bash", npm, "s1"));
+    await closed(s, reply);
+  });
+
+  it("a_session_leaving_the_list_forgets_its_mode_so_its_plan_card_after_relisting_has_no_restores_until_a_new_mode_event", async () => {
+    // Breaks if the mode memory grows with every session ever seen, or a relisted session restores a mode from before.
+    const s = await polling();
+    await post(s.url, ev("PreToolUse", 50, { tool_name: "Read", permission_mode: "auto" }, "s1"));
+    s.onlyBg();
+    await townWhere(s.url, (t) => leadsOf(t).length === 1);
+    s.both();
+    await townWhere(s.url, (t) => leadsOf(t).length === 2);
+    const first = await held(s, asksOf("ExitPlanMode", 100, "s1"));
+    expect(first.card.restores).toBeUndefined();
+    await post(s.url, ev("PreToolUse", 110, { tool_name: "Read", permission_mode: "acceptEdits" }, "s1"));
+    await post(s.url, ev("Stop", 120, {}, "s1"));
+    await closed(s, first.reply);
+    const second = await held(s, asksOf("ExitPlanMode", 200, "s1"));
+    expect(second.card.restores).toBe("acceptEdits");
+  });
+
+  it("a_second_hold_of_the_same_ask_takes_the_card_over_with_the_same_id_and_at_and_the_older_one_ends_204_unlogged", async () => {
+    // A re-post after a lost connection, or a second copy of the hook: one card, answered through the newer request.
+    const log = join(mkdtempSync(join(tmpdir(), "funtown-holds-")), "answers.jsonl");
+    const s = await room({ answerLog: log });
+    const first = await held(s, question(100));
+    const second = hold(s.url, question(100));
+    expect((await first.reply).status).toBe(204);
+    const [card] = await cardsWhere(s.url, (c) => c.length === 1);
+    expect(card).toMatchObject({ id: first.card.id, at: 100 });
+    expect(existsSync(log)).toBe(false);
+
+    const answers = { "Which db?": "SQLite", "Which extras?": "B" };
+    expect((await answer(s, { card: card.id, decision: "allow", answers })).status).toBe(204);
+    const res = await second.reply;
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow", updatedInput: { ...QUESTIONS, answers } } },
+    });
+    expect(readFileSync(log, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
+  it("the_servers_close_destroys_every_open_holds_socket_with_no_reply_and_writes_no_answers_line_for_it", async () => {
+    // Breaks if a restart answers 204 (the hook exits and the ask is lost) or logs a card that is only paused.
+    const log = join(mkdtempSync(join(tmpdir(), "funtown-holds-")), "answers.jsonl");
+    const s = await room({ answerLog: log });
+    const a = await held(s, question(100));
+    const b = await held(s, permission(110));
+    await s.close();
+    await expect(a.reply).rejects.toThrow();
+    await expect(b.reply).rejects.toThrow();
+    expect(existsSync(log)).toBe(false);
+  });
+
+  it("a_hold_of_another_input_or_agent_is_its_own_card", async () => {
+    const s = await room();
+    await held(s, permission(100, "ls"));
+    await held(s, permission(110, "pwd"));
+    await held(s, permission(120, "ls", { agent_id: "x1", agent_type: "Explore" }));
+    expect(await cardsWhere(s.url, (c) => c.length === 3)).toHaveLength(3);
+  });
+
+  it("a_re_post_after_the_hooks_connection_was_lost_gets_the_cards_first_id_and_at", async () => {
+    // Breaks if a pane showing the card loses it when the hook posts again: the spec keeps the id.
+    const s = await room();
+    const first = await held(s, question(100));
+    first.abort();
+    await cardsWhere(s.url, (c) => c.length === 0);
+    const again = await held(s, question(100));
+    expect(again.card).toMatchObject({ id: first.card.id, at: 100 });
+  });
+
+  it("a_closing_older_request_of_a_taken_over_card_does_not_drop_it", async () => {
+    // The older request's socket closes after it was ended; that must not close the card the newer request holds.
+    const s = await room();
+    const first = await held(s, permission(100));
+    const second = hold(s.url, permission(100));
+    expect((await first.reply).status).toBe(204);
+    first.abort();
+    await sleep(150);
+    expect(await openIds(s)).toEqual([first.card.id]);
+    expect((await answer(s, { card: first.card.id, decision: "allow" })).status).toBe(204);
+    expect((await second.reply).status).toBe(200);
   });
 });

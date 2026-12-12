@@ -110,12 +110,12 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * /sessions` starts `claude --bg` in a house's folder, `POST /sessions/stop` runs `claude stop` on
  * a background lead, and the `/term` WebSocket attaches a background lead; each needs the page's
  * own Origin and token. `/events` refuses any request with an `Origin` header, so web pages
- * cannot post to it. `POST /hold` (no Origin either) holds a permission, question or plan as a
- * card until `POST /answer` (page Origin and token) answers it or it is released; `answerLog` (a
+ * cannot post to it. `POST /hold` (no Origin either) holds a PermissionRequest (a permission, question or plan) as a
+ * card, beside the session's own dialog, until `POST /answer` (page Origin and token) answers it or it is released; `answerLog` (a
  * JSONL path) gets one line per ask of a listed lead (see `createHolds`). `journal` (a JSONL path) gets a line per kept letter and per character that
  * becomes stuck, and feeds `GET /morning?since=<ms>` (page token). `unlistedMs` (default 10 s)
- * is how long hook data and holds wait for their session to be listed, and holds for a page to
- * be open. `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
+ * is how long hook data and holds wait for their session to be listed; `promptMs` (default 60 s) how long the log line of an ask whose hook ended
+ * unanswered waits for its session's prompt (see `createHolds`). `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
  * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
  * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
@@ -152,6 +152,7 @@ export async function startServer(opts: {
   answerLog?: string;
   journal?: string;
   unlistedMs?: number;
+  promptMs?: number;
   errorLog?: string;
   switchLog?: string;
   gh?: string;
@@ -184,6 +185,7 @@ export async function startServer(opts: {
   const town = new TownState(version, unlistedMs, journal);
   const holds = createHolds(town, {
     unlistedMs,
+    promptMs: opts.promptMs,
     answerLog: opts.answerLog,
     asked: (card) => {
       const state = steward?.word(card)?.state;
@@ -568,8 +570,10 @@ export async function startServer(opts: {
       // Before the reducer, so a ghost agent's event and a stale one are recorded too.
       if (typeof event?.cwd === "string" && inProject(event.cwd)) recorder?.record(event);
       try {
-        if (town.apply(event)) {
-          holds.event(event);
+        const applied = town.apply(event);
+        // A stale event still reaches the holds: a PreToolUse can arrive after its card's own event.
+        holds.event(event);
+        if (applied) {
           steward?.event(event);
           steward?.pump();
         }
@@ -806,11 +810,7 @@ export async function startServer(opts: {
         connection: "keep-alive",
       });
       clients.add(res);
-      holds.pages(clients.size);
-      res.on("close", () => {
-        clients.delete(res);
-        holds.pages(clients.size);
-      });
+      res.on("close", () => clients.delete(res));
       res.write(stateFrame());
       return;
     }

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 // Made-up asks from a project named ledgerline, for the card specs: the brief on a card, and the keys on it.
 export const NOW = Date.now();
 export const MIN = 60_000;
-export const claude = { version: "2.1.325", problems: [] };
+export const claude = { version: "2.1.345", problems: [] };
 
 export const PHASE = {
   at: Date.now(), phase: "implement", steps: ["spec", "tickets", "implement", "review", "merge", "ship"],
@@ -101,9 +101,9 @@ export const PLAN = [
   "## Steps",
   "1. Add src/invoices/export-service.ts with toCsv and toPdf.",
 ].join("\n");
-export const planned = (severity: Record<string, string>) => ({
+export const planned = (severity: Record<string, string>, restores?: string) => ({
   id: "p1", lead: "s1", agent: null, kind: "plan", tool: "ExitPlanMode", cwd: "/work/ledgerline", at: NOW - MIN,
-  input: { plan: PLAN, planFilePath: "/home/me/.claude/plans/export-button.md" }, severity,
+  input: { plan: PLAN, planFilePath: "/home/me/.claude/plans/export-button.md" }, severity, ...(restores ? { restores } : {}),
 });
 export const MEDIUM_PLAN = { level: "medium", reason: "Funtown's rule: every plan is medium", source: "kind" };
 

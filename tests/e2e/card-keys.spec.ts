@@ -376,7 +376,7 @@ test("enter_approves_a_medium_plan_after_the_undo_window", async ({ page }) => {
   const { answers } = await open(page, ledger([asker({ needs: "plan" })], [planned(MEDIUM_PLAN)]));
   const brief = await armedCard(page);
   await page.keyboard.press("Enter");
-  await expect(sending(brief)).toHaveText("Sending Approve plan... Esc to undo");
+  await expect(sending(brief)).toHaveText("Sending Approve plan, then manual... Esc to undo");
   await page.clock.runFor(1500);
   await expect.poll(() => answers).toEqual([{ card: "p1", decision: "allow" }]);
 });

@@ -21,7 +21,7 @@ export type Listed = {
   startedAt?: number;
 };
 
-const MIN_VERSION = "2.1.325";
+const MIN_VERSION = "2.1.345";
 const FEATURES = [
   "Session list (claude agents --json)",
   "Live terminal (claude attach)",

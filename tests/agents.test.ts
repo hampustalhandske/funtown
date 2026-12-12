@@ -71,13 +71,14 @@ it("listedAt_is_absent_before_the_first_good_list_set_by_it_and_kept_when_the_li
 it("the_version_check_reports_one_problem_line_per_failing_feature_and_none_for_the_minimum", async () => {
   const ok = await start();
   const good = await townWhere(ok.url, (t) => t.claude !== undefined && t.claude.version !== null);
-  expect(good.claude).toEqual({ version: "2.1.325", problems: [] });
+  expect(good.claude).toEqual({ version: "2.1.345", problems: [] });
 
-  for (const version of ["2.1.324", null]) {
+  for (const version of ["2.1.344", null]) {
     const s = await start({ fake: fakeClaude().version(version) });
     const town = await townWhere(s.url, (t) => (t.claude?.problems.length ?? 0) > 0);
     expect(town.claude.version).toBe(version);
     expect(town.claude.problems).toHaveLength(3);
+    if (version) expect(town.claude.problems.every((l) => l.includes("2.1.345"))).toBe(true);
     // one line per command the server relies on
     for (const feature of [/agents --json/, /attach/, /--bg/]) {
       expect(town.claude.problems.filter((l) => feature.test(l))).toHaveLength(1);
