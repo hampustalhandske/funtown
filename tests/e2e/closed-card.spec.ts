@@ -22,6 +22,18 @@ test("a_card_closed_by_the_terminal_stays_dimmed_in_its_pane_and_its_foot_says_w
   await expect(brief.locator(".foot")).toHaveCSS("opacity", "1");
 });
 
+test("long_words_without_a_break_wrap_inside_the_pane", async ({ page }) => {
+  // Catches a long folder name, or the end of a long answer, cut off at the pane's edge.
+  const long = "invoices_export_settings_module_with_one_long_identifier_name_and_more";
+  const { send, brief } = await open(page, ledger([asker({ ...TERMINAL, cwd: `/work/${long}` })], [LOW_CARD]));
+  const overflow = () => dialog(page).evaluate((pane) => [pane, ...pane.querySelectorAll("*")].filter((el) => el.scrollWidth > el.clientWidth && getComputedStyle(el).display !== "inline").map((el) => el.className));
+  await expect(brief.locator(".term-line")).toContainText(long);
+  expect(await overflow()).toEqual([]);
+  send(after([lead({ cwd: `/work/${long}` })], [entry("terminal", { [LOW.question]: long })]));
+  await expect(box(brief)).toHaveText(`Answered in Terminal: ${long}`);
+  expect(await overflow()).toEqual([]);
+});
+
 // Each row of the foot's table: who closed it, on what kind of session, the words and the box.
 const ROWS: { name: string; leads: Record<string, unknown>; card?: unknown; by: string; answers?: Record<string, string>; words: string; box: "green" | "plain" }[] = [
   { name: "terminal_without_answers", leads: TERMINAL, by: "terminal", words: "Answered in Terminal.", box: "green" },
@@ -122,6 +134,8 @@ test("enter_1_to_4_and_q_do_nothing_on_a_closed_card_while_d_and_raw_detail_stil
   await expect(brief.locator(".raw")).toHaveCount(0);
   await brief.getByRole("button", { name: "Raw detail" }).click();
   await expect(brief.locator(".raw")).toBeVisible();
+  // Opened to be read, so it isn't dimmed with the rest.
+  await expect(brief.locator(".raw")).toHaveCSS("opacity", "1");
 });
 
 test("the_terminal_line_is_dimmed_and_its_button_hidden_in_place_on_a_closed_card", async ({ page }) => {
