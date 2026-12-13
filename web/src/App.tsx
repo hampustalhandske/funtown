@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef, type FormEvent } from "react";
-import type { Card, Character, House, Lead, Parcel, Stage, Town } from "../../server/types.ts";
+import type { Card, Character, Closed, House, Lead, Parcel, Stage, Town } from "../../server/types.ts";
 import { AnswerCard, LetterById, SentNote } from "./AnswerCard.tsx";
 import { keepApp } from "./app-query.ts";
 import { KeyLine, useKeyLine } from "./KeyLine.tsx";
@@ -8,7 +8,8 @@ import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
 import { urgencyList, type Entry } from "./urgency.ts";
-import { useKey, useLayer, useWalk } from "./keys.ts";
+import { useKey, useLayer, useWalk, walkOn } from "./keys.ts";
+import { useKeptCards } from "./kept-cards.ts";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
@@ -247,18 +248,22 @@ const TWO_CARDS = "Two cards here: click the one to answer.";
  * line pointing there, so the same card never shows two choices. A pane with two or more cards takes Enter, 1 to 4, Q
  * and D itself, only to say in a key line above its cards why none of them acts. A card that took its answer and has
  * left the state leaves "Sent. The agent goes on." in its place for a moment (`SentNote`), as the card could not say it.
+ * A pane also keeps a card something else closed (the State's `closed` has it) where it was, dimmed with its foot, until
+ * the pane closes or moves on: `onNext` (absent when nothing else waits) and `onClose` are the foot's two buttons.
  */
-function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLetter }: {
-  lead: Lead; house: House; cards: Card[]; steward?: Lead; only?: string; pane?: boolean; inPane?: string; onLetter: (id: string) => void;
+function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane, onLetter, onNext, onClose }: {
+  lead: Lead; house: House; cards: Card[]; closed?: Closed[]; steward?: Lead; only?: string; pane?: boolean; inPane?: string; onLetter: (id: string) => void; onNext?: () => void; onClose?: () => void;
 }) {
   const subagentOf = (card: Card) => lead.subagents.find((s) => s.id === card.agent);
   const mine = cards.filter((card) => card.lead === lead.id && (only === undefined || (subagentOf(card)?.id ?? lead.id) === only));
-  const several = pane && mine.length > 1;
-  const keyLine = useKeyLine();
   // Ids of cards this list sent an answer for, whose note shows once the card is no longer in `mine`.
   const [sent, setSent] = useState<string[]>([]);
+  const [kept, drop] = useKeptCards(mine, pane ? closed : undefined, sent);
   const dropNote = useCallback((id: string) => setSent((ids) => ids.filter((x) => x !== id)), []);
   const notes = sent.filter((id) => !mine.some((card) => card.id === id));
+  // Open cards count for the keys: a closed card stays dimmed in its place and takes none but D, when it is alone.
+  const several = pane && mine.length > 1;
+  const keyLine = useKeyLine();
   const crowded = () => keyLine.say(TWO_CARDS);
   useKey("Enter", crowded, several);
   useKey("1", crowded, several);
@@ -267,7 +272,9 @@ function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLett
   useKey("4", crowded, several);
   useKey("q", crowded, several);
   useKey("d", crowded, several);
-  const list = mine.map((card) => {
+  // In the order the cards came, a closed one in its place; one whose answer this pane sent is the note's.
+  const shown = [...mine.map((card) => ({ card, closed: undefined as Closed | undefined })), ...kept.filter((k) => !sent.includes(k.card.id))].sort((a, b) => a.card.at - b.card.at);
+  const list = shown.map(({ card, closed: entry }) => {
     const asker = subagentOf(card) ?? lead;
     if (!pane && asker.id === inPane) {
       const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question: string }[]) : [];
@@ -277,7 +284,13 @@ function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLett
       asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase,
       terminal: lead.terminal, folder: lead.cwd.split("/").pop(),
     };
-    return <AnswerCard key={card.id} card={card} facts={facts} keys={pane && mine.length === 1} steward={steward} onLetter={() => onLetter(asker.id)} onSent={(sentCard) => setSent((ids) => [...ids, sentCard.id])} />;
+    const alone = entry ? mine.length === 0 && kept.length === 1 : mine.length === 1;
+    return (
+      <AnswerCard
+        key={card.id} card={card} facts={facts} closed={entry} keys={pane && alone} steward={steward} onLetter={() => onLetter(asker.id)}
+        onSent={(sentCard) => { setSent((ids) => [...ids, sentCard.id]); drop(sentCard.id); }} onNext={onNext} onClose={onClose}
+      />
+    );
   });
   const afterwards = notes.map((id) => <SentNote key={id} onDone={() => dropNote(id)} />);
   return several ? <><KeyLine text={keyLine.text} />{list}{afterwards}</> : <>{list}{afterwards}</>;
@@ -486,8 +499,8 @@ function startedWords({ recipe, model, agentsModel }: NonNullable<Lead["started"
  * Details of one character of `lead` in `house`: stage, need, its cards, a steward's `review` fetched by its letter id
  * (so a later letter never hides it), its letters, its subagents (for a lead) and a button that focuses its terminal.
  */
-export function Panel({ character, lead, house, cards, steward, review, onClose }: {
-  character: Character; lead: Lead; house: House; cards: Card[]; steward?: Lead; review?: Review; onClose: () => void;
+export function Panel({ character, lead, house, cards, closed, more = false, steward, review, onClose }: {
+  character: Character; lead: Lead; house: House; cards: Card[]; closed?: Closed[]; /** Whether the urgency list holds anything besides this pane's own character: a closed card's Next ask shows then. */ more?: boolean; steward?: Lead; review?: Review; onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -571,7 +584,7 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
           )}
           {character.id === lead.id && lead.started && <p className="started">{startedWords(lead.started)}</p>}
           {character.id === lead.id && <Overlaps overlaps={lead.overlaps} />}
-          <Cards lead={lead} house={house} cards={cards} steward={steward} only={character.id} pane onLetter={() => column.current?.querySelector(".letters")?.scrollIntoView({ block: "nearest" })} />
+          <Cards lead={lead} house={house} cards={cards} closed={closed} steward={steward} only={character.id} pane onNext={more ? () => walkOn() : undefined} onClose={onClose} onLetter={() => column.current?.querySelector(".letters")?.scrollIntoView({ block: "nearest" })} />
           {character.id === lead.id && lead.subagents.length > 0 && (
             <ul aria-label="Subagents">
               {lead.subagents.map((sub) => (
@@ -861,7 +874,7 @@ export function App() {
           />
         ))}
       </main>
-      {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} steward={stewardOf(town)} review={selection?.review} onClose={onClose} />}
+      {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}

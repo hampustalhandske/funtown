@@ -66,6 +66,19 @@ function escapeAction(target: EventTarget | null): (() => void) | undefined {
  */
 export const lastPress = () => press;
 
+/**
+ * What Space does outside a typing place (Shift+Space with `back`): sends the undo windows waiting at once, then opens the
+ * entry after the current one in the page's urgency walk, or the one before. A closed card's "Next ask" calls it too.
+ */
+export function walkOn(back = false) {
+  for (const send of [...waitingSends]) send();
+  if (!walk || walk.current.list.length === 0) return;
+  const { list, current, open } = walk.current;
+  const at = list.findIndex((w) => w.key === current);
+  const size = list.length;
+  open(back ? (at < 0 ? size - 1 : (at - 1 + size) % size) : (at + 1) % size);
+}
+
 function onKeyDown(event: KeyboardEvent) {
   const covered = layers.some((l) => RANK[l.kind] <= RANK.pane);
   press = { at: performance.now(), name: event.key, elsewhere: covered || typingPlace(event.target) || event.metaKey || event.ctrlKey || event.altKey };
@@ -85,12 +98,7 @@ function onKeyDown(event: KeyboardEvent) {
     // Space is Funtown's wherever it is not typing; it never scrolls or presses a focused button.
     if (typingPlace(event.target)) return;
     event.preventDefault();
-    for (const send of [...waitingSends]) send();
-    if (!walk || walk.current.list.length === 0) return;
-    const { list, current, open } = walk.current;
-    const at = list.findIndex((w) => w.key === current);
-    const size = list.length;
-    open(event.shiftKey ? (at < 0 ? size - 1 : (at - 1 + size) % size) : (at + 1) % size);
+    walkOn(event.shiftKey);
     return;
   }
   // A letter, digit or sign by the character typed (so any layout works); Shift is only the way to type "?", never a letter's.
@@ -207,21 +215,28 @@ export function useArmed(can: boolean): boolean {
 /**
  * The undo window: `start(what)` holds `what` for UNDO_MS, then gives it to `send`. Meanwhile it is the top Esc layer
  * (Esc drops it) and Space sends it at once. Gives what is waiting (null when nothing is) and `start`; a caller that
- * goes away drops what is waiting.
+ * goes away drops what is waiting. With `enabled` false the window is cancelled: what waits is dropped, and neither the
+ * timer nor Space sends it.
  */
-export function useUndo<T>(send: (what: T) => void): [T | null, (what: T) => void] {
+export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, (what: T) => void] {
   const [waiting, setWaiting] = useState<{ what: T } | null>(null);
   const latest = useRef(send);
   latest.current = send;
-  useLayer("undo", waiting !== null, () => setWaiting(null));
+  const on = useRef(enabled);
+  on.current = enabled;
+  const held = enabled ? waiting : null;
+  useLayer("undo", held !== null, () => setWaiting(null));
   useEffect(() => {
-    if (!waiting) return;
+    if (!enabled) setWaiting(null);
+  }, [enabled]);
+  useEffect(() => {
+    if (!held) return;
     let gone = false;
     const go = () => {
-      if (gone) return;
+      if (gone || !on.current) return;
       gone = true;
       setWaiting(null);
-      latest.current(waiting.what);
+      latest.current(held.what);
     };
     waitingSends.add(go);
     const timer = setTimeout(go, UNDO_MS);
@@ -229,6 +244,6 @@ export function useUndo<T>(send: (what: T) => void): [T | null, (what: T) => voi
       waitingSends.delete(go);
       clearTimeout(timer);
     };
-  }, [waiting]);
-  return [waiting && waiting.what, useCallback((what: T) => setWaiting({ what }), [])];
+  }, [held]);
+  return [held && held.what, useCallback((what: T) => setWaiting({ what }), [])];
 }
