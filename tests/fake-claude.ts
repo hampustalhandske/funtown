@@ -1,6 +1,7 @@
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { removeFolder } from "./remove-folder.ts";
 
 /** One entry of `claude agents --json`. */
 export type Listed = {
@@ -304,11 +305,8 @@ export class FakeClaude {
     const f = join(this.dir, "shell-starts.jsonl");
     return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
   }
-  /**
-   * Removes the fake's folder. A server killed at a test's end can leave a fake call still writing there, so it
-   * retries for up to about 5 s (Node waits 100 ms longer before each retry), enough for a busy full run.
-   */
+  /** Removes the fake's folder, where a fake call that outlived its killed server may still be writing. */
   dispose() {
-    rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    removeFolder(this.dir);
   }
 }
