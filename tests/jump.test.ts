@@ -1,5 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeClaude, leadsOf, listed, post, start, tokenOf, townWhere } from "./helpers.ts";
+import { fakeClaude, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere } from "./helpers.ts";
 
 type Call = [string, string[]];
 afterEach(() => vi.restoreAllMocks());
@@ -24,13 +28,23 @@ const jump = async (url: string, body: unknown, origin: string | null = url, tok
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
-/** Starts a server whose `run` records its calls (or fails when `fail` is set), with lead s1 present. */
-async function withLead(termProgram: string | null, tty = "ttys001", fail = false) {
+/**
+ * Starts a server whose `run` records its calls (or fails when `fail` is set), with lead s1 present, listed with
+ * `pid` (none when undefined) and its process's tty given by `ttyOf` (default: none, as `ps` says for a process
+ * with no terminal). `errorLog` is the server's error log path.
+ */
+async function withLead(
+  termProgram: string | null,
+  tty = "ttys001",
+  o: { fail?: boolean; pid?: number | undefined; ttyOf?: (pid: number) => Promise<string | null>; errorLog?: string } = {},
+) {
+  const { fail = false, ttyOf = async (): Promise<string | null> => null, errorLog } = o;
+  const pid = "pid" in o ? o.pid : 4242; // an explicit undefined means a session listed with no pid
   const calls: Call[] = [];
   // Listed before the server starts, so its first poll sees the lead (the next is 60 s away).
   const fake = fakeClaude();
-  fake.list([listed("s1", "/work/demo-app")]);
-  const s = await start({ fake, pollMs: 60_000, run: async (f, a) => {
+  fake.list([listed("s1", "/work/demo-app", { pid })]);
+  const s = await start({ fake, pollMs: 60_000, errorLog, ttyOf, run: async (f, a) => {
     calls.push([f, a]);
     if (fail) throw new Error("boom");
   } });
@@ -63,29 +77,139 @@ describe("step in the Town state", () => {
 });
 
 describe("POST /jump command choice", () => {
-  it("apple_terminal_with_a_tty_runs_osascript_with_the_tty_as_an_argument_never_in_the_script", async () => {
-    const { url, calls } = await withLead("Apple_Terminal", "ttys001");
-    expect((await jump(url, { lead: "s1" })).status).toBe(204);
-    expect(calls).toHaveLength(1);
-    const [file, args] = calls[0];
-    expect(file).toBe("osascript");
-    expect(args[0]).toBe("-e");
-    expect(args[1]).not.toContain("ttys001");
-    expect(args.slice(2)).toEqual(["ttys001"]);
+  it("apple_terminal_runs_osascript_with_the_listed_processs_tty_as_an_argument_never_in_the_script_whatever_the_hooks_tty_says", async () => {
+    const asked: number[] = [];
+    // The hook's tty is another tab's (the parked 2026-12-10 case), or missing: neither is used.
+    for (const hookTty of ["ttys001", ""]) {
+      const { url, calls } = await withLead("Apple_Terminal", hookTty, { pid: 4242, ttyOf: async (pid) => (asked.push(pid), "ttys007") });
+      expect((await jump(url, { lead: "s1" })).status).toBe(204);
+      expect(calls).toHaveLength(1);
+      const [file, args] = calls[0];
+      expect(file).toBe("osascript");
+      expect(args[0]).toBe("-e");
+      expect(args[1]).not.toContain("ttys007");
+      expect(args[1]).not.toContain("ttys001");
+      expect(args.slice(2)).toEqual(["ttys007"]);
+    }
+    expect(asked).toEqual([4242, 4242]);
   });
 
-  it("apple_terminal_without_a_valid_tty_just_opens_terminal", async () => {
-    for (const tty of ["", "ttys001; rm -rf /", "/dev/ttys001"]) {
-      const { url, calls } = await withLead("Apple_Terminal", tty);
+  it("apple_terminal_without_a_pid_or_a_valid_process_tty_just_opens_terminal_and_logs_nothing", async () => {
+    const logged: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
+    for (const tty of [null, "", "??", "ttys001; rm -rf /", "/dev/ttys001", "ttys"]) {
+      const { url, calls } = await withLead("Apple_Terminal", "ttys001", { ttyOf: async () => tty });
       expect((await jump(url, { lead: "s1" })).status).toBe(204);
       expect(calls).toEqual([["open", ["-a", "Terminal"]]]);
     }
+    // No pid listed: nothing is asked of the process table.
+    const asked: number[] = [];
+    const { url, calls } = await withLead("Apple_Terminal", "ttys001", { pid: undefined, ttyOf: async (pid) => (asked.push(pid), "ttys007") });
+    expect((await jump(url, { lead: "s1" })).status).toBe(204);
+    expect(calls).toEqual([["open", ["-a", "Terminal"]]]);
+    expect(asked).toEqual([]);
+    expect(logged.filter((line) => line.includes("jump"))).toEqual([]);
+  });
+
+  it("apple_terminal_with_a_pid_that_is_not_a_positive_integer_is_never_looked_up", async () => {
+    const asked: unknown[] = [];
+    for (const pid of [0, -5, 1.5, "4242; ls"]) {
+      const { url, calls } = await withLead("Apple_Terminal", "ttys001", { pid: pid as number, ttyOf: async (p) => (asked.push(p), "ttys007") });
+      expect((await jump(url, { lead: "s1" })).status).toBe(204);
+      expect(calls).toEqual([["open", ["-a", "Terminal"]]]);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it("apple_terminal_whose_process_lookup_fails_only_opens_terminal_and_logs_server_jump", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "funtown-jump-"));
+    try {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const errorLog = join(dir, "errors.log");
+      const { url, calls } = await withLead("Apple_Terminal", "ttys001", { errorLog, ttyOf: async () => { throw new Error("ps timed out"); } });
+      expect((await jump(url, { lead: "s1" })).status).toBe(204);
+      expect(calls).toEqual([["open", ["-a", "Terminal"]]]);
+      expect(readFileSync(errorLog, "utf8")).toMatch(/ server jump: .*ps timed out/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the_pid_is_kept_per_listing_and_forgotten_when_a_later_list_gives_none_and_is_not_in_the_state", async () => {
+    const asked: number[] = [];
+    const fake = fakeClaude();
+    fake.list([listed("s1", "/work/demo-app", { pid: 4242 })]);
+    const s = await start({ fake, pollMs: 50, run: async () => {}, ttyOf: async (pid) => (asked.push(pid), "ttys007") });
+    const town = await townWhere(s.url, (t) => leadsOf(t).length === 1);
+    await post(s.url, ev("SessionStart"));
+    expect(JSON.stringify(town)).not.toMatch(/"pid"|4242/);
+    expect((await jump(s.url, { lead: "s1" })).status).toBe(204);
+    expect(asked).toEqual([4242]);
+    fake.list([listed("s1", "/work/demo-app", { pid: undefined })]);
+    await sleep(300);
+    expect((await jump(s.url, { lead: "s1" })).status).toBe(204);
+    expect(asked).toEqual([4242]);
+  });
+
+  it("apple_terminal_by_default_asks_ps_for_the_listed_processs_tty", async () => {
+    // The default lookup, not a fake: this test process's own tty, read the way the hook's test reads it.
+    const ps = spawnSync("ps", ["-o", "tty=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
+    const calls: Call[] = [];
+    const fake = fakeClaude();
+    fake.list([listed("s1", "/work/demo-app", { pid: process.pid })]);
+    const { url } = await start({ fake, pollMs: 60_000, run: async (f, a) => void calls.push([f, a]) });
+    await townWhere(url, (t) => leadsOf(t).length === 1);
+    await post(url, ev("SessionStart"));
+    expect((await jump(url, { lead: "s1" })).status).toBe(204);
+    expect(calls).toEqual([/^ttys\d+$/.test(ps) ? ["osascript", ["-e", expect.any(String), ps]] : ["open", ["-a", "Terminal"]]]);
   });
 
   it("a_known_other_terminal_is_opened_by_its_app_name", async () => {
     const { url, calls } = await withLead("ghostty");
     expect((await jump(url, { lead: "s1" })).status).toBe(204);
     expect(calls).toEqual([["open", ["-a", "Ghostty"]]]);
+  });
+});
+
+describe("terminal in the State agrees with what /jump does", () => {
+  type Case = [string, string | null, string | null, { app: string; tab: boolean } | null, Call | null];
+  // [name, TERM_PROGRAM, the hook's tty, the State's `terminal`, the command a Jump runs (null: 409)]
+  const cases: Case[] = [
+    ["apple_terminal_with_a_tty", "Apple_Terminal", "ttys001", { app: "Terminal", tab: true }, ["osascript", ["-e", expect.any(String), "ttys001"]]],
+    ["apple_terminal_without_a_tty", "Apple_Terminal", "", { app: "Terminal", tab: false }, ["open", ["-a", "Terminal"]]],
+    ["apple_terminal_with_a_tty_not_of_the_form_ttysN", "Apple_Terminal", "/dev/ttys001", { app: "Terminal", tab: false }, ["open", ["-a", "Terminal"]]],
+    ["iterm_with_a_tty", "iTerm.app", "ttys001", { app: "iTerm", tab: false }, ["open", ["-a", "iTerm"]]],
+    ["iterm_without_a_tty", "iTerm.app", "", { app: "iTerm", tab: false }, ["open", ["-a", "iTerm"]]],
+    ["vs_code", "vscode", "ttys001", { app: "VS Code", tab: false }, ["open", ["-a", "Visual Studio Code"]]],
+    ["warp", "WarpTerminal", "ttys001", { app: "Warp", tab: false }, ["open", ["-a", "Warp"]]],
+    ["ghostty", "ghostty", "ttys001", { app: "Ghostty", tab: false }, ["open", ["-a", "Ghostty"]]],
+    ["an_unknown_app", "TestTerm", "ttys001", null, null],
+    ["a_missing_term_program", null, "ttys001", null, null],
+  ];
+  it.each(cases)("%s", async (_name, termProgram, tty, terminal, command) => {
+    // The process's tty is what the hook's says when that is a ttysN, as in a session whose hook found the right tab.
+    const { url, calls } = await withLead(termProgram, tty ?? "", { ttyOf: async () => (/^ttys\d+$/.test(tty ?? "") ? tty : null) });
+    const lead = leadsOf(await townWhere(url, (t) => leadsOf(t)[0]?.termProgram === termProgram || termProgram === null))[0];
+    expect(lead.terminal).toEqual(terminal);
+    const res = await jump(url, { lead: "s1" });
+    if (command === null) {
+      expect(res.status).toBe(409);
+      expect(calls).toEqual([]);
+    } else {
+      expect(res.status).toBe(204);
+      expect(calls).toEqual([command]);
+    }
+  });
+
+  it("a_background_lead_has_no_terminal_key_even_with_hook_data", async () => {
+    const fake = fakeClaude();
+    fake.list([listedBg("b1b1b1b1b1", "/work/demo-app")]);
+    const { url } = await start({ fake, pollMs: 60_000 });
+    await townWhere(url, (t) => leadsOf(t).length === 1);
+    await post(url, { ...ev("SessionStart", {}, "Apple_Terminal", "ttys001"), session_id: "b1b1b1b1b1" });
+    const lead = leadsOf(await townWhere(url, (t) => leadsOf(t)[0]?.termProgram === "Apple_Terminal"))[0];
+    expect(lead.kind).toBe("background");
+    expect("terminal" in lead).toBe(false);
   });
 });
 
@@ -139,7 +263,7 @@ describe("POST /jump refusals", () => {
   it("a_failing_command_gets_500_with_the_message_and_the_error_is_logged_to_stderr", async () => {
     const logged: string[] = [];
     vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
-    const { url } = await withLead("ghostty", "ttys001", true);
+    const { url } = await withLead("ghostty", "ttys001", { fail: true });
     const res = await jump(url, { lead: "s1" });
     expect(res.status).toBe(500);
     expect(res.headers.get("content-type")).toMatch(/^text\/plain/);

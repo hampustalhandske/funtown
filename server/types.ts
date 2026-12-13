@@ -72,6 +72,12 @@ export type Lead = Character & {
   cwd: string;
   tty: string | null;
   termProgram: string | null;
+  /**
+   * Where a terminal lead's session waits: `app` the terminal's display name, `tab` whether Jump can go to its tab
+   * (Apple Terminal with a hook tty of the form `ttysN`); null for an app Funtown doesn't know. Set on the State's
+   * leads only; absent on a background lead.
+   */
+  terminal?: { app: string; tab: boolean } | null;
   subagents: Character[];
   kind: "terminal" | "background";
   /** The id `claude attach` takes; null for a terminal session. */

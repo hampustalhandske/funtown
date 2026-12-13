@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "n
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { TownState, type HookEvent } from "./town.ts";
 import type { Letter, Town } from "./types.ts";
+import { isTty, terminalApp, ttyOfPid } from "./terminal-apps.ts";
 import { checkVersion, execFileAsync, listAgents, type Listed } from "./agents.ts";
 import { createTerminals, isSize } from "./terminal.ts";
 import { createHolds } from "./holds.ts";
@@ -30,13 +31,6 @@ const TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".json": "application/json",
-};
-
-const OPEN_APPS: Record<string, string> = {
-  "iTerm.app": "iTerm",
-  vscode: "Visual Studio Code",
-  WarpTerminal: "Warp",
-  ghostty: "Ghostty",
 };
 
 // Reads the tty from argv so it is never part of the script text. Restores a minimized
@@ -70,15 +64,12 @@ const defaultRun = async (file: string, args: string[]) => {
 const MAX_PAGE_BODY = 64 * 1024;
 const MAX_REASON = 1_000;
 
-/** The command that brings a lead's terminal to the front, or null for an unknown terminal. */
-function jumpCommand(termProgram: string | null, tty: string | null): [string, string[]] | null {
-  if (termProgram === "Apple_Terminal") {
-    return tty && /^ttys\d+$/.test(tty)
-      ? ["osascript", ["-e", TERMINAL_TAB_SCRIPT, tty]]
-      : ["open", ["-a", "Terminal"]];
-  }
-  const app = termProgram ? OPEN_APPS[termProgram] : undefined;
-  return app ? ["open", ["-a", app]] : null;
+/**
+ * The command that brings a terminal app to the front: its tab when the app finds tabs and `tty` is a
+ * `ttysN` (the tty of the session's process, never the hook's), else the app alone.
+ */
+function jumpCommand(app: { open: string; tabs: boolean }, tty: string | null): [string, string[]] {
+  return app.tabs && isTty(tty) ? ["osascript", ["-e", TERMINAL_TAB_SCRIPT, tty]] : ["open", ["-a", app.open]];
 }
 
 /**
@@ -106,7 +97,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * (default "claude"), plus what hook events on `/events` add to them; `/stream` pushes it as
  * Server-Sent Events. `claude --version` is checked once before listening. Everything else is
  * served from `distDir` (default web/dist/); HTML gets the page's token and a CSP. `POST /jump`
- * runs `run` (default: execFile, 60 s timeout) to bring a lead's terminal to the front, `POST
+ * runs `run` (default: execFile, 60 s timeout) to bring a lead's terminal to the front (for Apple Terminal, its tab: the tty
+ * `ttyOf` gives for the listed session's pid, default `ps`, 1 s), `POST
  * /sessions` starts `claude --bg` in a house's folder, `POST /sessions/stop` runs `claude stop` on
  * a background lead, and the `/term` WebSocket attaches a background lead; each needs the page's
  * own Origin and token. `/events` refuses any request with an `Origin` header, so web pages
@@ -147,6 +139,7 @@ export async function startServer(opts: {
   port: number;
   distDir?: string;
   run?: (file: string, args: string[]) => Promise<void>;
+  ttyOf?: (pid: number) => Promise<string | null>;
   claude?: string;
   pollMs?: number;
   answerLog?: string;
@@ -173,6 +166,7 @@ export async function startServer(opts: {
   statusLine?: string;
 }): Promise<{ url: string; claude: Town["claude"]; close(): Promise<void> }> {
   const run = opts.run ?? defaultRun;
+  const ttyOf = opts.ttyOf ?? ttyOfPid;
   const claude = opts.claude ?? "claude";
   const statusLine = (opts.statusLine ?? "").split(" ").filter((word) => word !== "");
   const pollMs = opts.pollMs ?? 2_000;
@@ -594,16 +588,26 @@ export async function startServer(opts: {
         res.writeHead(404).end();
         return;
       }
-      const command = jumpCommand(lead.termProgram, lead.tty);
-      if (!command) {
+      const app = terminalApp(lead.termProgram);
+      if (!app) {
         res.writeHead(409, text).end("Funtown doesn't know how to open this session's terminal.");
         return;
       }
+      // The tab comes from the listed process at the click, not from the hook's tty, which can name another tab.
+      let tty: string | null = null;
+      const pid = town.pidOf(leadId);
+      if (app.tabs && pid !== undefined) {
+        try {
+          tty = await ttyOf(pid);
+        } catch (err) {
+          logError("jump", err, `${lead.termProgram} pid ${pid}`);
+        }
+      }
       try {
-        await run(...command);
+        await run(...jumpCommand(app, tty));
         res.writeHead(204).end();
       } catch (err) {
-        logError("jump", err, `${lead.termProgram} ${lead.tty}`);
+        logError("jump", err, `${lead.termProgram} ${tty}`);
         res.writeHead(500, text).end("Couldn't open the terminal.");
       }
       return;
