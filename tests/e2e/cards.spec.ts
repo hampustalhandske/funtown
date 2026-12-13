@@ -91,7 +91,8 @@ test("after_a_successful_answer_the_card_says_sent_and_offers_no_button_until_it
 // The brief on a card.
 test("a_medium_question_shows_who_asks_its_weight_the_ask_the_goal_and_stacked_options_with_the_pick_chosen", async ({ page }) => {
   // Catches a card that hides whose work it is, the severity, the goal, or the agent's pick.
-  const { answers } = await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]));
+  // Asked 4 minutes before this test, not before the worker loaded NOW, which a long run can leave over a minute behind.
+  const { answers } = await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0], { at: Date.now() - 4 * MIN })]));
   const brief = await cardIn(page, "csv-export");
   await expect(brief).toContainText("csv-export · ledgerline · waiting 4m");
   await expect(brief).toContainText("Medium");
@@ -248,7 +249,8 @@ test("a_high_plan_opens_its_stakes", async ({ page }) => {
 test("a_subagents_high_permission_says_who_asks_under_which_lead_its_description_and_the_command_in_its_stakes", async ({ page }) => {
   // Catches a permission that hides whose it is, what it is for, or what exactly runs.
   const { answers } = await open(page, ledger([asker({ stage: "working", subagents: [implementer] })], [
-    permission({ command: "git push origin feature/csv-export", description: "Push the branch to GitHub" }, { level: "high", reason: "Funtown's rule: git push leaves this Mac", source: "rule" }),
+    // Asked a minute before this test, not before the worker loaded NOW.
+    { ...permission({ command: "git push origin feature/csv-export", description: "Push the branch to GitHub" }, { level: "high", reason: "Funtown's rule: git push leaves this Mac", source: "rule" }), at: Date.now() - MIN },
   ]));
   const brief = await cardIn(page, "implementer-1");
   await expect(brief).toContainText("implementer-1 (implementer) · ledgerline · under csv-export · waiting 1m");
