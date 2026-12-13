@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere, type Json } from "./helpers.ts";
+import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
+import type { Town } from "../server/types.ts";
 
 const BG = "bg111111-0000-4000-8000-000000000000";
 
@@ -652,5 +653,175 @@ describe("a card's life with the session list and a second copy of its hold", ()
     expect(await openIds(s)).toEqual([first.card.id]);
     expect((await answer(s, { card: first.card.id, decision: "allow" })).status).toBe(204);
     expect((await second.reply).status).toBe(200);
+  });
+});
+
+describe("the Town's closed list: the shown cards that closed in the last 60 s", () => {
+  const closedOf = async (s: S, ok: (n: number) => boolean = (n) => n > 0) => (await townWhere(s.url, (t) => ok(t.closed?.length ?? 0))).closed;
+  const ranWith = (answers: unknown, at = 300) =>
+    call("PostToolUse", at, "own", "AskUserQuestion", { ...QUESTIONS, answers });
+  /** A question card from BG, paired with its PreToolUse `own`, so a PostToolUse of `own` closes it. */
+  async function pairedQuestion(s: S) {
+    await post(s.url, call("PreToolUse", 90, "own", "AskUserQuestion", QUESTIONS));
+    return held(s, question(100));
+  }
+  /** Every State frame the server sends from now on. */
+  function frames(s: S): Town[] {
+    const seen: Town[] = [];
+    const ctl = new AbortController();
+    onTestFinished(() => ctl.abort());
+    void fetch(`${s.url}/stream`, { signal: ctl.signal })
+      .then(async (res) => {
+        let buf = "";
+        for await (const chunk of res.body!.pipeThrough(new TextDecoderStream())) {
+          const parts = (buf += chunk).split("\n\n");
+          buf = parts.pop()!;
+          for (const f of parts) if (f.includes("event: state")) seen.push(JSON.parse(f.split("\n").find((l) => l.startsWith("data:"))!.slice(5)) as Town);
+        }
+      })
+      .catch(() => {});
+    return seen;
+  }
+
+  it("an_answer_sent_from_funtown_is_funtown_with_no_answers_and_the_card_leaves_cards_in_the_frame_that_adds_the_entry", async () => {
+    // Breaks if the entry comes in a later frame than the card's leaving (the page would see a card vanish with no word).
+    const s = await room();
+    const seen = frames(s);
+    const { card } = await held(s, question(100));
+    await answer(s, { card: card.id, decision: "allow", answers: { "Which db?": "Postgres", "Which extras?": "A" } });
+    const [entry] = (await closedOf(s))!;
+    expect(entry).toEqual({ card: card.id, by: "funtown", at: expect.any(Number) });
+    await sleep(50);
+    const inCards = (t: Town) => t.cards.some((c) => c.id === card.id);
+    const inClosed = (t: Town) => (t.closed ?? []).some((e) => e.card === card.id);
+    // From the frame that shows the card on, every frame has it in exactly one of the two.
+    expect(seen.slice(seen.findIndex(inCards)).filter((t) => inCards(t) === inClosed(t))).toEqual([]);
+    expect(seen.some(inClosed)).toBe(true);
+  });
+
+  it("a_question_closed_by_its_own_posttooluse_has_the_string_answers_for_its_questions_from_a_paired_and_an_unpaired_card", async () => {
+    // Breaks if the answers the terminal gave never reach the entry, or one for a question the card did not ask does.
+    const paired = await room();
+    const p = await pairedQuestion(paired);
+    await post(paired.url, ranWith({ "Which db?": "Postgres", "Which extras?": "A, B", "Not asked": "x" }));
+    expect(await closedOf(paired)).toEqual([{ card: p.card.id, by: "elsewhere", answers: { "Which db?": "Postgres", "Which extras?": "A, B" }, at: expect.any(Number) }]);
+
+    const unpaired = await room();
+    const u = await held(unpaired, question(100));
+    await post(unpaired.url, call("PostToolUse", 300, "x", "AskUserQuestion", { ...QUESTIONS, answers: { "Which db?": "SQLite" } }));
+    expect(await closedOf(unpaired)).toEqual([{ card: u.card.id, by: "elsewhere", answers: { "Which db?": "SQLite" }, at: expect.any(Number) }]);
+  });
+
+  it("answers_of_an_odd_shape_are_left_out_and_with_none_left_the_field_is_absent", async () => {
+    const SHAPES: [string, unknown, Json | undefined][] = [
+      ["a_string", "Postgres", undefined],
+      ["an_array", ["Postgres"], undefined],
+      ["null", null, undefined],
+      ["non_string_values", { "Which db?": 5, "Which extras?": ["A"] }, undefined],
+      ["unknown_keys", { "Something else": "x" }, undefined],
+      ["one_good_value", { "Which db?": 5, "Which extras?": "B" }, { "Which extras?": "B" }],
+    ];
+    for (const [name, answers, kept] of SHAPES) {
+      const s = await room();
+      const { card } = await pairedQuestion(s);
+      await post(s.url, ranWith(answers));
+      const [entry] = (await closedOf(s))!;
+      expect(entry, name).toEqual({ card: card.id, by: "elsewhere", ...(kept ? { answers: kept } : {}), at: expect.any(Number) });
+    }
+  });
+
+  it("a_plan_a_permission_and_a_moved_on_question_give_no_answers", async () => {
+    const s = await room();
+    const plan = await held(s, asksOf("ExitPlanMode", 100));
+    await post(s.url, call("PostToolUse", 200, "p", "ExitPlanMode", { plan: "1. Do it", answers: { "Which db?": "x" } }));
+    const perm = await held(s, permission(300));
+    await post(s.url, call("PostToolUse", 400, "b", "Bash", { command: "rm -rf build" }, "s1"));
+    const q = await held(s, question(500));
+    await post(s.url, ev("Stop", 600, {}, BG));
+    const closedNow = (await closedOf(s, (n) => n === 3))!;
+    expect(closedNow.map((e) => [e.card, e.by, e.answers])).toEqual([
+      [plan.card.id, "elsewhere", undefined],
+      [perm.card.id, "terminal", undefined],
+      [q.card.id, "elsewhere", undefined],
+    ]);
+    expect(closedNow.every((e) => !("answers" in e))).toBe(true);
+  });
+
+  it("a_session_that_leaves_the_list_closes_its_card_as_elsewhere", async () => {
+    const s = await room({ pollMs: 100 });
+    const { card } = await held(s, question(100));
+    s.fake.list([listed("s1", CWD)]);
+    expect(await closedOf(s)).toEqual([{ card: card.id, by: "elsewhere", at: expect.any(Number) }]);
+  });
+
+  it("an_esc_is_dropped_at_once_and_stays_dropped_when_the_next_prompt_makes_the_log_line_terminal", async () => {
+    // Breaks if closed waits for the log's verdict, or follows it to `terminal` once the user types after the Esc.
+    const answerLog = join(mkdtempSync(join(tmpdir(), "funtown-closed-")), "answers.jsonl");
+    const s = await room({ answerLog });
+    const now = Date.now();
+    const { card, abort } = await held(s, question(now));
+    abort();
+    expect(await closedOf(s)).toEqual([{ card: card.id, by: "dropped", at: expect.any(Number) }]);
+    await post(s.url, ev("UserPromptSubmit", Date.now(), { prompt: "Use SQLite" }, BG));
+    await until(() => existsSync(answerLog) && readFileSync(answerLog, "utf8").includes("esc then prompt"));
+    expect(await closedOf(s)).toEqual([{ card: card.id, by: "dropped", at: expect.any(Number) }]);
+  });
+
+  it("a_re_post_after_a_lost_connection_removes_the_entry_in_the_frame_that_brings_the_card_back", async () => {
+    const s = await room();
+    const first = await held(s, question(100));
+    first.abort();
+    await closedOf(s);
+    const seen = frames(s);
+    const again = await held(s, question(100));
+    expect(again.card.id).toBe(first.card.id);
+    await sleep(50);
+    expect(seen.filter((t) => t.cards.length === 1 && t.closed)).toEqual([]);
+    expect((await townWhere(s.url, () => true)).closed).toBeUndefined();
+  });
+
+  it("an_entry_ends_after_closedMs_with_a_frame_of_its_own_and_the_field_is_absent_when_empty", async () => {
+    // closedMs stands for the 60 s of the spec.
+    const s = await room({ closedMs: 300 });
+    const seen = frames(s);
+    const { card } = await held(s, question(100));
+    await post(s.url, ev("Stop", 200, {}, BG));
+    expect(await closedOf(s)).toEqual([expect.objectContaining({ card: card.id })]);
+    await until(() => seen.some((t) => t.closed) && seen[seen.length - 1].closed === undefined, 2000);
+    expect("closed" in seen[seen.length - 1]).toBe(false);
+  });
+
+  it("entries_are_oldest_first_and_an_entry_older_than_closedMs_leaves_a_newer_one", async () => {
+    const s = await room({ closedMs: 500 });
+    const a = await held(s, question(100));
+    await post(s.url, ev("Stop", 150, {}, BG));
+    await closedOf(s);
+    await sleep(300);
+    const b = await held(s, permission(200));
+    await post(s.url, ev("Stop", 250, {}, "s1"));
+    expect((await closedOf(s, (n) => n === 2))!.map((e) => e.card)).toEqual([a.card.id, b.card.id]);
+    expect((await closedOf(s, (n) => n === 1))!.map((e) => e.card)).toEqual([b.card.id]);
+  });
+
+  it("a_hold_that_never_became_a_card_and_a_server_restart_leave_no_entry", async () => {
+    const s = await room({ unlistedMs: 150 });
+    const ghost = hold(s.url, ev("PermissionRequest", 100, { tool_name: "Bash", tool_input: { command: "ls" } }, "ghost"));
+    expect((await ghost.reply).status).toBe(204);
+    const fresh = hold(s.url, ev("PermissionRequest", 100, { tool_name: "Bash", tool_input: { command: "ls" } }, "ghost2"));
+    fresh.abort();
+    await sleep(100);
+    expect((await townWhere(s.url, () => true)).closed).toBeUndefined();
+
+    // A card closed here is not carried over, and the server's own close adds none.
+    const before = await held(s, question(100));
+    await post(s.url, ev("Stop", 200, {}, BG));
+    await closedOf(s);
+    const open = await held(s, permission(300));
+    const seen = frames(s);
+    await s.close();
+    expect(seen.filter((t) => t.closed?.some((e) => e.card === open.card.id))).toEqual([]);
+    const after = await start({ fake: fakeClaude().list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]), pollMs: 60_000 });
+    expect((await townWhere(after.url, (t) => leadsOf(t).length === 2)).closed).toBeUndefined();
+    expect(before.card.id).toBeTruthy();
   });
 });

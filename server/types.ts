@@ -205,10 +205,18 @@ export type Stats = {
   prs: { today?: number; total?: number; at?: number; error?: string };
   usage: { fiveHour?: UsageWindow; sevenDay?: UsageWindow };
 };
+/**
+ * A shown card that closed in the last 60 s. `by` is who closed it, as the answers log has it, except that a hook
+ * that ended is `dropped` at once and stays so. `answers` are the string answers of a question closed by its own
+ * PostToolUse, for the card's own question texts; absent when none.
+ */
+export type Closed = { card: string; by: "funtown" | "terminal" | "elsewhere" | "dropped"; answers?: Record<string, string>; at: number };
 export type Town = {
   houses: House[];
   /** The open cards of listed leads, oldest first. */
   cards: Card[];
+  /** The shown cards closed in the last 60 s, oldest first; absent when none. Memory only. */
+  closed?: Closed[];
   /** When this server started (Date.now()); a page that sees it change holds a stale token. */
   started: number;
   /** The installed Claude Code's version, and one line per feature that won't work with it. */

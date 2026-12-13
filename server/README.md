@@ -39,6 +39,17 @@ every 2 s, and the card comes back with its first time (and, while the server st
 event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
 started by an older hold script doesn't re-post, so install with no card up.
 
+The State's `closed` lists the shown cards that closed in the last 60 s, oldest first, so a pane that showed a card can say
+what became of it: `card` (its id), `by`, `at` and, for a question closed by its own PostToolUse, `answers` (the string
+answers whose key is one of the card's question texts). It is written where the card leaves: `/answer` (`funtown`), the
+session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`) and a
+hook whose request ended (`dropped`). The entry and the card's leaving share one State frame; an entry ends after 60 s
+with a frame of its own, or at once when a hold takes the card's id over (a re-post). A hook that ended is `dropped`
+here at once and stays so, because Esc is not yet known to be Esc: the answers log waits up to 60 s for the session's
+prompt and may then say `terminal` (`esc then prompt`), but the card did close without an answer. `closed` is in
+memory only: a restart empties it, the server's own close adds none, an ask that never became a card has none, and
+nothing in `answers.jsonl` changes.
+
 `answers.jsonl` gets one line per ask of a listed session: `at` (when it closed), `asked` (when it was carded),
 `session` (`terminal` or `background`), `by` and `reason`. `by` is `funtown`, `terminal` (also `esc then prompt`: the
 hook ended unanswered and the session's next prompt came within 60 s after it ended), `elsewhere`, `dropped` (`time limit` after 24 h)
