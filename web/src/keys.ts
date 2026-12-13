@@ -190,12 +190,14 @@ export function useKey(key: string, run: () => void, enabled = true): void {
 }
 
 /**
- * Whether a card that `can` be answered by a key is armed: true once ARM_MS have passed since the latest of the card
- * appearing (the caller mounting), focus leaving a typing place and the window coming to the front.
+ * Whether a card is armed, so a key may answer it: true once ARM_MS have passed since the latest of `taking` turning true
+ * (the card takes keys: it appeared, or became the only open one in its pane), focus leaving a typing place and the window
+ * coming to the front; never while `taking` is false.
  */
-export function useArmed(can: boolean): boolean {
+export function useArmed(taking: boolean): boolean {
   const [settled, setSettled] = useState(false);
   useEffect(() => {
+    if (!taking) return;
     listen();
     let timer = setTimeout(() => setSettled(true), ARM_MS);
     const restart = () => {
@@ -207,9 +209,10 @@ export function useArmed(can: boolean): boolean {
     return () => {
       armClocks.delete(restart);
       clearTimeout(timer);
+      setSettled(false);
     };
-  }, []);
-  return can && settled;
+  }, [taking]);
+  return taking && settled;
 }
 
 /**
@@ -231,16 +234,15 @@ export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, 
   latest.current = send;
   const on = useRef(enabled);
   on.current = enabled;
-  const held = enabled ? waiting : null;
-  useLayer("undo", held !== null, () => setWaiting(null));
+  useLayer("undo", waiting !== null, () => setWaiting(null));
   useEffect(() => {
-    if (!held) return;
+    if (!waiting) return;
     let gone = false;
     const go = () => {
       if (gone || !on.current) return;
       gone = true;
       setWaiting(null);
-      latest.current(held.what);
+      latest.current(waiting.what);
     };
     waitingSends.add(go);
     const timer = setTimeout(go, UNDO_MS);
@@ -248,6 +250,6 @@ export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, 
       waitingSends.delete(go);
       clearTimeout(timer);
     };
-  }, [held]);
-  return [held && held.what, useCallback((what: T) => setWaiting({ what }), []), cancelled];
+  }, [waiting]);
+  return [waiting && waiting.what, useCallback((what: T) => setWaiting({ what }), []), cancelled];
 }

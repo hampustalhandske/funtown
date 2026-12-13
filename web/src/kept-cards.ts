@@ -17,8 +17,7 @@ export function useKeptCards(open: Card[], closed: Closed[] | undefined, answere
   const [seen, setSeen] = useState(open);
   const [kept, setKept] = useState<Kept[]>([]);
   const changed = open.length !== seen.length || open.some((card, i) => card !== seen[i]);
-  const back = kept.some((k) => open.some((card) => card.id === k.card.id));
-  if (changed || back) {
+  if (changed) {
     setSeen(open);
     const left = seen.flatMap((card) => {
       const entry = closed?.find((c) => c.card === card.id);

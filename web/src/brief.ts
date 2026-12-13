@@ -44,11 +44,12 @@ export const shownLabel = (label: string) => (label.endsWith(RECOMMENDED) ? labe
  * The foot of a card something else closed, from the State's `closed` entry: its words, whether the box is green (an
  * answer was given somewhere) or plain (nothing was answered), and, for a card of several questions, each one's answer
  * (undefined for one the entry has none for) to be listed under the words. `where` is the terminal session's app, or
- * "the terminal" for an app Funtown doesn't know; absent for a lead, a run or the Queen. Answers show without " (Recommended)".
+ * "the terminal" for an app Funtown doesn't know; absent for a lead, a run or the Queen. With `unheard` (this page sent an
+ * answer and got no reply) a close in Funtown isn't put on another page. Answers show without " (Recommended)".
  */
-export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["kind"], questions: { question: string }[], where?: string): { words: string; green: boolean; answers?: (string | undefined)[] } {
+export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["kind"], questions: { question: string }[], where?: string, unheard = false): { words: string; green: boolean; answers?: (string | undefined)[] } {
   const at = where ? ` in ${where}` : "";
-  if (closed.by === "funtown") return { words: "Answered on another Funtown page.", green: true };
+  if (closed.by === "funtown") return { words: unheard ? "Answered in Funtown." : "Answered on another Funtown page.", green: true };
   if (closed.by === "dropped") {
     return { words: kind === "permission" ? `Closed${at}, not allowed (No, Esc, or the session ended).` : `Closed${at} without an answer (Esc, or the session ended).`, green: false };
   }

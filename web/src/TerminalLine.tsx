@@ -1,8 +1,7 @@
-import { useState } from "react";
 import type { Lead } from "../../server/types.ts";
-import { jump } from "./jump.ts";
+import { useJump } from "./jump.ts";
 
-/** Where a terminal session also waits, as the State gives it for a terminal lead: the app, and whether Jump finds its tab; null for an app Funtown doesn't know. */
+/** Where a terminal session also waits, as the State gives it for a terminal lead: the app, and whether it should have a tab Jump can go to; null for an app Funtown doesn't know. */
 export type Terminal = NonNullable<Lead["terminal"]> | null;
 
 /** What a sentence calls a session's terminal: its app, or "the terminal" for one Funtown doesn't know; undefined for a session with none (a lead, a run, the Queen). */
@@ -24,15 +23,8 @@ function wordsOf(terminal: Terminal, folder: string): { where: string; button?: 
  * A refusal shows under the line. `hideButton` takes the button away in place, so the line keeps its height.
  */
 export function TerminalLine({ terminal, folder, lead, hideButton = false }: { terminal: Terminal; folder: string; lead: string; hideButton?: boolean }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { error, pending, go } = useJump(lead);
   const { where, button } = wordsOf(terminal, folder);
-  async function go() {
-    setError(null);
-    setPending(true);
-    setError(await jump(lead));
-    setPending(false);
-  }
   return (
     <div className="term-line">
       <p>

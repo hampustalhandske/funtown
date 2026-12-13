@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { asker, asks, inTerminal, ledger, LOW, settle } from "./briefs.ts";
-import { after, BACKGROUND, box, dialog, entry, lead, LOW_CARD, open, TERMINAL } from "./closed-cards.ts";
+import { asker, asks, inTerminal, ledger, LOW, MIN, settle } from "./briefs.ts";
+import { after, BACKGROUND, box, dialog, entry, lead, LOW_CARD, open, sized, TERMINAL, waitingOn } from "./closed-cards.ts";
 
 // A card something else closes while the user's own answer is on its way: in the undo window, or posted and waiting for
 // its reply. The foot then says the answer was not sent, or that it was. The clock is paused once the list is in, so
@@ -72,6 +72,51 @@ for (const [by, words, why] of [
   });
 }
 
+for (const code of [204, 404] as const) {
+  test(`in_a_pane_with_two_cards_a_${code}_after_the_entry_came_still_decides_the_foot`, async ({ page }) => {
+    // Catches a pane that makes its cards anew as it drops to one open card, so the answer in flight is forgotten: the
+    // user's own answer then reads as another page's, or a late one as nothing of the user's.
+    const { status, reply } = held();
+    const other = sized("q2", 3 * MIN);
+    const { answers, send, brief } = await open(page, waitingOn([LOW_CARD, other]), "csv-export", status);
+    await brief.first().getByRole("button", { name: /^Send/ }).click();
+    await expect.poll(() => answers.length).toBe(1);
+    const frame = page.waitForResponse(/\/stream$/);
+    send(waitingOn([other], [entry(code === 204 ? "funtown" : "terminal", ANSWERED)]));
+    await frame;
+    await settle(page);
+    await expect(brief).toHaveCount(2);
+    await expect(box(brief)).toHaveCount(0);
+    reply(code);
+    if (code === 204) {
+      await expect(dialog(page).getByRole("status").filter({ hasText: "Sent." })).toBeVisible();
+      await expect(brief).toHaveCount(1);
+      await expect(box(brief)).toHaveCount(0);
+    } else {
+      await expect(box(brief.first())).toHaveClass(/\byellow\b/);
+      await expect(unsent(brief.first())).toHaveText(LATE);
+    }
+  });
+}
+
+test("in_a_pane_that_drops_to_one_open_card_a_window_the_close_stopped_still_says_not_sent", async ({ page }) => {
+  // Catches the undo window dropped without a word as a second card arrives, or forgotten as the pane goes back to one.
+  const { answers, send, brief } = await open(page, waitingOn([LOW_CARD]));
+  await page.clock.runFor(1000);
+  await page.keyboard.press("Enter");
+  await expect(brief.getByRole("status")).toContainText("Sending prefs");
+  const other = sized("q2", 3 * MIN);
+  send(waitingOn([LOW_CARD, other]));
+  await expect(brief).toHaveCount(2);
+  await expect(brief.first().locator(".sending")).toBeVisible();
+  send(waitingOn([other], [entry("terminal", ANSWERED)]));
+  await expect(box(brief.first())).toHaveClass(/\byellow\b/);
+  await expect(unsent(brief.first())).toHaveText(LATE);
+  await page.clock.runFor(2000);
+  await settle(page);
+  expect(answers).toEqual([]);
+});
+
 test("a_404_before_the_entry_says_already_closed_and_turns_into_the_yellow_foot_when_it_comes", async ({ page }) => {
   // Catches a late answer whose foot says nothing of it because the stream was slower than the reply.
   const { send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", 404);
@@ -92,6 +137,59 @@ test("a_404_with_no_entry_ever_leaves_the_already_closed_message", async ({ page
   await page.clock.runFor(70_000);
   await expect(brief.getByRole("alert")).toHaveText(CLOSED);
   await expect(box(brief)).toHaveCount(0);
+});
+
+for (const then of ["nothing", "a_404_on_a_retry", "a_retry_stopped_in_its_window"] as const) {
+  test(`my_answer_that_got_no_reply_and_was_taken_reads_answered_in_funtown_after_${then}`, async ({ page }) => {
+    // Catches the user's own answer read as another page's, or as not sent, because the connection dropped before the reply.
+    const { send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", 0);
+    const button = brief.getByRole("button", { name: /^Send/ });
+    await button.click();
+    await expect(brief.getByRole("alert")).toHaveText("Couldn't reach Funtown.");
+    if (then === "a_404_on_a_retry") {
+      await page.route("**/answer", (r) => r.fulfill({ status: 404, body: "" }));
+      await button.click();
+      await expect(brief.getByRole("alert")).toHaveText(CLOSED);
+    } else if (then === "a_retry_stopped_in_its_window") {
+      await page.clock.runFor(1000);
+      await page.keyboard.press("Enter");
+      await expect(brief.locator(".sending")).toBeVisible();
+    }
+    send(after(undefined, [entry("funtown")]));
+    await expect(box(brief)).toHaveText("Answered in Funtown.");
+    await expect(box(brief)).toHaveClass(/\bgreen\b/);
+    await expect(unsent(brief)).toHaveCount(0);
+    await expect(brief.getByRole("alert")).toHaveCount(0);
+  });
+}
+
+test("my_answer_whose_connection_drops_after_the_entry_came_reads_answered_in_funtown", async ({ page }) => {
+  // Catches the same misreading when the server's close reaches the page before the lost reply does.
+  const { status, reply } = held();
+  const { answers, send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", status);
+  await brief.getByRole("button", { name: /^Send/ }).click();
+  await expect.poll(() => answers.length).toBe(1);
+  const frame = page.waitForResponse(/\/stream$/);
+  send(after(undefined, [entry("funtown")]));
+  await frame;
+  await settle(page);
+  await expect(box(brief)).toHaveCount(0);
+  reply(0);
+  await expect(box(brief)).toHaveText("Answered in Funtown.");
+  await expect(unsent(brief)).toHaveCount(0);
+});
+
+test("a_send_with_no_reply_before_the_card_came_back_open_does_not_claim_a_later_close", async ({ page }) => {
+  // Catches another page's answer claimed as the user's: the card came back open, so their send was never taken.
+  const { send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", 0);
+  await brief.getByRole("button", { name: /^Send/ }).click();
+  await expect(brief.getByRole("alert")).toHaveText("Couldn't reach Funtown.");
+  send(after(undefined, [entry("dropped")]));
+  await expect(box(brief)).toBeVisible();
+  send(ledger([asker(TERMINAL)], [LOW_CARD]));
+  await expect(box(brief)).toHaveCount(0);
+  send(after(undefined, [entry("funtown")]));
+  await expect(box(brief)).toHaveText("Answered on another Funtown page.");
 });
 
 test("a_failed_send_that_was_no_404_adds_no_line_when_the_terminal_answers_later", async ({ page }) => {
@@ -137,6 +235,7 @@ test("an_ask_the_queen_window_cancelled_by_a_close_posts_nothing_and_adds_no_lin
   send(after(undefined, [entry("terminal", ANSWERED)]));
   await expect(box(brief)).toHaveText("Answered in Terminal: settings");
   await expect(box(brief)).toHaveClass(/\bgreen\b/);
+  await page.keyboard.press("Space");
   await page.clock.runFor(2000);
   await settle(page);
   await expect(unsent(brief)).toHaveCount(0);

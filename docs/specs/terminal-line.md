@@ -158,7 +158,9 @@ spec 3, which didn't touch it, and this spec puts its button on most cards).
 ### 4. The State: `closed`
 
 - `Town.closed?: { card, by, answers?, at }[]`, oldest first, absent when empty: the shown cards that
-  closed in the last 60 s. `card` is the card's id, `at` when it closed, `by` `funtown`, `terminal`,
+  closed in the last 60 s. `card` is the card's id, `at` when it closed (the closing event's own
+  `funtown.at`, else the server's clock: the next ask's hook can start before the server handles the event, and section
+  5 compares the two), `by` `funtown`, `terminal`,
   `elsewhere` or `dropped`, as the answers log, except that a hook that ended is `dropped` at once and
   stays so (above). An ask that never became a card has no entry.
 - `answers` is there only on a question closed by its PostToolUse: the string answers in that event's
@@ -186,6 +188,7 @@ that card on screen. It remembers the entry itself, so the card stays past the 6
 | `dropped` | terminal | "Closed in Terminal without an answer (Esc, or the session ended)."; a permission: "Closed in Terminal, not allowed (No, Esc, or the session ended)." | plain |
 | `dropped` | a lead, a run, the Queen | the same without "in Terminal" | plain |
 | `funtown`, not sent from this pane | any | "Answered on another Funtown page." | green |
+| `funtown`, after a send from this pane that got no reply | any | "Answered in Funtown.", with no added line, also when a retry got a 404 | green |
 
 - "Terminal" is the session's `app`; with `terminal: null` it reads "in the terminal".
 - The answers are shown without " (Recommended)", as on the tiles. A card with several questions lists

@@ -14,8 +14,10 @@
 .answer-card .term-line { margin-top: 0.2rem; font-size: 0.82rem; color: var(--muted); }
 .answer-card .term-mark { display: inline-block; padding: 0 0.28rem; border-radius: 0.25rem; background: var(--ink); color: #f4efe4;
   font: 700 0.68rem/1.4 "Recursive Variable", monospace; font-variation-settings: "MONO" 1; vertical-align: 0.08em; }
-.answer-card .term-jump { margin-left: 0.25rem; padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
+/* The quiet small buttons: the terminal line's and the closed foot's. */
+.answer-card :is(.term-jump, .closed-next button) { padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
   font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.answer-card .term-jump { margin-left: 0.25rem; }
 .answer-card .term-jump:disabled { opacity: 0.5; cursor: default; }
 .answer-card .term-jump.gone { visibility: hidden; }
 .answer-card .term-line .error { margin-top: 0.2rem; color: #a02c2c; font-size: 0.8rem; }
@@ -126,7 +128,6 @@
 .answer-card .unsent { margin-top: 0.3rem; font-size: 0.84rem; color: var(--muted); }
 .answer-card .closed-box .picks { margin: 0.25rem 0 0; }
 .answer-card .closed-next { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; margin-top: 0.3rem; font-size: 0.82rem; color: var(--muted); }
-.answer-card .closed-next button { padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink); font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
 .answer-card .tail { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; margin-top: 0.6rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .tail button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 .answer-card .raw { margin: 0.45rem 0 0; padding: 0.55rem 0.65rem; max-height: 12rem; overflow: auto; border-radius: 0.5rem; background: #2b2230; color: #efe7f4;

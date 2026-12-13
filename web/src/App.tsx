@@ -14,7 +14,7 @@ import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, town
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { funtownToken } from "./token.ts";
-import { jump } from "./jump.ts";
+import { useJump } from "./jump.ts";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
@@ -272,8 +272,8 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
   useKey("4", crowded, several);
   useKey("q", crowded, several);
   useKey("d", crowded, several);
-  // In the order the cards came, a closed one in its place; one whose answer this pane sent is the note's.
-  const shown = [...mine.map((card) => ({ card, closed: undefined as Closed | undefined })), ...kept.filter((k) => !sent.includes(k.card.id))].sort((a, b) => a.card.at - b.card.at);
+  // In the order the cards came, a closed one in its place.
+  const shown = [...mine.map((card) => ({ card, closed: undefined as Closed | undefined })), ...kept].sort((a, b) => a.card.at - b.card.at);
   const list = shown.map(({ card, closed: entry }) => {
     const asker = subagentOf(card) ?? lead;
     if (!pane && asker.id === inPane) {
@@ -282,7 +282,7 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
     }
     const facts = {
       asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase,
-      terminal: lead.terminal, folder: lead.cwd.split("/").pop(),
+      alsoIn: lead.terminal === undefined ? undefined : { terminal: lead.terminal, folder: lead.cwd.slice(lead.cwd.lastIndexOf("/") + 1) },
     };
     const alone = entry ? mine.length === 0 && kept.length === 1 : mine.length === 1;
     return (
@@ -293,7 +293,8 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
     );
   });
   const afterwards = notes.map((id) => <SentNote key={id} terminal={lead.terminal} onDone={() => dropNote(id)} />);
-  return several ? <><KeyLine text={keyLine.text} />{list}{afterwards}</> : <>{list}{afterwards}</>;
+  // The key line's slot is there with no line in it, so the cards keep their place, and with it their state, as it comes and goes.
+  return <>{several && <KeyLine text={keyLine.text} />}{list}{afterwards}</>;
 }
 
 /** The character whose pane is open, if any. */
@@ -504,6 +505,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const jump = useJump(lead.id);
   const [terminal, setTerminal] = useState(false);
   // Once started (early attach, or the first Show), the terminal stays mounted while the panel lives, hidden out of view
   // whenever it isn't shown, so its socket stays open for the reply box. Closing the panel closes the socket.
@@ -546,13 +548,6 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
     if (terminal) screen.current?.querySelector("textarea")?.focus();
   }, [terminal]);
 
-  async function goToTerminal() {
-    setError(null);
-    setPending(true);
-    setError(await jump(lead.id));
-    setPending(false);
-  }
-
   /** Stops the background session; the panel closes once the server has stopped it. */
   async function stop() {
     setError(null);
@@ -565,6 +560,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
 
   // A shown terminal opens the terminal sheet: the panel's lines in a column on the left, the terminal beside it.
   const sheet = background && terminal;
+  // A terminal lead's one act here is the jump, a background lead's is Close session.
+  const failed = lead.kind === "terminal" ? jump.error : error;
   return (
     <aside className={`panel${sheet ? " sheet" : ""}`} role="dialog" aria-label={`${character.name} details`}>
       <div className="column" ref={column} tabIndex={-1}>
@@ -616,7 +613,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
             <p className="hint">press ← or type /bg in its terminal to open it here</p>
           )}
           {lead.kind === "terminal" && (
-            <button type="button" onClick={() => void goToTerminal()} disabled={pending}>
+            <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
               Go to terminal
             </button>
           )}
@@ -624,7 +621,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
         {/* Close session stops the session, so the client's exit after it says nothing */}
         {background && !pending && end === "detached" && <p className="activity">Detached; the session keeps running.</p>}
         {background && !pending && end && end !== "detached" && <p role="alert" className="error">{end.failed}</p>}
-        {error && <p role="alert" className="error">{error}</p>}
+        {failed && <p role="alert" className="error">{failed}</p>}
         {background && (
           <div className="actions">
             <button type="button" ref={toggle} aria-expanded={terminal} onClick={() => {

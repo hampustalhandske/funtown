@@ -12,6 +12,7 @@ test("a_card_closed_by_the_terminal_stays_dimmed_in_its_pane_and_its_foot_says_w
   await expect(brief.getByRole("button", { name: /^Send/ })).toBeVisible();
   send(after(undefined, [entry("terminal", { [LOW.question]: "prefs (Recommended)" })]));
   await expect(box(brief)).toHaveText("Answered in Terminal: prefs");
+  await expect(box(brief)).toHaveClass(/\bgreen\b/);
   await expect(brief.getByRole("status").filter({ hasText: "Answered in Terminal" })).toHaveCount(1);
   await expect(brief.getByRole("button", { name: /^Send/ })).toHaveCount(0);
   await expect(brief.locator(".who")).toContainText("waited 3m");
@@ -23,7 +24,6 @@ test("a_card_closed_by_the_terminal_stays_dimmed_in_its_pane_and_its_foot_says_w
 
 // Each row of the foot's table: who closed it, on what kind of session, the words and the box.
 const ROWS: { name: string; leads: Record<string, unknown>; card?: unknown; by: string; answers?: Record<string, string>; words: string; box: "green" | "plain" }[] = [
-  { name: "terminal_on_a_terminal_session", leads: TERMINAL, by: "terminal", answers: { [LOW.question]: "prefs (Recommended)" }, words: "Answered in Terminal: prefs", box: "green" },
   { name: "terminal_without_answers", leads: TERMINAL, by: "terminal", words: "Answered in Terminal.", box: "green" },
   { name: "terminal_in_another_app", leads: inTerminal({ app: "iTerm", tab: false }), by: "terminal", answers: { [LOW.question]: "settings" }, words: "Answered in iTerm: settings", box: "green" },
   { name: "terminal_in_an_unknown_app", leads: inTerminal(null), by: "terminal", words: "Answered in the terminal.", box: "green" },
@@ -57,13 +57,12 @@ test("several_answers_are_listed_one_per_line_with_their_topics_and_no_recommend
   await expect(box(brief)).not.toContainText("Recommended");
 });
 
-test("nothing_to_do_next_ask_and_space_walk_on_and_close_and_esc_close_the_pane", async ({ page }) => {
-  // Catches a closed card with no way on: the foot's two buttons and the keys they stand for.
+test("next_ask_on_a_closed_card_opens_the_next_waiting_character", async ({ page }) => {
+  // Catches a closed card with no way on: its Next ask does what Space does.
   const other = waiting("s2", "other-lead", NOW - 2 * MIN);
   const { send, brief } = await open(page, ledger([asker(TERMINAL), other], [LOW_CARD]));
   send(after([lead(), other], [entry("terminal")]));
   await expect(next(brief)).toContainText("Nothing to do.");
-  // Next ask is what Space does: it opens the next waiting character.
   await brief.getByRole("button", { name: "Next ask" }).click();
   await expect(dialog(page, "other-lead")).toBeVisible();
   await expect(dialog(page)).toHaveCount(0);
@@ -145,8 +144,8 @@ for (const [state, shown] of [["idle", false], ["writing", false], ["ready", tru
   });
 }
 
-test("space_typed_in_an_other_box_as_the_card_closes_stays_there_and_the_focus_stays", async ({ page }) => {
-  // Catches a half-typed sentence that walks to another card on its Space, or loses its text.
+test("space_and_enter_typed_in_an_other_box_as_the_card_closes_stays_there_and_the_focus_stays", async ({ page }) => {
+  // Catches a half-typed sentence that walks to another card on its Space or after its Enter, or loses its text.
   const other = waiting("s2", "other-lead", NOW - 2 * MIN);
   const { send, brief } = await open(page, ledger([asker(TERMINAL), other], [LOW_CARD]));
   const field = brief.getByRole("textbox", { name: `Other: ${LOW.question}` });
@@ -157,6 +156,8 @@ test("space_typed_in_an_other_box_as_the_card_closes_stays_there_and_the_focus_s
   await expect(field).toBeFocused();
   await expect(field).toHaveValue("my own");
   await expect(field).toHaveAttribute("readonly", "");
+  // An Enter that left the box would let the Space after it walk on.
+  await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   await page.keyboard.type("x");
   await expect(field).toHaveValue("my own");
@@ -176,7 +177,7 @@ test("the_closed_card_is_still_there_after_a_minute_when_closed_no_longer_has_it
   await expect(brief.locator(".who")).toContainText("waited 3m");
 });
 
-test("a_card_outside_a_pane_leaves_as_today", async ({ page }) => {
+test("a_card_outside_a_pane_leaves_the_list_when_it_closes", async ({ page }) => {
   const { send } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "");
   const list = page.locator('section[aria-label="ledgerline"]');
   await expect(list.getByRole("group", { name: /request$/ })).toBeVisible();
@@ -185,7 +186,7 @@ test("a_card_outside_a_pane_leaves_as_today", async ({ page }) => {
   await expect(page.getByText("Answered in Terminal")).toHaveCount(0);
 });
 
-test("a_card_that_leaves_with_no_entry_goes_as_today", async ({ page }) => {
+test("a_card_that_leaves_with_no_entry_is_not_kept_in_its_pane", async ({ page }) => {
   const { send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]));
   send(after());
   await expect(brief).toHaveCount(0);
@@ -221,28 +222,6 @@ test("an_answer_in_flight_from_this_pane_when_closed_says_funtown_ends_in_sent",
   await expect(dialog(page).getByRole("status")).toHaveCount(0);
   await expect(page.getByRole("group", { name: /request$/ })).toHaveCount(0);
 });
-
-for (const kind of ["send", "queen"] as const) {
-  for (const by of ["Space", "timer"] as const) {
-    test(`a_close_during_the_${kind}_undo_window_posts_nothing_${by === "timer" ? "when_the_window_ends" : "on_space"}`, async ({ page }) => {
-      // Catches a second answer (or a Queen's ask) going out for a card that is already closed: the guard keeping the
-      // card on screen takes away what used to drop the window.
-      const card = asks([LOW], ["low"], [0], { word: { state: "idle" } });
-      const { answers, words, send, brief } = await open(page, ledger([asker(TERMINAL)], [card]));
-      await page.clock.runFor(1000);
-      await page.keyboard.press(kind === "send" ? "Enter" : "q");
-      await expect(page.getByRole("status").filter({ hasText: kind === "send" ? "Sending" : "Asking the Queen" })).toBeVisible();
-      send(after(undefined, [entry("terminal", { [LOW.question]: "settings" })]));
-      await expect(box(brief)).toHaveText("Answered in Terminal: settings");
-      if (by === "Space") await page.keyboard.press("Space");
-      await page.clock.runFor(2000);
-      await settle(page);
-      expect(answers).toEqual([]);
-      expect(words).toEqual([]);
-      await expect(box(brief)).toHaveText("Answered in Terminal: settings");
-    });
-  }
-}
 
 test("a_plans_card_closed_by_the_terminal_stays_with_its_tiles_off", async ({ page }) => {
   // Catches a plan's Approve and Keep planning tiles that still answer once the ask is gone.

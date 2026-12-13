@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, inTerminal, ledger, LOW, MIN, NOW, permission } from "./briefs.ts";
+import { asker, asks, cardIn, inTerminal, ledger, LOW, MIN, NOW, permission, SIZE } from "./briefs.ts";
 
 // What the specs of a closed card share: a pane on a stubbed stream with the clock paused, and the State a card
 // closed by something else leaves behind.
@@ -20,12 +20,17 @@ export const lead = (over: Record<string, unknown> = {}) => asker({ ...TERMINAL,
 export const after = (leads: unknown[] = [lead()], closed?: Closed[]) => ({ ...ledger(leads, []), ...(closed ? { closed } : {}) });
 /** One entry, closed `at` ms after the card (which has waited since NOW - 4 MIN). */
 export const entry = (by: string, answers?: Record<string, string>, card = "q1"): Closed => ({ card, by, ...(answers ? { answers } : {}), at: NOW - MIN });
+/** A low card with one question, the first option picked, that opened `ago` ms before NOW under the id `id`. */
+export const sized = (id: string, ago: number) => asks([SIZE], ["low"], [0], { id, at: NOW - ago });
+/** The ledger while the lead still waits on the open `cards`, with `closed` listing what something else closed. */
+export const waitingOn = (cards: unknown[], closed?: ReturnType<typeof entry>[]) => ({ ...ledger([asker(TERMINAL)], cards), ...(closed ? { closed } : {}) });
 /** A background lead (no `terminal`) waiting on the card, and what it is once the card is gone. */
 export const BACKGROUND = { kind: "background", shortId: "abcd1234", terminal: undefined };
 
 /**
  * Opens the town's work page on a stubbed stream with the clock paused, the pane of `name` open when `name` is given;
- * records each POST /answer and /word body and replies to /answer with `status` (or what it resolves to).
+ * records each POST /answer and /word body and replies to /answer with `status` (or what it resolves to; 0 drops the
+ * connection with no reply).
  */
 export async function open(page: Page, initial: unknown, name = "csv-export", status: number | Promise<number> = 204) {
   const answers: unknown[] = [];
@@ -33,7 +38,8 @@ export async function open(page: Page, initial: unknown, name = "csv-export", st
   const stream = await stubStream(page, initial);
   await page.route("**/answer", async (r) => {
     answers.push(r.request().postDataJSON());
-    return r.fulfill({ status: await status, contentType: "text/plain", body: "" });
+    const code = await status;
+    return code === 0 ? r.abort("connectionreset") : r.fulfill({ status: code, contentType: "text/plain", body: "" });
   });
   await page.route("**/word", (r) => {
     words.push(r.request().postDataJSON());

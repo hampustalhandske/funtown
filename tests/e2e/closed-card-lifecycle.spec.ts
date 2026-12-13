@@ -1,15 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { asker, asks, ledger, LOW, MIN, NO_PICK, NOW, SIZE, settle, tile } from "./briefs.ts";
-import { after, box, dialog, entry, LOW_CARD, open, TERMINAL } from "./closed-cards.ts";
+import { asker, asks, ledger, LOW, MIN, NO_PICK, SIZE, settle, tile } from "./briefs.ts";
+import { after, box, dialog, entry, LOW_CARD, open, sized, TERMINAL, waitingOn } from "./closed-cards.ts";
 
 // How long a closed card stays in its pane: until a newer ask of the same character takes its place, until the same
 // card comes back open, beside a card still open, and across a server restart. The clock is paused once the list is in,
 // so nothing but `clock.runFor` moves the page.
 
-/** A low card with one question, the first option picked, that opened `ago` ms before NOW under the id `id`. */
-const sized = (id: string, ago: number) => asks([SIZE], ["low"], [0], { id, at: NOW - ago });
-/** The ledger while the lead still waits on the open `cards`, with `closed` listing what something else closed. */
-const waitingOn = (cards: unknown[], closed?: ReturnType<typeof entry>[]) => ({ ...ledger([asker(TERMINAL)], cards), ...(closed ? { closed } : {}) });
 const withStart = (state: object, started: number) => ({ ...state, started });
 const restarted = (page: Page) => page.getByRole("alert").filter({ hasText: "Funtown restarted" });
 
@@ -46,16 +42,6 @@ test("a_newer_card_arriving_after_the_closed_one_was_shown_takes_its_place_with_
   expect(answers[0]).toMatchObject({ card: "q2" });
 });
 
-test("a_closed_card_gives_way_only_to_a_card_that_opened_after_it_closed", async ({ page }) => {
-  // Catches the other open card of a pane taking the closed one's place: it opened before, so both stay.
-  const { send, brief } = await open(page, waitingOn([LOW_CARD, sized("q2", 3 * MIN)]));
-  send(waitingOn([sized("q2", 3 * MIN)], [entry("terminal")]));
-  await expect(brief).toHaveCount(2);
-  await expect(box(brief)).toHaveCount(1);
-  await expect(brief.first()).toContainText(LOW.question);
-  await expect(brief.last()).toContainText(SIZE.question);
-});
-
 test("the_same_card_coming_back_open_keeps_its_choices_and_typed_text_and_loses_its_foot", async ({ page }) => {
   // Catches a card that comes back as a fresh one (its choices lost) or that keeps its closed foot and dimmed keys.
   const card = asks([LOW, NO_PICK], ["low", "medium"], [0, null]);
@@ -83,7 +69,8 @@ test("the_same_card_coming_back_open_keeps_its_choices_and_typed_text_and_loses_
 });
 
 test("in_a_pane_with_two_cards_the_one_that_closes_stays_dimmed_and_the_other_takes_the_keys", async ({ page }) => {
-  // Catches a pane that goes on saying "Two cards here" for one open card, or leaves its keys with the closed one.
+  // Catches a pane that goes on saying "Two cards here" for one open card, or leaves its keys with the closed one; and the
+  // open card, which opened before the close, taking the closed one's place.
   const other = sized("q2", 3 * MIN);
   const { answers, send, brief } = await open(page, waitingOn([LOW_CARD, other]));
   await page.clock.runFor(1000);
@@ -104,12 +91,48 @@ test("in_a_pane_with_two_cards_the_one_that_closes_stays_dimmed_and_the_other_ta
   await page.keyboard.press("2");
   await expect(tile(open2, "Seven")).toHaveClass(/\bon\b/);
   await expect(tile(closed, "prefs")).toBeDisabled();
-  // Enter waits for the arm second, which starts when the card becomes the only open one.
+  // Enter waits for the arm second, which starts when the card becomes the only open one: an Enter before it only says so.
+  await page.keyboard.press("Enter");
+  await expect(open2.locator(".keyline")).toHaveText("One moment: Enter sends a second after the card shows.");
   await page.clock.runFor(1000);
   await page.keyboard.press("Enter");
   await page.clock.runFor(2000);
   await expect.poll(() => answers.length).toBe(1);
   expect(answers[0]).toMatchObject({ card: "q2", answers: { [SIZE.question]: "Seven" } });
+});
+
+for (const at of ["closing", "open"] as const) {
+  test(`when_one_of_two_cards_closes_both_keep_their_choices_and_text_and_the_focus_stays_in_the_${at}_one`, async ({ page }) => {
+    // Catches a pane that makes its cards anew as it drops to one open card: choices, typed text and the cursor gone.
+    const other = sized("q2", 3 * MIN);
+    const { send, brief } = await open(page, waitingOn([LOW_CARD, other]));
+    const fields = { closing: brief.first().getByRole("textbox"), open: brief.last().getByRole("textbox") };
+    await tile(brief.first(), "settings").click();
+    await tile(brief.last(), "Seven").click();
+    await fields.closing.fill("my own");
+    await fields.open.fill("twelve");
+    await fields[at].focus();
+    send(waitingOn([other], [entry("terminal")]));
+    await expect(box(brief.first())).toBeVisible();
+    await expect(tile(brief.first(), "settings")).toHaveClass(/\bon\b/);
+    await expect(tile(brief.last(), "Seven")).toHaveClass(/\bon\b/);
+    await expect(fields.closing).toHaveValue("my own");
+    await expect(fields.open).toHaveValue("twelve");
+    await expect(fields[at]).toBeFocused();
+  });
+}
+
+test("a_second_card_arriving_keeps_the_first_ones_choices_text_and_focus", async ({ page }) => {
+  // Catches a pane that makes its card anew as a second ask comes in.
+  const { send, brief } = await open(page, waitingOn([LOW_CARD]));
+  const field = brief.first().getByRole("textbox");
+  await tile(brief, "settings").click();
+  await field.fill("my own");
+  send(waitingOn([LOW_CARD, sized("q2", 3 * MIN)]));
+  await expect(brief).toHaveCount(2);
+  await expect(tile(brief.first(), "settings")).toHaveClass(/\bon\b/);
+  await expect(field).toHaveValue("my own");
+  await expect(field).toBeFocused();
 });
 
 test("after_a_restart_a_closed_card_on_screen_stays_until_the_pane_closes", async ({ page }) => {
