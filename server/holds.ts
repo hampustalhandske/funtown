@@ -103,7 +103,7 @@ export function createHolds(
   // each listed session's last permission_mode other than "plan", and the `at` of its newest event with any mode
   const modes = new Map<string, { mode?: string; at: number }>();
 
-  // the shown cards that closed in the last `closedMs`, oldest first; never written anywhere
+  // the shown cards that closed in the last `closedMs`, in the order the server closed them; never written anywhere
   const recent: { entry: Closed; timer: NodeJS.Timeout }[] = [];
   const forget = (id: string): boolean => {
     const i = recent.findIndex((r) => r.entry.card === id);
@@ -113,9 +113,13 @@ export function createHolds(
     return true;
   };
 
-  /** Notes that `card` closed `by` now, with `answers` of a question's own PostToolUse; the caller runs `changed` after. */
-  const remember = (card: Card, by: Closed["by"], answers?: Record<string, string>) => {
-    const entry: Closed = { card: card.id, by, ...(answers ? { answers } : {}), at: Date.now() };
+  /**
+   * Notes that `card` closed `by`, at `at` (the closing event's own time: the next ask's hook can start before the server
+   * handles the event, and must still be newer than the entry), with `answers` of a question's own PostToolUse; the
+   * caller runs `changed` after.
+   */
+  const remember = (card: Card, by: Closed["by"], { at = Date.now(), answers }: { at?: number; answers?: Record<string, string> } = {}) => {
+    const entry: Closed = { card: card.id, by, ...(answers ? { answers } : {}), at };
     const timer = setTimeout(() => {
       forget(card.id);
       changed();
@@ -150,11 +154,11 @@ export function createHolds(
       else hold.res.writeHead(204).end(resolve);
     });
   };
-  /** Closes `hold` as `release` does and, when its card was shown, logs it `by` and notes it in `closed()` (with `answers`, a question's own) before the frame that drops it. */
-  const close = (hold: Hold, by: Exclude<By, "unshown">, output?: object, answers?: Record<string, string>): Promise<void> => {
+  /** Closes `hold` as `release` does and, when its card was shown, logs it `by` and notes it in `closed()` (with the closing event's `at` and a question's own `answers`) before the frame that drops it. */
+  const close = (hold: Hold, by: Exclude<By, "unshown">, { output, ...event }: { output?: object; at?: number; answers?: Record<string, string> } = {}): Promise<void> => {
     if (hold.session) {
       write(lineOf(hold.card, by, hold.session));
-      remember(hold.card, by, answers);
+      remember(hold.card, by, event);
     }
     return release(hold, output);
   };
@@ -231,7 +235,7 @@ export function createHolds(
       if (!hold?.session) return 404;
       const output = hookOutput(hold.card, body);
       if (!output) return 400;
-      await close(hold, "funtown", output);
+      await close(hold, "funtown", { output });
       return 204;
     },
 
@@ -274,7 +278,7 @@ export function createHolds(
         else if (name === "PostToolUse") moved = paired ? id === hold.toolUseId : card.kind === "permission" ? same : event.tool_name === card.tool;
         else moved = MOVED_ON.includes(name);
         const typed = hold.typedAt !== undefined && Date.now() - hold.typedAt <= TERMINAL_MS;
-        if (moved) void close(hold, town.lead(sid)?.kind === "terminal" || typed ? "terminal" : "elsewhere", undefined, name === "PostToolUse" && card.kind === "question" ? answersOf(card, event) : undefined);
+        if (moved) void close(hold, town.lead(sid)?.kind === "terminal" || typed ? "terminal" : "elsewhere", { at, answers: name === "PostToolUse" && card.kind === "question" ? answersOf(card, event) : undefined });
       }
     },
 
@@ -300,7 +304,7 @@ export function createHolds(
 
     /** The shown cards closed in the last `closedMs`, oldest first. */
     closed(): Closed[] {
-      return recent.map((r) => r.entry);
+      return recent.map((r) => r.entry).sort((a, b) => a.at - b.at);
     },
 
     /** The open cards, oldest first. */

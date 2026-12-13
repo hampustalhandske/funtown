@@ -36,9 +36,9 @@ const jump = async (url: string, body: unknown, origin: string | null = url, tok
 async function withLead(
   termProgram: string | null,
   tty = "ttys001",
-  o: { fail?: boolean; pid?: number | undefined; ttyOf?: (pid: number) => Promise<string | null>; errorLog?: string } = {},
+  o: { fail?: boolean; pid?: number | undefined; ttyOf?: (pid: number) => Promise<string>; errorLog?: string } = {},
 ) {
-  const { fail = false, ttyOf = async (): Promise<string | null> => null, errorLog } = o;
+  const { fail = false, ttyOf = async () => "??", errorLog } = o;
   const pid = "pid" in o ? o.pid : 4242; // an explicit undefined means a session listed with no pid
   const calls: Call[] = [];
   // Listed before the server starts, so its first poll sees the lead (the next is 60 s away).
@@ -79,7 +79,7 @@ describe("step in the Town state", () => {
 describe("POST /jump command choice", () => {
   it("apple_terminal_runs_osascript_with_the_listed_processs_tty_as_an_argument_never_in_the_script_whatever_the_hooks_tty_says", async () => {
     const asked: number[] = [];
-    // The hook's tty is another tab's (the parked 2026-12-10 case), or missing: neither is used.
+    // The hook's tty is another tab's, or missing: neither is used.
     for (const hookTty of ["ttys001", ""]) {
       const { url, calls } = await withLead("Apple_Terminal", hookTty, { pid: 4242, ttyOf: async (pid) => (asked.push(pid), "ttys007") });
       expect((await jump(url, { lead: "s1" })).status).toBe(204);
@@ -97,7 +97,7 @@ describe("POST /jump command choice", () => {
   it("apple_terminal_without_a_pid_or_a_valid_process_tty_just_opens_terminal_and_logs_nothing", async () => {
     const logged: string[] = [];
     vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
-    for (const tty of [null, "", "??", "ttys001; rm -rf /", "/dev/ttys001", "ttys"]) {
+    for (const tty of ["", "??", "ttys001; rm -rf /", "/dev/ttys001", "ttys"]) {
       const { url, calls } = await withLead("Apple_Terminal", "ttys001", { ttyOf: async () => tty });
       expect((await jump(url, { lead: "s1" })).status).toBe(204);
       expect(calls).toEqual([["open", ["-a", "Terminal"]]]);
@@ -188,7 +188,7 @@ describe("terminal in the State agrees with what /jump does", () => {
   ];
   it.each(cases)("%s", async (_name, termProgram, tty, terminal, command) => {
     // The process's tty is what the hook's says when that is a ttysN, as in a session whose hook found the right tab.
-    const { url, calls } = await withLead(termProgram, tty ?? "", { ttyOf: async () => (/^ttys\d+$/.test(tty ?? "") ? tty : null) });
+    const { url, calls } = await withLead(termProgram, tty ?? "", { ttyOf: async () => (tty !== null && /^ttys\d+$/.test(tty) ? tty : "??") });
     const lead = leadsOf(await townWhere(url, (t) => leadsOf(t)[0]?.termProgram === termProgram || termProgram === null))[0];
     expect(lead.terminal).toEqual(terminal);
     const res = await jump(url, { lead: "s1" });

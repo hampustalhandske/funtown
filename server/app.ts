@@ -139,7 +139,7 @@ export async function startServer(opts: {
   port: number;
   distDir?: string;
   run?: (file: string, args: string[]) => Promise<void>;
-  ttyOf?: (pid: number) => Promise<string | null>;
+  ttyOf?: (pid: number) => Promise<string>;
   claude?: string;
   pollMs?: number;
   answerLog?: string;

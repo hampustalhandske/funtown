@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
+import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
+import { readFrames } from "../app/stream.ts";
 import type { Town } from "../server/types.ts";
 
 const BG = "bg111111-0000-4000-8000-000000000000";
@@ -672,11 +673,11 @@ describe("the Town's closed list: the shown cards that closed in the last 60 s",
     onTestFinished(() => ctl.abort());
     void fetch(`${s.url}/stream`, { signal: ctl.signal })
       .then(async (res) => {
-        let buf = "";
+        let rest = "";
         for await (const chunk of res.body!.pipeThrough(new TextDecoderStream())) {
-          const parts = (buf += chunk).split("\n\n");
-          buf = parts.pop()!;
-          for (const f of parts) if (f.includes("event: state")) seen.push(JSON.parse(f.split("\n").find((l) => l.startsWith("data:"))!.slice(5)) as Town);
+          const read = readFrames(rest, chunk);
+          rest = read.rest;
+          seen.push(...read.states);
         }
       })
       .catch(() => {});
@@ -747,6 +748,18 @@ describe("the Town's closed list: the shown cards that closed in the last 60 s",
     expect(closedNow.every((e) => !("answers" in e))).toBe(true);
   });
 
+  it("an_ask_whose_hook_started_before_the_server_heard_of_the_close_is_newer_than_the_closed_entry", async () => {
+    // Breaks if the entry carries the moment the server handled the closing event: the page then takes the next ask for an older one.
+    const s = await room();
+    const now = Date.now();
+    const first = await held(s, question(now - 1000));
+    await post(s.url, ranWith({ "Which db?": "Postgres" }, now - 500));
+    const [entry] = (await closedOf(s))!;
+    const next = await held(s, question(now - 100));
+    expect(entry).toMatchObject({ card: first.card.id, at: now - 500 });
+    expect(next.card.at).toBeGreaterThan(entry.at);
+  });
+
   it("a_session_that_leaves_the_list_closes_its_card_as_elsewhere", async () => {
     const s = await room({ pollMs: 100 });
     const { card } = await held(s, question(100));
@@ -804,7 +817,9 @@ describe("the Town's closed list: the shown cards that closed in the last 60 s",
   });
 
   it("a_hold_that_never_became_a_card_and_a_server_restart_leave_no_entry", async () => {
-    const s = await room({ unlistedMs: 150 });
+    const dir = realDir();
+    const paths = { answerLog: join(dir, "answers.jsonl"), journal: join(dir, "journal.jsonl") };
+    const s = await room({ unlistedMs: 150, ...paths });
     const ghost = hold(s.url, ev("PermissionRequest", 100, { tool_name: "Bash", tool_input: { command: "ls" } }, "ghost"));
     expect((await ghost.reply).status).toBe(204);
     const fresh = hold(s.url, ev("PermissionRequest", 100, { tool_name: "Bash", tool_input: { command: "ls" } }, "ghost2"));
@@ -813,15 +828,14 @@ describe("the Town's closed list: the shown cards that closed in the last 60 s",
     expect((await townWhere(s.url, () => true)).closed).toBeUndefined();
 
     // A card closed here is not carried over, and the server's own close adds none.
-    const before = await held(s, question(100));
+    await held(s, question(100));
     await post(s.url, ev("Stop", 200, {}, BG));
     await closedOf(s);
     const open = await held(s, permission(300));
     const seen = frames(s);
     await s.close();
     expect(seen.filter((t) => t.closed?.some((e) => e.card === open.card.id))).toEqual([]);
-    const after = await start({ fake: fakeClaude().list([listed("s1", CWD), listedBg(BG, CWD, { status: "busy" })]), pollMs: 60_000 });
+    const after = await start({ fake: s.fake, pollMs: 60_000, ...paths });
     expect((await townWhere(after.url, (t) => leadsOf(t).length === 2)).closed).toBeUndefined();
-    expect(before.card.id).toBeTruthy();
   });
 });

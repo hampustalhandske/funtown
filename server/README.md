@@ -40,8 +40,9 @@ event lost while the server was down can leave a card up until the session's nex
 started by an older hold script doesn't re-post, so install with no card up.
 
 The State's `closed` lists the shown cards that closed in the last 60 s, oldest first, so a pane that showed a card can say
-what became of it: `card` (its id), `by`, `at` and, for a question closed by its own PostToolUse, `answers` (the string
-answers whose key is one of the card's question texts). It is written where the card leaves: `/answer` (`funtown`), the
+what became of it: `card` (its id), `by`, `at` (the closing event's own time, or with no event when the server closed it;
+the next ask's hook can start before the server handles the event, and the page tells by `at` which came later) and, for
+a question closed by its own PostToolUse, `answers` (the string answers whose key is one of the card's question texts). It is written where the card leaves: `/answer` (`funtown`), the
 session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`) and a
 hook whose request ended (`dropped`). The entry and the card's leaving share one State frame; an entry ends after 60 s
 with a frame of its own, or at once when a hold takes the card's id over (a re-post). A hook that ended is `dropped`
@@ -60,8 +61,8 @@ visible. The open calls of a session not listed yet are kept for `unlistedMs`, s
 
 `POST /jump { lead }` brings a terminal lead's app to the front. One table, `terminal-apps.ts`, gives each known app
 (Apple Terminal, iTerm, VS Code, Warp, Ghostty) its display name, the name `open -a` takes ("Visual Studio Code" for VS
-Code) and whether Jump can find a tab; the State's `terminal: { app, tab }` and `/jump` both read it, so the page can't
-promise a tab Jump can't find. An app not in the table gets 409; any other known app gets `open -a <name>`.
+Code) and whether Jump can find a tab; the State's `terminal: { app, tab }` and `/jump` both read it. `tab` is judged
+from the hook's tty, Jump goes by the process's, so Jump may only bring the app forward where `tab` is true. An app not in the table gets 409; any other known app gets `open -a <name>`.
 
 For Apple Terminal the tab comes from the session's process, not from the hook's tty (which has been seen naming
 another tab). `agents --json` gives each listed session's `pid`; the server keeps it, off the State, until a list gives

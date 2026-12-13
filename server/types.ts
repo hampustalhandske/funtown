@@ -73,9 +73,10 @@ export type Lead = Character & {
   tty: string | null;
   termProgram: string | null;
   /**
-   * Where a terminal lead's session waits: `app` the terminal's display name, `tab` whether Jump can go to its tab
-   * (Apple Terminal with a hook tty of the form `ttysN`); null for an app Funtown doesn't know. Set on the State's
-   * leads only; absent on a background lead.
+   * Where a terminal lead's session waits: `app` the terminal's display name, `tab` whether it should have a
+   * tab Jump can go to (Apple Terminal with a hook tty of the form `ttysN`; Jump asks the session's process for the tab
+   * at the click, so it may still only bring the app forward); null for an app Funtown doesn't know. Set on the
+   * State's leads only; absent on a background lead.
    */
   terminal?: { app: string; tab: boolean } | null;
   subagents: Character[];
@@ -208,7 +209,8 @@ export type Stats = {
 /**
  * A shown card that closed in the last 60 s. `by` is who closed it, as the answers log has it, except that a hook
  * that ended is `dropped` at once and stays so. `answers` are the string answers of a question closed by its own
- * PostToolUse, for the card's own question texts; absent when none.
+ * PostToolUse, for the card's own question texts; absent when none. `at` is the closing event's own time, as its hook
+ * gave it, or with no event (an answer in Funtown, a hook that ended, a session that left) when the server closed it.
  */
 export type Closed = { card: string; by: "funtown" | "terminal" | "elsewhere" | "dropped"; answers?: Record<string, string>; at: number };
 export type Town = {
