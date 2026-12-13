@@ -10,6 +10,15 @@
 .answer-card p { margin: 0; }
 .answer-card .who { font-size: 0.85rem; color: var(--muted); }
 .answer-card .who b { color: var(--ink); }
+/* The terminal line: one quiet line under who, in the muted ink, with a small outlined button (no meter or warning colour). `.gone` hides the button where it stands. */
+.answer-card .term-line { margin-top: 0.2rem; font-size: 0.82rem; color: var(--muted); }
+.answer-card .term-mark { display: inline-block; padding: 0 0.28rem; border-radius: 0.25rem; background: var(--ink); color: #f4efe4;
+  font: 700 0.68rem/1.4 "Recursive Variable", monospace; font-variation-settings: "MONO" 1; vertical-align: 0.08em; }
+.answer-card .term-jump { margin-left: 0.25rem; padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
+  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.answer-card .term-jump:disabled { opacity: 0.5; cursor: default; }
+.answer-card .term-jump.gone { visibility: hidden; }
+.answer-card .term-line .error { margin-top: 0.2rem; color: #a02c2c; font-size: 0.8rem; }
 .answer-card .weigh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.45rem; margin-top: 0.3rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .weigh > b { color: var(--sev); font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.72rem; }
 .answer-card .marks { display: flex; gap: 2px; }

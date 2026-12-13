@@ -13,6 +13,7 @@ import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, town
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { funtownToken } from "./token.ts";
+import { jump } from "./jump.ts";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
@@ -272,7 +273,10 @@ function Cards({ lead, house, cards, steward, only, pane = false, inPane, onLett
       const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question: string }[]) : [];
       return <p key={card.id} className="in-pane">{asker.name}: {askOf(card, questions)} · open in the panel</p>;
     }
-    const facts = { asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase };
+    const facts = {
+      asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase,
+      terminal: lead.terminal, folder: lead.cwd.split("/").pop(),
+    };
     return <AnswerCard key={card.id} card={card} facts={facts} keys={pane && mine.length === 1} steward={steward} onLetter={() => onLetter(asker.id)} onSent={(sentCard) => setSent((ids) => [...ids, sentCard.id])} />;
   });
   const afterwards = notes.map((id) => <SentNote key={id} onDone={() => dropNote(id)} />);
@@ -529,21 +533,11 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
     if (terminal) screen.current?.querySelector("textarea")?.focus();
   }, [terminal]);
 
-  async function jump() {
+  async function goToTerminal() {
     setError(null);
     setPending(true);
-    try {
-      const reply = await fetch("/jump", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-funtown-token": funtownToken() },
-        body: JSON.stringify({ lead: lead.id }),
-      });
-      if (reply.status !== 204) setError((await reply.text()) || `Jump failed (${reply.status}).`);
-    } catch {
-      setError("Couldn't reach Funtown.");
-    } finally {
-      setPending(false);
-    }
+    setError(await jump(lead.id));
+    setPending(false);
   }
 
   /** Stops the background session; the panel closes once the server has stopped it. */
@@ -609,7 +603,7 @@ export function Panel({ character, lead, house, cards, steward, review, onClose 
             <p className="hint">press ← or type /bg in its terminal to open it here</p>
           )}
           {lead.kind === "terminal" && (
-            <button type="button" onClick={jump} disabled={pending}>
+            <button type="button" onClick={() => void goToTerminal()} disabled={pending}>
               Go to terminal
             </button>
           )}

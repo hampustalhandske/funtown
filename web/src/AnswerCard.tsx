@@ -5,6 +5,7 @@ import { askOf, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, wordsO
 import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
 import { useArmed, useKey, useUndo } from "./keys.ts";
 import { useNow, waited } from "./needs.tsx";
+import { TerminalLine, type Terminal } from "./TerminalLine.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { funtownToken } from "./token.ts";
 import "./card.css";
@@ -51,8 +52,12 @@ const RING_MS = 1000;
 /** 1 to 4 choose the option of that number: a tile shows its keycap up to this many. */
 const NUMBER_KEYS = 4;
 
-/** The facts Funtown adds to a card: who asks (the lead, or its subagent and the lead it works under), the project and its phase file. */
-export type Facts = { asker: Character; under?: string; project: string; phase?: House["phase"] };
+/**
+ * The facts Funtown adds to a card: who asks (the lead, or its subagent and the lead it works under), the project and its
+ * phase file, and, for a terminal session, where it also waits: its `terminal` (undefined for a session with none, which
+ * gets no terminal line; null for an app Funtown doesn't know) and its `folder`, the last part of the session's own cwd.
+ */
+export type Facts = { asker: Character; under?: string; project: string; phase?: House["phase"]; terminal?: Terminal; folder?: string };
 
 /**
  * POSTs `body` about `card` to `path` with the page token; gives null once the server took it (204), else the text
@@ -456,6 +461,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
         {asker.role && ` (${asker.role})`} · {project}
         {under && ` · under ${under}`} · waiting {waited(card.at, now)}
       </p>
+      {facts.terminal !== undefined && <TerminalLine terminal={facts.terminal} folder={facts.folder ?? ""} lead={card.lead} />}
       <div className="weigh">
         <span className="marks" aria-hidden="true">
           {[1, 2, 3].map((n) => <i key={n} className={n <= sev.marks ? "on" : undefined} />)}

@@ -13,6 +13,8 @@ export const asker = (over: Record<string, unknown> = {}) => ({
   id: "s1", name: "csv-export", stage: "needs_you", activity: null, step: "Edit: src/invoices/export.ts", needs: "question", since: NOW - 4 * MIN,
   tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [], ...over,
 });
+/** The lead's `terminal` and its own folder, for a stub that spreads it into `asker`: the terminal line shows only when the lead has `terminal`, and names the last part of `cwd`. */
+export const inTerminal = (terminal: { app: string; tab: boolean } | null, folder = "funtown") => ({ terminal, cwd: `/work/${folder}` });
 export const ledger = (leads: unknown[], cards: unknown[], phase: unknown = PHASE) => ({
   claude, cards, houses: [{ project: "ledgerline", cwd: "/work/ledgerline", leads, ...(phase ? { phase } : {}) }],
 });
