@@ -247,7 +247,7 @@ const TWO_CARDS = "Two cards here: click the one to answer.";
  * the only card there takes the card keys. Outside one, a card of `inPane` (the character whose pane is open) is one
  * line pointing there, so the same card never shows two choices. A pane with two or more cards takes Enter, 1 to 4, Q
  * and D itself, only to say in a key line above its cards why none of them acts. A card that took its answer and has
- * left the state leaves "Sent. The agent goes on." in its place for a moment (`SentNote`), as the card could not say it.
+ * left the state leaves its "Sent" words in its place for a moment (`SentNote`), as the card could not say it.
  * A pane also keeps a card something else closed (the State's `closed` has it) where it was, dimmed with its foot, until
  * the pane closes or moves on: `onNext` (absent when nothing else waits) and `onClose` are the foot's two buttons.
  */
@@ -292,7 +292,7 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
       />
     );
   });
-  const afterwards = notes.map((id) => <SentNote key={id} onDone={() => dropNote(id)} />);
+  const afterwards = notes.map((id) => <SentNote key={id} terminal={lead.terminal} onDone={() => dropNote(id)} />);
   return several ? <><KeyLine text={keyLine.text} />{list}{afterwards}</> : <>{list}{afterwards}</>;
 }
 

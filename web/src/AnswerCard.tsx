@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
 import { planTop } from "../../server/brief-parts.ts";
 import type { Card, Character, Closed, House, Lead, Restorable } from "../../server/types.ts";
-import { askOf, closedFoot, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
+import { askOf, closedFoot, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, unsentWords, wordsOf } from "./brief.ts";
 import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
 import { useArmed, useKey, useUndo } from "./keys.ts";
 import { useNow, waited } from "./needs.tsx";
-import { TerminalLine, type Terminal } from "./TerminalLine.tsx";
+import { TerminalLine, terminalName, type Terminal } from "./TerminalLine.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { funtownToken } from "./token.ts";
 import "./card.css";
@@ -77,6 +77,7 @@ async function postCard(path: string, card: Card, body: object, refused: Record<
   }
 }
 
+/** What a 404 says; on a closed card it also tells that the user's answer came too late. */
 const CLOSED = "This request is already closed.";
 /** Sends one answer for `card`; gives an error text, or null once the server took it. */
 const answer = (card: Card, body: object) => postCard("/answer", card, body, { 404: CLOSED }, "Answer failed");
@@ -220,11 +221,17 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, off = fals
 /** How long "Sent. The agent goes on." stays where a card was, once the server's state has taken the card away. */
 export const SENT_NOTE_MS = 3000;
 
+/** What a card says once its answer was taken; for a terminal session (`terminal` as in `Facts`) also that the dialog there closes by itself. */
+function SentWords({ terminal }: { terminal?: Terminal }) {
+  const where = terminalName(terminal);
+  return <p className="sent" role="status">Sent. The agent goes on.{where && <> <small>Its dialog in {where} closes by itself; nothing to do there.</small></>}</p>;
+}
+
 /**
- * "Sent. The agent goes on." in the place of a card that is already gone from the state, for `SENT_NOTE_MS`, then it
+ * `SentWords` in the place of a card that is already gone from the state, for `SENT_NOTE_MS`, then it
  * calls `onDone`. The server takes the card away as it takes the answer, often before the card could say it itself.
  */
-export function SentNote({ onDone }: { onDone: () => void }) {
+export function SentNote({ terminal, onDone }: { terminal?: Terminal; onDone: () => void }) {
   // The latest `onDone`, so a new function on each render does not restart the timer.
   const done = useRef(onDone);
   done.current = onDone;
@@ -232,7 +239,7 @@ export function SentNote({ onDone }: { onDone: () => void }) {
     const timer = setTimeout(() => done.current(), SENT_NOTE_MS);
     return () => clearTimeout(timer);
   }, []);
-  return <div className="answer-card"><p className="sent" role="status">Sent. The agent goes on.</p></div>;
+  return <div className="answer-card"><SentWords terminal={terminal} /></div>;
 }
 
 /**
@@ -245,7 +252,8 @@ export function SentNote({ onDone }: { onDone: () => void }) {
  * card is dimmed and answers nothing: its foot says who answered, with Next ask (`onNext`, absent when nothing else waits)
  * and Close (`onClose`), its tiles are off, its text boxes read-only, Enter, 1 to 4 and Q are not registered, and an undo
  * window is cancelled. An answer this card sent and is still waiting on (or has had taken) is not turned into "another
- * Funtown page": the reply decides.
+ * Funtown page": the reply decides. When the close cancelled the window of an answer, or the reply was a 404, the foot is
+ * yellow and says that the answer was not sent.
  */
 export function AnswerCard({ card, facts, closed, keys = false, steward, onLetter, onSent, onNext, onClose }: {
   card: Card; facts: Facts; closed?: Closed; keys?: boolean; steward?: Lead; onLetter?: () => void; onSent?: (card: Card) => void; onNext?: () => void; onClose?: () => void;
@@ -266,6 +274,12 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   );
   /** Closed by something else, and no answer of this card's own on its way or taken: the closed foot shows. */
   const done = closed !== undefined && !pending && !sent;
+  // A card that comes back open starts clean: an "already closed" from before it came back is no longer true.
+  const [wasDone, setWasDone] = useState(done);
+  if (wasDone !== done) {
+    setWasDone(done);
+    if (!done) setError(null);
+  }
   const [typed, setTyped] = useState<string[]>(() => questions.map(() => ""));
   // The current question (several questions only): where 1 to 4 choose. It starts at the first with nothing chosen.
   const [current, setCurrent] = useState(() => Math.max(0, chosen.findIndex((c) => c.length === 0)));
@@ -338,7 +352,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
     : null;
   /** The Send button's label: "Send", with what it sends when something is chosen; a plan names its answer, and Approve the mode the session lands in. */
   const sendWords = !act ? null : card.kind === "plan" ? act.words : act.words ? `Send${questions.length > 1 ? " " : ": "}${act.words}` : "Send";
-  const [waiting, startUndo] = useUndo((what: NonNullable<typeof act>) => void send(what.body), !done);
+  const [waiting, startUndo, cancelled] = useUndo((what: NonNullable<typeof act>) => void send(what.body), !done);
   const [wordError, setWordError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   async function ask() {
@@ -437,13 +451,17 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
         {heavy && complete && <span className="why">High stakes: click to send</span>}
       </div>
     );
+  /** The terminal session's app, as the foot names it; undefined for a session with no terminal. */
+  const where = terminalName(facts.terminal);
+  const shut = closed && done ? closedFoot(closed, card.kind, questions, where) : null;
+  /** On a closed card: the user's own answer was on its way, in the undo window or refused as too late, and did not count. */
+  const unsent = closed && done && (cancelled || error === CLOSED) ? unsentWords(closed.by, where) : null;
   /** The foot: the picks on a card with several questions, the button row and the key line; the undo window or "Sent" in their place. */
-  const shut = closed && done ? closedFoot(closed, card.kind, questions, facts.terminal === undefined ? undefined : (facts.terminal?.app ?? "the terminal")) : null;
   const foot = (
     <div className="foot">
       {shut ? (
         <>
-          <div className={`closed-box ${shut.green ? "green" : "plain"}`} role="status">
+          <div className={`closed-box ${unsent ? "yellow" : shut.green ? "green" : "plain"}`} role="status">
             <p>{shut.words}</p>
             {shut.answers && (
               <ol className="picks">
@@ -451,6 +469,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
               </ol>
             )}
           </div>
+          {unsent && <p className="unsent" role="status">{unsent}</p>}
           <p className="closed-next">
             Nothing to do.
             {onNext && <button type="button" onClick={onNext}>Next ask <kbd aria-hidden="true">Space</kbd></button>}
@@ -462,7 +481,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
           Sending {waiting.words}... <small><kbd>Esc</kbd> to undo</small>
         </div>
       ) : sent ? (
-        <p className="sent" role="status">Sent. The agent goes on.</p>
+        <SentWords terminal={facts.terminal} />
       ) : (
         <>
           {questions.length > 1 && (

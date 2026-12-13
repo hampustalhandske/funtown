@@ -214,21 +214,25 @@ export function useArmed(can: boolean): boolean {
 
 /**
  * The undo window: `start(what)` holds `what` for UNDO_MS, then gives it to `send`. Meanwhile it is the top Esc layer
- * (Esc drops it) and Space sends it at once. Gives what is waiting (null when nothing is) and `start`; a caller that
- * goes away drops what is waiting. With `enabled` false the window is cancelled: what waits is dropped, and neither the
- * timer nor Space sends it.
+ * (Esc drops it) and Space sends it at once. Gives what is waiting (null when nothing is), `start`, and whether the
+ * window was cancelled; a caller that goes away drops what is waiting. With `enabled` false the window is cancelled: what
+ * waits is dropped, neither the timer nor Space sends it, and `cancelled` is true until `enabled` is true again.
  */
-export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, (what: T) => void] {
+export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, (what: T) => void, boolean] {
   const [waiting, setWaiting] = useState<{ what: T } | null>(null);
+  const [cancelled, setCancelled] = useState(false);
+  // Set while rendering, so no frame shows the window gone without `cancelled`.
+  if (!enabled && waiting) {
+    setWaiting(null);
+    setCancelled(true);
+  }
+  if (enabled && cancelled) setCancelled(false);
   const latest = useRef(send);
   latest.current = send;
   const on = useRef(enabled);
   on.current = enabled;
   const held = enabled ? waiting : null;
   useLayer("undo", held !== null, () => setWaiting(null));
-  useEffect(() => {
-    if (!enabled) setWaiting(null);
-  }, [enabled]);
   useEffect(() => {
     if (!held) return;
     let gone = false;
@@ -245,5 +249,5 @@ export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, 
       clearTimeout(timer);
     };
   }, [held]);
-  return [held && held.what, useCallback((what: T) => setWaiting({ what }), [])];
+  return [held && held.what, useCallback((what: T) => setWaiting({ what }), []), cancelled];
 }

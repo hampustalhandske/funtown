@@ -59,6 +59,12 @@ export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["k
   return questions.length === 1 ? { words: `${head}: ${given[0]}`, green: true } : { words: `${head}:`, green: true, answers };
 }
 
+/** The closed foot's added line when the user's own answer was on its way: that it was not sent, and what came first; `by` and `where` as for `closedFoot`. */
+export function unsentWords(by: Closed["by"], where?: string): string {
+  const first = by === "dropped" ? "the dialog closed first" : by === "terminal" && where ? "the terminal's came first" : "another came first";
+  return `Your answer here was not sent: ${first}.`;
+}
+
 /** Where the project stands, from its phase file: the goal, "<phase>, step n of m" and the spec; null without a phase file. */
 export function goalOf(phase: House["phase"]): { goal?: string; where: string; spec?: string } | null {
   return phase ? { goal: phase.goal, where: standing(phase), spec: phase.spec } : null;

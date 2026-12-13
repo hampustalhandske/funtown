@@ -5,6 +5,9 @@ import { jump } from "./jump.ts";
 /** Where a terminal session also waits, as the State gives it for a terminal lead: the app, and whether Jump finds its tab; null for an app Funtown doesn't know. */
 export type Terminal = NonNullable<Lead["terminal"]> | null;
 
+/** What a sentence calls a session's terminal: its app, or "the terminal" for one Funtown doesn't know; undefined for a session with none (a lead, a run, the Queen). */
+export const terminalName = (terminal: Terminal | undefined) => (terminal === undefined ? undefined : (terminal?.app ?? "the terminal"));
+
 /**
  * The three forms of the line, by what `terminal` says: the words after "Also waiting in" and the button's label (none
  * when Jump can't go anywhere). This is the one place the page words them.

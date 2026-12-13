@@ -215,7 +215,7 @@ test("an_answer_in_flight_from_this_pane_when_closed_says_funtown_ends_in_sent",
   await expect(page.getByText("another Funtown page")).toHaveCount(0);
   await expect(box(brief)).toHaveCount(0);
   release();
-  await expect(dialog(page).getByRole("status")).toHaveText("Sent. The agent goes on.");
+  await expect(dialog(page).getByRole("status")).toHaveText("Sent. The agent goes on. Its dialog in Terminal closes by itself; nothing to do there.");
   await expect(page.getByText("another Funtown page")).toHaveCount(0);
   await page.clock.runFor(3000);
   await expect(dialog(page).getByRole("status")).toHaveCount(0);
