@@ -117,8 +117,8 @@ no permission request for it), with its kind, how serious it was and whether you
 
 ## In your own terminal
 
-A session Funtown started (a lead, a run, the Queen) can also be opened in your own terminal app. Its panel ends with
-"Also in your own terminal": the command `claude attach <id>` and a Copy button. Paste it in a terminal. Ctrl+Z
+Every background session (a lead, a run, the Queen, also one you started with `claude --bg`) can be opened in your own
+terminal app too. Its panel ends with "Also in your own terminal": the command `claude attach <id>` and a Copy button. Paste it in a terminal. Ctrl+Z
 leaves it and the session keeps running; `/exit` doesn't leave, it opens Claude's list of sessions. The session takes
 the size of the terminal that opened or was resized last, so resize yours if it gets too narrow, and close the
 panel and open it again if the one in Funtown looks wrong.
