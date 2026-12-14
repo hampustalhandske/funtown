@@ -370,6 +370,7 @@ test.describe("with the stream stubbed", () => {
     await expect.poll(() => held.length).toBe(1);
     await held[0].fulfill({ status: 500, body: "no login" });
     await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("no login");
+    await page.waitForTimeout(1100); // the pause that ends the sentence
     await page.keyboard.press("?");
     await expect(page.getByRole("dialog", { name: "Key sheet" })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -382,6 +383,27 @@ test.describe("with the stream stubbed", () => {
     await expect.poll(() => sent.length).toBe(1);
     ready();
     await expect.poll(() => sent[0].frames).toEqual([pasted("new")]);
+  });
+
+  test("the_rest_of_a_sentence_typed_over_a_failed_start_acts_on_nothing_until_i_pause", async ({ page }) => {
+    // Catches an L that flips the page and hides why the start failed, a Space that opens another pane, and an Enter that starts a lead nobody asked for.
+    const { held } = await heldTown(page);
+    const address = page.url();
+    await startByKeys(page);
+    await page.keyboard.type("then rep");
+    await expect.poll(() => held.length).toBe(1);
+    // Typing on across the refusal, as fast as a person does.
+    const typing = page.keyboard.type("ly with it and look at all of it ", { delay: 60 });
+    await held[0].fulfill({ status: 500, body: "no login" });
+    await typing;
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("no login");
+    await expect(page.getByRole("dialog")).toHaveAccessibleName(/^What next in /);
+    expect(page.url()).toBe(address);
+    expect(held).toHaveLength(1);
+    await page.waitForTimeout(1100);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => held.length).toBe(2);
   });
 
   const TURNS: [string, (page: Page) => Promise<void>, RegExp][] = [
@@ -457,6 +479,7 @@ test.describe("with the stream stubbed", () => {
     await expect(card.getByText("Starting...")).toHaveCount(0);
     await expect(button).toBeFocused();
     expect(held).toHaveLength(1);
+    await page.waitForTimeout(1100); // the pause that ends what I typed over the failure
     await page.keyboard.press("Enter");
     await expect.poll(() => held.length).toBe(2);
     await held[1].fulfill(created("abcd1234"));

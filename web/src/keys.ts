@@ -31,6 +31,10 @@ const keys = new Map<string, (() => void)[]>();
 let opened = 0;
 /** Who takes what is typed on the page while a lead starts (`keepKeys`), if anyone. */
 let keeper: Keeper | null = null;
+/** How long after its last key a sentence for a lead that failed to start is taken to go on (ms). */
+const SENTENCE_MS = 1000;
+/** When the last key of such a sentence came (on `performance.now()`'s clock), or null once it has ended. */
+let lastTyped: number | null = null;
 let listening = false;
 /** The last key press, as it was before anything acted on it. */
 let press: { at: number; name: string; elsewhere: boolean } | null = null;
@@ -99,15 +103,24 @@ function typedBy({ key, shiftKey, altKey, metaKey, ctrlKey, isComposing, keyCode
   return key.length === 1 ? key : null;
 }
 
-/** Gives the press to a lead that is starting, if it types something and the page keeps it; says whether it did. */
+/**
+ * Gives the press to a lead that is starting, if it types something and the page keeps it; says whether the press is used up.
+ * When the keeping ends in the middle of a sentence (the start failed), the rest of it acts on nothing either, until a
+ * pause of `SENTENCE_MS`, Esc, a click or a key in a typing place.
+ */
 function kept(event: KeyboardEvent): boolean {
   // Asked first at every press: one in a typing place is what ends the keeping.
-  if (!keeper?.keeps() || typingPlace(event.target)) return false;
+  const keeps = keeper?.keeps();
+  if (typingPlace(event.target)) lastTyped = null;
+  const now = performance.now();
+  if (!keeper || (!keeps && (lastTyped === null || now - lastTyped > SENTENCE_MS)) || typingPlace(event.target)) return false;
   const key = typedBy(event);
   if (key === null || (event.key === "Enter" && presses(event.target) && event.target !== keeper.button())) return false;
   event.preventDefault();
   // A held Enter is still the one that started the lead.
-  if (!(event.repeat && event.key === "Enter")) keeper.take(key);
+  if (event.repeat && event.key === "Enter") return true;
+  lastTyped = now;
+  if (keeps) keeper.take(key);
   return true;
 }
 
@@ -129,6 +142,7 @@ function onKeyDown(event: KeyboardEvent) {
   if (event.key === "Escape") {
     if (event.shiftKey) return;
     keeper?.drop();
+    lastTyped = null;
     const close = escapeAction(event.target);
     if (!close) return;
     event.preventDefault();
@@ -156,7 +170,9 @@ export const byKeyboard = (click: { detail: number }): boolean => click.detail =
 
 /** A mouse click leaves no button focused, so a later Space or Enter never presses it again; Tab-focus and Enter work as usual. */
 function onClick(event: MouseEvent) {
-  if (byKeyboard(event) || !(event.target instanceof Element)) return;
+  if (byKeyboard(event)) return;
+  lastTyped = null;
+  if (!(event.target instanceof Element)) return;
   const button = event.target.closest("button");
   if (button && document.activeElement === button) button.blur();
 }

@@ -220,6 +220,8 @@ prompt, which moves the focus to Start) until its terminal opens. The wait is ab
 - **Thrown away, all of it and for good:** the start fails, its note says ready or didn't appear, I move on, I type in any
   typing place, I make another start, or I press Esc. Never sent to another session, nor by a note's Open. After Esc the
   page keys act again at once, Esc still closes what it closes, and the lead still opens by itself unless I move on.
+- **A sentence that goes on over a failure** acts on nothing: the page keys, and Enter on Start, come back once I have paused
+  for 1 s, or at Esc or a click. So the reason stays on screen and no lead starts unasked.
 - **Whose it is:** the latest start's, if the keyboard made it and it is a lead's. Never a run's, nor a start's by mouse.
 
 A letter with an accent typed by a dead key arrives without its accent: the browser makes it only in a text box.
