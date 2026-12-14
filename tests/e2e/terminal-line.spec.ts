@@ -34,11 +34,12 @@ for (const row of ROWS) {
   });
 }
 
-test("a_terminal_card_of_an_unknown_app_names_a_terminal_and_has_no_button", async ({ page }) => {
+test("a_terminal_card_of_an_unknown_app_names_a_terminal_and_has_no_jump_button", async ({ page }) => {
   await openList(page, ledger([asker(inTerminal(null))], [LOW_CARD]));
   const brief = list(page).getByRole("group", { name: /request$/ });
   await expect(brief.locator(".term-words")).toHaveText("Also waiting in a terminal (funtown)");
-  await expect(brief.locator(".term-line").getByRole("button")).toHaveCount(0);
+  // Its one button is the Terminal-only button, which every terminal card has.
+  await expect(brief.locator(".term-line").getByRole("button")).toHaveText(["Terminal-only"]);
 });
 
 test("the_line_sits_under_who_and_above_the_weight_meter", async ({ page }) => {

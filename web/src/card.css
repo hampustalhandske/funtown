@@ -15,11 +15,18 @@
 .answer-card .term-mark { display: inline-block; padding: 0 0.28rem; border-radius: 0.25rem; background: var(--ink); color: #f4efe4;
   font: 700 0.68rem/1.4 "Recursive Variable", monospace; font-variation-settings: "MONO" 1; vertical-align: 0.08em; }
 /* The quiet small buttons: the terminal line's and the closed foot's. */
-.answer-card :is(.term-jump, .closed-next button) { padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
+.answer-card :is(.term-jump, .term-only button, .closed-next button) { padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
   font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
 .answer-card .term-jump { margin-left: 0.25rem; }
 .answer-card .term-jump:disabled { opacity: 0.5; cursor: default; }
-.answer-card .term-jump.gone { visibility: hidden; }
+.answer-card .term-line .gone { visibility: hidden; }
+/* The Terminal-only button and its small words (on a card, at the end of the terminal line, and on the panel beside "Go to terminal"): it wraps below the line's words when they don't fit, and a pressed one is filled dark, on both pages. */
+.term-only { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.4rem; margin-left: 0.25rem; font-size: 0.78rem; }
+.answer-card .term-only { margin-left: 0.35rem; }
+.term-only small { font-size: 0.75rem; color: var(--muted, #6d6270); }
+.term-only .error { flex-basis: 100%; }
+.panel .term-only button[aria-pressed="true"], .answer-card .term-only button[aria-pressed="true"] { background: #2b2230; color: #f4efe4; }
+.go-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
 .answer-card .term-line .error { margin-top: 0.2rem; color: #a02c2c; font-size: 0.8rem; }
 .answer-card .weigh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.45rem; margin-top: 0.3rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .weigh > b { color: var(--sev); font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.72rem; }
@@ -123,6 +130,8 @@
 .answer-card.closed > :not(.foot, .raw) { opacity: 0.38; }
 .answer-card .closed-box { padding: 0.35rem 0.6rem; border: 1.5px solid; border-radius: 0.5rem; font-weight: 700; }
 .answer-card .closed-box.green { background: #e9f1ea; border-color: #9cc2a6; color: #1f4a33; }
+/* The mark's card keeps its terminal line as it was: its dialog still waits there, so the Jump works. */
+.answer-card.closed.left > .term-line { opacity: 1; }
 .answer-card .closed-box.plain { background: #f1eff2; border-color: #d6d1d9; color: var(--ink); }
 .answer-card .closed-box.yellow { background: #fff4d6; border-color: #e2c26a; color: #5a4310; }
 .answer-card .unsent { margin-top: 0.3rem; font-size: 0.84rem; color: var(--muted); }

@@ -10,6 +10,7 @@ import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useN
 import { urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
+import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
@@ -284,7 +285,7 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
     }
     const facts = {
       asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase,
-      alsoIn: lead.terminal === undefined ? undefined : { terminal: lead.terminal, folder: lead.cwd.slice(lead.cwd.lastIndexOf("/") + 1) },
+      alsoIn: lead.terminal === undefined ? undefined : { terminal: lead.terminal, folder: lead.cwd.slice(lead.cwd.lastIndexOf("/") + 1), terminalOnly: lead.terminalOnly === true },
     };
     const alone = entry ? mine.length === 0 && kept.length === 1 : mine.length === 1;
     return (
@@ -615,9 +616,12 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
             <p className="hint">press ← or type /bg in its terminal to open it here</p>
           )}
           {lead.kind === "terminal" && (
-            <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
-              Go to terminal
-            </button>
+            <div className="go-row">
+              <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
+                Go to terminal
+              </button>
+              <TerminalOnlyButton session={lead.id} on={lead.terminalOnly === true} />
+            </div>
           )}
         </div>
         {/* Close session stops the session, so the client's exit after it says nothing */}

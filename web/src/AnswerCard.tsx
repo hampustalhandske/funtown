@@ -56,9 +56,9 @@ const NUMBER_KEYS = 4;
  * The facts Funtown adds to a card: who asks (the lead, or its subagent and the lead it works under), the project and its
  * phase file, and, for a terminal session, where the ask also waits (`alsoIn`, absent for a session with no terminal, which
  * gets no terminal line): its `terminal` (null for an app Funtown doesn't know) and its `folder`, the last part of the
- * session's own cwd.
+ * session's own cwd, and whether its lead is `terminalOnly` in the State.
  */
-export type Facts = { asker: Character; under?: string; project: string; phase?: House["phase"]; alsoIn?: { terminal: Terminal; folder: string } };
+export type Facts = { asker: Character; under?: string; project: string; phase?: House["phase"]; alsoIn?: { terminal: Terminal; folder: string; terminalOnly: boolean } };
 
 /** Why a POST about a card failed: the text to show, and the HTTP status (0 when no reply came, so the server may have taken it). */
 type Failed = { message: string; status: number };
@@ -470,6 +470,8 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   /** The terminal session's app, as the foot names it; undefined for a session with no terminal. */
   const where = terminalName(facts.alsoIn?.terminal);
   const shut = done ? closedFoot(closed, card.kind, questions, where, unheard) : null;
+  /** Closed by the terminal-only mark: the dialog still waits in its terminal, so the card keeps its way there. */
+  const byMark = done && closed.by === "terminal-only";
   /** On a closed card: the user's own answer was on its way, in the undo window or refused as too late, and did not count; not when an earlier send may be the answer that was taken. */
   const unsent = done && (cancelled || late) && !(unheard && closed.by === "funtown") ? unsentWords(closed.by, where) : null;
   /** The foot: the picks on a card with several questions, the button row and the key line; the undo window or "Sent" in their place. */
@@ -487,7 +489,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
           </div>
           {unsent && <p className="unsent" role="status">{unsent}</p>}
           <p className="closed-next">
-            Nothing to do.
+            {byMark ? "Nothing to do here." : "Nothing to do."}
             {onNext && <button type="button" onClick={onNext}>Next ask <kbd aria-hidden="true">Space</kbd></button>}
             {onClose && <button type="button" onClick={onClose}>Close <kbd aria-hidden="true">Esc</kbd></button>}
           </p>
@@ -518,13 +520,13 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   );
 
   return (
-    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
+    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}${byMark ? " left" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
       <p className="who">
         <b>{asker.name}</b>
         {asker.role && ` (${asker.role})`} · {project}
         {under && ` · under ${under}`} · {done ? "waited" : "waiting"} {waited(card.at, done ? closed.at : now)}
       </p>
-      {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} hideButton={done} />}
+      {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} hideButton={done && !byMark} />}
       <div className="weigh">
         <span className="marks" aria-hidden="true">
           {[1, 2, 3].map((n) => <i key={n} className={n <= sev.marks ? "on" : undefined} />)}
