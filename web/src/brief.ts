@@ -1,5 +1,5 @@
 import { planTop, RECOMMENDED, standing } from "../../server/brief-parts.ts";
-import type { Card, House, Level } from "../../server/types.ts";
+import type { Card, Closed, House, Level } from "../../server/types.ts";
 
 /**
  * Each severity level's word, its weight (marks filled of three) and its colour: the one place the card reads them,
@@ -39,6 +39,32 @@ export const topicOf = (header: unknown) => (typeof header === "string" ? header
 
 /** An option's label as the card shows it: without " (Recommended)", which the "Agent's pick" ribbon says. */
 export const shownLabel = (label: string) => (label.endsWith(RECOMMENDED) ? label.slice(0, -RECOMMENDED.length) : label);
+
+/**
+ * The foot of a card something else closed, from the State's `closed` entry: its words, whether the box is green (an
+ * answer was given somewhere) or plain (nothing was answered), and, for a card of several questions, each one's answer
+ * (undefined for one the entry has none for) to be listed under the words. `where` is the terminal session's app, or
+ * "the terminal" for an app Funtown doesn't know; absent for a lead, a run or the Queen. With `unheard` (this page sent an
+ * answer and got no reply) a close in Funtown isn't put on another page. Answers show without " (Recommended)".
+ */
+export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["kind"], questions: { question: string }[], where?: string, unheard = false): { words: string; green: boolean; answers?: (string | undefined)[] } {
+  const at = where ? ` in ${where}` : "";
+  if (closed.by === "funtown") return { words: unheard ? "Answered in Funtown." : "Answered on another Funtown page.", green: true };
+  if (closed.by === "dropped") {
+    return { words: kind === "permission" ? `Closed${at}, not allowed (No, Esc, or the session ended).` : `Closed${at} without an answer (Esc, or the session ended).`, green: false };
+  }
+  const head = closed.by === "terminal" && where ? `Answered in ${where}` : "Answered elsewhere";
+  const answers = questions.map((q) => closed.answers?.[q.question]?.split(", ").map(shownLabel).join(", "));
+  const given = answers.filter((a) => a !== undefined);
+  if (given.length === 0) return { words: `${head}.`, green: true };
+  return questions.length === 1 ? { words: `${head}: ${given[0]}`, green: true } : { words: `${head}:`, green: true, answers };
+}
+
+/** The closed foot's added line when the user's own answer was on its way: that it was not sent, and what came first; `by` and `where` as for `closedFoot`. */
+export function unsentWords(by: Closed["by"], where?: string): string {
+  const first = by === "dropped" ? "the dialog closed first" : by === "terminal" && where ? "the terminal's came first" : "another came first";
+  return `Your answer here was not sent: ${first}.`;
+}
 
 /** Where the project stands, from its phase file: the goal, "<phase>, step n of m" and the spec; null without a phase file. */
 export function goalOf(phase: House["phase"]): { goal?: string; where: string; spec?: string } | null {

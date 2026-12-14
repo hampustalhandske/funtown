@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { removeFolder } from "./remove-folder.ts";
 
 /**
  * Puts a whole test run under one temp folder, so no test leaves files behind, locally or on
@@ -15,7 +16,7 @@ export function runTemp(): () => void {
   const root = mkdtempSync(join(tmpdir(), "funtown-test-"));
   process.env.FUNTOWN_TEST_TMP = root;
   process.env.TMPDIR = root;
-  return () => rmSync(root, { recursive: true, force: true });
+  return () => removeFolder(root);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { basename, join } from "node:path";
 import { readFrames } from "../../app/stream.ts";
 import { checkRun, E2E_FAKE_DIR, E2E_URL, FakeClaude, listed, pr } from "../fake-claude.ts";
 import { freePort } from "../ports.ts";
+import { removeFolder } from "../remove-folder.ts";
 import { addProjectFolder, hook, removeProjectFolder, town } from "./stream.ts";
 
 const APP_DIR = join(import.meta.dirname, "..", "..", "app");
@@ -57,7 +58,7 @@ async function launch(env: Record<string, string> = {}) {
 test.afterEach(async () => {
   await app?.close().catch(() => {});
   app = undefined;
-  if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+  if (dataDir) removeFolder(dataDir);
 });
 
 test("the hidden window shows the town, with Node off in the page", async () => {

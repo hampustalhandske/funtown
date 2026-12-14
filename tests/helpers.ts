@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +8,7 @@ import WebSocket from "ws";
 import { startServer } from "../server/app.ts";
 import { FakeClaude } from "./fake-claude.ts";
 import { freePort } from "./ports.ts";
+import { removeFolder } from "./remove-folder.ts";
 import type { Card, Town } from "../server/types.ts";
 
 export type Json = Record<string, unknown>;
@@ -92,7 +93,7 @@ afterEach(async () => {
   for (const c of children.splice(0)) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   await Promise.all(open.splice(0).map((s) => s.close()));
   for (const f of fakes.splice(0)) f.dispose();
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) removeFolder(d);
 });
 
 /** The token the server put in the served page. */

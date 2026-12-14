@@ -10,7 +10,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - `app.ts`: the request handler and `startServer`. Every route lives here, except the ones that start and stop sessions
   (`start-routes.ts`). It hands the work to the other modules: `town.ts` (the 2 s poll plus hook events, the town's
   state), `agents.ts` (runs `claude`), `workflow.ts` and `merged.ts` (phase file, `gh pr list`), `holds.ts` (cards),
-  `terminal.ts` (`claude attach` and shells), `steward.ts` (the Queen), `journal.ts`, `errors.ts`.
+  `terminal.ts` (`claude attach` and shells), `terminal-apps.ts` (the known terminal apps), `steward.ts` (the Queen), `journal.ts`, `errors.ts`.
 - `types.ts`: the State the page reads. `CLAUDE.md` (Contracts) is the source of truth for fields and routes.
 
 ## How it talks to the rest
@@ -39,11 +39,36 @@ every 2 s, and the card comes back with its first time (and, while the server st
 event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
 started by an older hold script doesn't re-post, so install with no card up.
 
+The State's `closed` lists the shown cards that closed in the last 60 s, oldest first, so a pane that showed a card can say
+what became of it: `card` (its id), `by`, `at` (the closing event's own time, or with no event when the server closed it;
+the next ask's hook can start before the server handles the event, and the page tells by `at` which came later) and, for
+a question closed by its own PostToolUse, `answers` (the string answers whose key is one of the card's question texts). It is written where the card leaves: `/answer` (`funtown`), the
+session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`) and a
+hook whose request ended (`dropped`). The entry and the card's leaving share one State frame; an entry ends after 60 s
+with a frame of its own, or at once when a hold takes the card's id over (a re-post). A hook that ended is `dropped`
+here at once and stays so, because Esc is not yet known to be Esc: the answers log waits up to 60 s for the session's
+prompt and may then say `terminal` (`esc then prompt`), but the card did close without an answer. `closed` is in
+memory only: a restart empties it, the server's own close adds none, an ask that never became a card has none, and
+nothing in `answers.jsonl` changes.
+
 `answers.jsonl` gets one line per ask of a listed session: `at` (when it closed), `asked` (when it was carded),
 `session` (`terminal` or `background`), `by` and `reason`. `by` is `funtown`, `terminal` (also `esc then prompt`: the
 hook ended unanswered and the session's next prompt came within 60 s after it ended), `elsewhere`, `dropped` (`time limit` after 24 h)
 or `unshown`, an ask whose PermissionRequest never came before its PostToolUse or a moved-on event, so a gap stays
 visible. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
+
+## Jump
+
+`POST /jump { lead }` brings a terminal lead's app to the front. One table, `terminal-apps.ts`, gives each known app
+(Apple Terminal, iTerm, VS Code, Warp, Ghostty) its display name, the name `open -a` takes ("Visual Studio Code" for VS
+Code) and whether Jump can find a tab; the State's `terminal: { app, tab }` and `/jump` both read it. `tab` is judged
+from the hook's tty, Jump goes by the process's, so Jump may only bring the app forward where `tab` is true. An app not in the table gets 409; any other known app gets `open -a <name>`.
+
+For Apple Terminal the tab comes from the session's process, not from the hook's tty (which has been seen naming
+another tab). `agents --json` gives each listed session's `pid`; the server keeps it, off the State, until a list gives
+none. At the click, `ps -o tty= -p <pid>` runs (no shell, the pid only as a positive integer, 1 s at most) and a tty of
+the form `ttysN` goes to the tab script as an argument, never into its text. With no pid, no `ttysN` or a failed `ps`
+(logged as `server jump`) it only runs `open -a Terminal`. `startServer`'s `ttyOf` replaces the `ps` call in tests.
 
 ## In a fork
 

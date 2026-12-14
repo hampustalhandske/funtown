@@ -96,6 +96,16 @@ An ask of a listed session that never became a card, because no PermissionReques
 An answer typed in a dialog, the session's own terminal for a terminal session or Funtown's own for a
 lead, or an Esc followed by the user's own message within a minute; the answers log's `by: terminal`.
 
+**Terminal line**:
+The line under "who" on a terminal session's card that names the terminal app and the folder its
+dialog waits in, with the Jump when Funtown knows the app.
+_Avoid_: banner, strip
+
+**Jump**:
+Funtown bringing a terminal session's terminal to the front: its own tab in Apple Terminal, the app
+alone elsewhere ("Go to its tab", "Open iTerm", "Go to terminal").
+_Avoid_: focus, switch (a switch is the user leaving Funtown for a terminal)
+
 **Decision brief**:
 What every card carries: who asks and where, the ask in one line, the goal it serves, the options
 and where each leads, the agent's pick, how serious it is, and the Queen's word when asked.

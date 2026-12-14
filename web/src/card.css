@@ -6,10 +6,21 @@
 
 .answer-card { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --paper: #fffaf0; --green: #2f6f4f; --send: var(--green);
   container-type: inline-size; margin-block: 0.6rem; color: var(--ink); font-size: 15px; line-height: 1.35;
-  font-family: "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0.2; }
+  font-family: "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0.2; overflow-wrap: anywhere; }
 .answer-card p { margin: 0; }
 .answer-card .who { font-size: 0.85rem; color: var(--muted); }
 .answer-card .who b { color: var(--ink); }
+/* The terminal line: one quiet line under who, in the muted ink, with a small outlined button (no meter or warning colour). `.gone` hides the button where it stands. */
+.answer-card .term-line { margin-top: 0.2rem; font-size: 0.82rem; color: var(--muted); }
+.answer-card .term-mark { display: inline-block; padding: 0 0.28rem; border-radius: 0.25rem; background: var(--ink); color: #f4efe4;
+  font: 700 0.68rem/1.4 "Recursive Variable", monospace; font-variation-settings: "MONO" 1; vertical-align: 0.08em; }
+/* The quiet small buttons: the terminal line's and the closed foot's. */
+.answer-card :is(.term-jump, .closed-next button) { padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
+  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.answer-card .term-jump { margin-left: 0.25rem; }
+.answer-card .term-jump:disabled { opacity: 0.5; cursor: default; }
+.answer-card .term-jump.gone { visibility: hidden; }
+.answer-card .term-line .error { margin-top: 0.2rem; color: #a02c2c; font-size: 0.8rem; }
 .answer-card .weigh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.45rem; margin-top: 0.3rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .weigh > b { color: var(--sev); font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.72rem; }
 .answer-card .marks { display: flex; gap: 2px; }
@@ -106,7 +117,17 @@
 .answer-card .sending::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #f0c060; animation: drain 1.5s linear forwards; }
 @keyframes drain { to { width: 0; } }
 .answer-card .sent { font-weight: 650; color: var(--green); }
+.answer-card .sent small { display: block; margin-top: 0.2rem; font-size: 0.84rem; font-weight: 400; color: var(--muted); }
 .answer-card.dim .tiles { opacity: 0.5; }
+/* A card something else closed: the brief dims, but not its raw detail once opened, nor the foot, which says who answered (green when an answer was given, plain when none was, yellow when the user's own answer was on its way and was not sent, which the line under the box says). */
+.answer-card.closed > :not(.foot, .raw) { opacity: 0.38; }
+.answer-card .closed-box { padding: 0.35rem 0.6rem; border: 1.5px solid; border-radius: 0.5rem; font-weight: 700; }
+.answer-card .closed-box.green { background: #e9f1ea; border-color: #9cc2a6; color: #1f4a33; }
+.answer-card .closed-box.plain { background: #f1eff2; border-color: #d6d1d9; color: var(--ink); }
+.answer-card .closed-box.yellow { background: #fff4d6; border-color: #e2c26a; color: #5a4310; }
+.answer-card .unsent { margin-top: 0.3rem; font-size: 0.84rem; color: var(--muted); }
+.answer-card .closed-box .picks { margin: 0.25rem 0 0; }
+.answer-card .closed-next { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.4rem; margin-top: 0.3rem; font-size: 0.82rem; color: var(--muted); }
 .answer-card .tail { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; margin-top: 0.6rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .tail button { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
 .answer-card .raw { margin: 0.45rem 0 0; padding: 0.55rem 0.65rem; max-height: 12rem; overflow: auto; border-radius: 0.5rem; background: #2b2230; color: #efe7f4;

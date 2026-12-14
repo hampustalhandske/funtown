@@ -6,7 +6,7 @@ import type { LogError } from "./errors.ts";
 import { rate } from "./severity.ts";
 import type { HookEvent, TownState } from "./town.ts";
 import { askKey, askOf, createToolCalls, MOVED_ON, SIBLING_MS } from "./tool-calls.ts";
-import { askKindOf, RESTORABLE, type Card, type Lead, type Restorable } from "./types.ts";
+import { askKindOf, RESTORABLE, type Card, type Closed, type Lead, type Restorable } from "./types.ts";
 
 type By = "funtown" | "terminal" | "elsewhere" | "unshown" | "dropped";
 /** One line of the answers log. */
@@ -69,26 +69,63 @@ function hookOutput(card: Card, body: Record<string, unknown>): object | null {
   return verdict({ behavior: "deny", message: feedback?.trim() || "Keep planning." });
 }
 
+/** The string answers in `event`'s `tool_input.answers` whose key is one of `card`'s question texts; undefined when none are. */
+function answersOf(card: Card, event: HookEvent): Record<string, string> | undefined {
+  const given = event.tool_input?.answers;
+  const questions = Array.isArray(card.input.questions) ? (card.input.questions as { question?: unknown }[]) : [];
+  if (typeof given !== "object" || given === null || Array.isArray(given)) return undefined;
+  const kept: Record<string, string> = {};
+  for (const { question } of questions) {
+    const value = typeof question === "string" ? (given as Record<string, unknown>)[question] : undefined;
+    if (typeof value === "string") kept[question as string] = value;
+  }
+  return Object.keys(kept).length ? kept : undefined;
+}
+
 /**
  * Held hook requests (`POST /hold`): each PermissionRequest is a card once its session is listed,
  * replied 200 with the hook output when answered in Funtown and 204 when released; any other
  * event's hold gets 204 at once. The rules (pairing, moved-on events, take-over, restart, the
  * Esc-then-prompt window) are server/README.md's Holds and CLAUDE.md's Contracts. Every ask of a
  * listed session appends one line to `answerLog`, when given; `asked` says whether the Queen's
- * word was asked for a card, `promptMs` (60 s) is the Esc-then-prompt window, and `changed`
- * runs whenever the open cards change.
+ * word was asked for a card, `promptMs` (60 s) is the Esc-then-prompt window, `closedMs` (60 s)
+ * how long `closed()` keeps a shown card that closed, and `changed` runs whenever the open or
+ * closed cards change.
  */
 export function createHolds(
   town: TownState,
-  opts: { unlistedMs: number; promptMs?: number; answerLog?: string; asked: (card: Card) => boolean; logError: LogError; changed: () => void },
+  opts: { unlistedMs: number; promptMs?: number; closedMs?: number; answerLog?: string; asked: (card: Card) => boolean; logError: LogError; changed: () => void },
 ) {
-  const { unlistedMs, promptMs = 60_000, answerLog, asked, logError, changed } = opts;
+  const { unlistedMs, promptMs = 60_000, closedMs = 60_000, answerLog, asked, logError, changed } = opts;
   const holds = new Map<string, Hold>();
   // lines of cards whose hook ended unanswered, waiting for the session's prompt
   const waiting = new Set<Wait>();
   // each listed session's last permission_mode other than "plan", and the `at` of its newest event with any mode
   const modes = new Map<string, { mode?: string; at: number }>();
 
+  // the shown cards that closed in the last `closedMs`, in the order the server closed them; never written anywhere
+  const recent: { entry: Closed; timer: NodeJS.Timeout }[] = [];
+  const forget = (id: string): boolean => {
+    const i = recent.findIndex((r) => r.entry.card === id);
+    if (i < 0) return false;
+    clearTimeout(recent[i].timer);
+    recent.splice(i, 1);
+    return true;
+  };
+
+  /**
+   * Notes that `card` closed `by`, at `at` (the closing event's own time: the next ask's hook can start before the server
+   * handles the event, and must still be newer than the entry), with `answers` of a question's own PostToolUse; the
+   * caller runs `changed` after.
+   */
+  const remember = (card: Card, by: Closed["by"], { at = Date.now(), answers }: { at?: number; answers?: Record<string, string> } = {}) => {
+    const entry: Closed = { card: card.id, by, ...(answers ? { answers } : {}), at };
+    const timer = setTimeout(() => {
+      forget(card.id);
+      changed();
+    }, closedMs);
+    recent.push({ entry, timer });
+  };
   const write = (line: Line) => {
     if (!answerLog) return;
     try {
@@ -117,9 +154,12 @@ export function createHolds(
       else hold.res.writeHead(204).end(resolve);
     });
   };
-  /** Closes `hold` as `release` does and logs it `by` when its card was shown. */
-  const close = (hold: Hold, by: By, output?: object): Promise<void> => {
-    if (hold.session) write(lineOf(hold.card, by, hold.session));
+  /** Closes `hold` as `release` does and, when its card was shown, logs it `by` and notes it in `closed()` (with the closing event's `at` and a question's own `answers`) before the frame that drops it. */
+  const close = (hold: Hold, by: Exclude<By, "unshown">, { output, ...event }: { output?: object; at?: number; answers?: Record<string, string> } = {}): Promise<void> => {
+    if (hold.session) {
+      write(lineOf(hold.card, by, hold.session));
+      remember(hold.card, by, event);
+    }
     return release(hold, output);
   };
 
@@ -139,6 +179,8 @@ export function createHolds(
   const watch = (hold: Hold, res: ServerResponse) =>
     res.on("close", () => {
       if (hold.res !== res || holds.get(hold.card.id) !== hold) return;
+      // `dropped` at once, whatever the log later says about the next prompt.
+      if (hold.session) remember(hold.card, "dropped");
       void release(hold);
       if (!hold.session) return;
       const wait: Wait = { line: lineOf(hold.card, "dropped", hold.session), key: hold.key, id: hold.card.id, timer: setTimeout(() => settle(wait, false), promptMs) };
@@ -164,6 +206,7 @@ export function createHolds(
         if (wait.key !== key || wait.line.asked !== at) continue;
         drop(wait);
         id = wait.id;
+        forget(id);
       }
       const same = [...holds.values()].find((h) => h.key === key);
       if (same) {
@@ -192,7 +235,7 @@ export function createHolds(
       if (!hold?.session) return 404;
       const output = hookOutput(hold.card, body);
       if (!output) return 400;
-      await close(hold, "funtown", output);
+      await close(hold, "funtown", { output });
       return 204;
     },
 
@@ -235,7 +278,7 @@ export function createHolds(
         else if (name === "PostToolUse") moved = paired ? id === hold.toolUseId : card.kind === "permission" ? same : event.tool_name === card.tool;
         else moved = MOVED_ON.includes(name);
         const typed = hold.typedAt !== undefined && Date.now() - hold.typedAt <= TERMINAL_MS;
-        if (moved) void close(hold, town.lead(sid)?.kind === "terminal" || typed ? "terminal" : "elsewhere");
+        if (moved) void close(hold, town.lead(sid)?.kind === "terminal" || typed ? "terminal" : "elsewhere", { at, answers: name === "PostToolUse" && card.kind === "question" ? answersOf(card, event) : undefined });
       }
     },
 
@@ -259,6 +302,11 @@ export function createHolds(
       for (const hold of holds.values()) if (hold.session && hold.card.lead === lead) hold.typedAt = Date.now();
     },
 
+    /** The shown cards closed in the last `closedMs`, oldest first. */
+    closed(): Closed[] {
+      return recent.map((r) => r.entry).sort((a, b) => a.at - b.at);
+    },
+
     /** The open cards, oldest first. */
     cards(): Card[] {
       return [...holds.values()].filter((h) => h.session).map((h) => h.card).sort((a, b) => a.at - b.at);
@@ -276,6 +324,7 @@ export function createHolds(
         hold.res.destroy();
       }
       for (const wait of waiting) settle(wait, false);
+      for (const { timer } of recent.splice(0)) clearTimeout(timer);
     },
   };
 }

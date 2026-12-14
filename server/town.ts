@@ -3,6 +3,7 @@ import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
 import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
+import { terminalOf } from "./terminal-apps.ts";
 import { askKindOf, WAITING_ON, type Card, type Character, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
 import { shownPhase, type PhaseFile } from "./workflow.ts";
 
@@ -151,6 +152,8 @@ export class TownState {
   private leadPhases = new Map<string, PhaseFile>();
   // listed session id -> when the session started, from the list (ms); kept here only, never on the State
   private startedAt = new Map<string, number>();
+  // listed session id -> its process id, from the last list that gave one; never on the State
+  private pids = new Map<string, number>();
   // short id -> what the start that gave it said and when (ms); kept until that session, once listed, leaves the list, or until `unlistedMs` pass unlisted
   private starts = new Map<string, { started: NonNullable<Lead["started"]>; at: number }>();
   // the short ids in `starts` the list has shown
@@ -323,6 +326,8 @@ export class TownState {
       lead.cwd = s.cwd;
       if (typeof s.startedAt === "number") this.startedAt.set(s.sessionId, s.startedAt);
       else this.startedAt.delete(s.sessionId);
+      if (Number.isInteger(s.pid) && s.pid! > 0) this.pids.set(s.sessionId, s.pid!);
+      else this.pids.delete(s.sessionId);
       lead.name = s.name || lead.name || `lead-${this.nextNumber(`${s.cwd}\0lead`)}`;
       lead.kind = s.kind === "interactive" ? "terminal" : "background";
       lead.shortId = lead.kind === "background" ? (s.id ?? null) : null;
@@ -408,6 +413,11 @@ export class TownState {
     return this.startedAt.get(sessionId);
   }
 
+  /** The process id of the listed session `sessionId`, or undefined when the list gave none (or none that is a positive integer). */
+  pidOf(sessionId: string): number | undefined {
+    return this.pids.get(sessionId);
+  }
+
   /** The phase file of the house in the folder `house`, if it has one. */
   phase(house: string): PhaseFile | undefined {
     return this.phases.get(house);
@@ -468,6 +478,7 @@ export class TownState {
       if (own) shown.phase = shownPhase(own);
       const started = lead.shortId ? this.starts.get(lead.shortId)?.started : undefined;
       if (started) shown.started = started;
+      if (lead.kind === "terminal") shown.terminal = terminalOf(lead);
       const overlaps = this.overlaps(sid, cwd);
       if (overlaps.length > 0) shown.overlaps = overlaps;
       house(where).leads.push(withCards(shown, cards));
@@ -494,6 +505,7 @@ export class TownState {
     this.leads.delete(sessionId);
     this.touched.delete(sessionId);
     this.startedAt.delete(sessionId);
+    this.pids.delete(sessionId);
     this.leadPhases.delete(sessionId);
     this.heard.delete(sessionId);
     this.leadHeardAt.delete(sessionId);

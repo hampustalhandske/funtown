@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
 import { planTop } from "../../server/brief-parts.ts";
-import type { Card, Character, House, Lead, Restorable } from "../../server/types.ts";
-import { askOf, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, wordsOf } from "./brief.ts";
+import type { Card, Character, Closed, House, Lead, Restorable } from "../../server/types.ts";
+import { askOf, closedFoot, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, unsentWords, wordsOf } from "./brief.ts";
 import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
 import { useArmed, useKey, useUndo } from "./keys.ts";
 import { useNow, waited } from "./needs.tsx";
+import { TerminalLine, terminalName, type Terminal } from "./TerminalLine.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { funtownToken } from "./token.ts";
 import "./card.css";
@@ -51,14 +52,22 @@ const RING_MS = 1000;
 /** 1 to 4 choose the option of that number: a tile shows its keycap up to this many. */
 const NUMBER_KEYS = 4;
 
-/** The facts Funtown adds to a card: who asks (the lead, or its subagent and the lead it works under), the project and its phase file. */
-export type Facts = { asker: Character; under?: string; project: string; phase?: House["phase"] };
+/**
+ * The facts Funtown adds to a card: who asks (the lead, or its subagent and the lead it works under), the project and its
+ * phase file, and, for a terminal session, where the ask also waits (`alsoIn`, absent for a session with no terminal, which
+ * gets no terminal line): its `terminal` (null for an app Funtown doesn't know) and its `folder`, the last part of the
+ * session's own cwd.
+ */
+export type Facts = { asker: Character; under?: string; project: string; phase?: House["phase"]; alsoIn?: { terminal: Terminal; folder: string } };
+
+/** Why a POST about a card failed: the text to show, and the HTTP status (0 when no reply came, so the server may have taken it). */
+type Failed = { message: string; status: number };
 
 /**
- * POSTs `body` about `card` to `path` with the page token; gives null once the server took it (204), else the text
- * `refused` has for the status, else `failed` with the status.
+ * POSTs `body` about `card` to `path` with the page token; gives null once the server took it (204), else the failure,
+ * with the text `refused` has for the status, else `failed` with the status.
  */
-async function postCard(path: string, card: Card, body: object, refused: Record<number, string>, failed: string): Promise<string | null> {
+async function postCard(path: string, card: Card, body: object, refused: Record<number, string>, failed: string): Promise<Failed | null> {
   try {
     const reply = await fetch(path, {
       method: "POST",
@@ -66,16 +75,17 @@ async function postCard(path: string, card: Card, body: object, refused: Record<
       body: JSON.stringify({ card: card.id, ...body }),
     });
     if (reply.status === 204) return null;
-    return refused[reply.status] ?? `${failed} (${reply.status}).`;
+    return { message: refused[reply.status] ?? `${failed} (${reply.status}).`, status: reply.status };
   } catch {
-    return "Couldn't reach Funtown.";
+    return { message: "Couldn't reach Funtown.", status: 0 };
   }
 }
 
+/** What a 404 says. */
 const CLOSED = "This request is already closed.";
-/** Sends one answer for `card`; gives an error text, or null once the server took it. */
+/** Sends one answer for `card`; gives the failure, or null once the server took it. */
 const answer = (card: Card, body: object) => postCard("/answer", card, body, { 404: CLOSED }, "Answer failed");
-/** Asks the steward for her word on `card`; gives the reason it was refused, or null once the server took it. */
+/** Asks the steward for her word on `card`; gives the failure, or null once the server took it. */
 const askWord = (card: Card) =>
   postCard("/word", card, {}, { 404: CLOSED, 409: "The Queen's word is off, or this is her own card." }, "Couldn't ask the Queen");
 
@@ -181,10 +191,10 @@ function Clamp({ as: El, className, lines, id, children }: { as: ElementType; cl
 
 /**
  * One question's options as tiles: label, then where it leads (cut at `cut` lines when given); the agent's pick wears a
- * ribbon. With `numbered`, the first four carry their number key's keycap.
+ * ribbon. With `numbered`, the first four carry their number key's keycap; `off` turns the tiles off.
  */
-function Tiles({ options, pick, chosen, multi, cut, numbered = false, onToggle }: {
-  options: Option[]; pick: number | null; chosen: string[]; multi: boolean; cut?: number; numbered?: boolean; onToggle: (label: string) => void;
+function Tiles({ options, pick, chosen, multi, cut, numbered = false, off = false, onToggle }: {
+  options: Option[]; pick: number | null; chosen: string[]; multi: boolean; cut?: number; numbered?: boolean; off?: boolean; onToggle: (label: string) => void;
 }) {
   const id = useId();
   return (
@@ -197,6 +207,7 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, onToggle }
             aria-label={shownLabel(option.label)}
             aria-describedby={option.description ? `${id}-${i}` : undefined}
             checked={chosen.includes(option.label)}
+            disabled={off}
             onChange={() => onToggle(option.label)}
           />
           {pick === i && <span className="ribbon">Agent's pick</span>}
@@ -214,11 +225,17 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, onToggle }
 /** How long "Sent. The agent goes on." stays where a card was, once the server's state has taken the card away. */
 export const SENT_NOTE_MS = 3000;
 
+/** What a card says once its answer was taken; for a terminal session (`terminal`, null for an app Funtown doesn't know) also that the dialog there closes by itself. */
+function SentWords({ terminal }: { terminal?: Terminal }) {
+  const where = terminalName(terminal);
+  return <p className="sent" role="status">Sent. The agent goes on.{where && <> <small>Its dialog in {where} closes by itself; nothing to do there.</small></>}</p>;
+}
+
 /**
- * "Sent. The agent goes on." in the place of a card that is already gone from the state, for `SENT_NOTE_MS`, then it
+ * `SentWords` in the place of a card that is already gone from the state, for `SENT_NOTE_MS`, then it
  * calls `onDone`. The server takes the card away as it takes the answer, often before the card could say it itself.
  */
-export function SentNote({ onDone }: { onDone: () => void }) {
+export function SentNote({ terminal, onDone }: { terminal?: Terminal; onDone: () => void }) {
   // The latest `onDone`, so a new function on each render does not restart the timer.
   const done = useRef(onDone);
   done.current = onDone;
@@ -226,7 +243,7 @@ export function SentNote({ onDone }: { onDone: () => void }) {
     const timer = setTimeout(() => done.current(), SENT_NOTE_MS);
     return () => clearTimeout(timer);
   }, []);
-  return <div className="answer-card"><p className="sent" role="status">Sent. The agent goes on.</p></div>;
+  return <div className="answer-card"><SentWords terminal={terminal} /></div>;
 }
 
 /**
@@ -234,11 +251,25 @@ export function SentNote({ onDone }: { onDone: () => void }) {
  * (when her word is on) and the foot, whose Send button answers it. `onLetter` opens the asker's newest letter and
  * `steward` is the Queen's listed session. With `keys` (the only card in an open pane) it also takes Enter, 1 to 4, Q
  * and D, and a key that won't act says why on the key line.
+ *
+ * With `closed` (the State's entry for a card something else closed, given by a pane that keeps the card on screen) the
+ * card is dimmed and answers nothing: its foot says who answered, with Next ask (`onNext`, absent when nothing else waits)
+ * and Close (`onClose`), its tiles are off, its text boxes read-only, Enter, 1 to 4 and Q are not registered, and an undo
+ * window is cancelled. An answer this card sent and is still waiting on (or has had taken) is not turned into "another
+ * Funtown page": the reply decides, and when none came the foot says "Answered in Funtown.", as the answer taken may be this
+ * card's. When the close cancelled the window of an answer, or the reply was a 404, the foot is yellow and says that the
+ * answer was not sent.
  */
-export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSent }: { card: Card; facts: Facts; keys?: boolean; steward?: Lead; onLetter?: () => void; onSent?: (card: Card) => void }) {
+export function AnswerCard({ card, facts, closed, keys = false, steward, onLetter, onSent, onNext, onClose }: {
+  card: Card; facts: Facts; closed?: Closed; keys?: boolean; steward?: Lead; onLetter?: () => void; onSent?: (card: Card) => void; onNext?: () => void; onClose?: () => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
+  // `late`: the last answer found the card closed already (a 404). `unheard`: a send ended with no reply, so an answer
+  // Funtown took may be this card's.
+  const [late, setLate] = useState(false);
+  const [unheard, setUnheard] = useState(false);
   const [raw, setRaw] = useState(false);
   const [approve, setApprove] = useState(true);
   const [note, setNote] = useState("");
@@ -250,6 +281,18 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
       return option ? [option.label] : [];
     }),
   );
+  /** Closed by something else, and no answer of this card's own on its way or taken: the closed foot shows. */
+  const done = closed !== undefined && !pending && !sent;
+  // A card that comes back open starts clean: what became of a send from before it came back is no longer true.
+  const [wasDone, setWasDone] = useState(done);
+  if (wasDone !== done) {
+    setWasDone(done);
+    if (!done) {
+      setError(null);
+      setLate(false);
+      setUnheard(false);
+    }
+  }
   const [typed, setTyped] = useState<string[]>(() => questions.map(() => ""));
   // The current question (several questions only): where 1 to 4 choose. It starts at the first with nothing chosen.
   const [current, setCurrent] = useState(() => Math.max(0, chosen.findIndex((c) => c.length === 0)));
@@ -262,7 +305,9 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
     setPending(true);
     const failed = await answer(card, body);
     // Once answered, the card says so and offers no button until the next state removes it.
-    setError(failed);
+    setError(failed?.message ?? null);
+    setLate(failed?.status === 404);
+    if (failed?.status === 0) setUnheard(true);
     setPending(false);
     setSent(!failed);
     // Told even when the server's next state already took the card off the page, so its place can still say "Sent".
@@ -322,23 +367,23 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
     : null;
   /** The Send button's label: "Send", with what it sends when something is chosen; a plan names its answer, and Approve the mode the session lands in. */
   const sendWords = !act ? null : card.kind === "plan" ? act.words : act.words ? `Send${questions.length > 1 ? " " : ": "}${act.words}` : "Send";
-  const [waiting, startUndo] = useUndo((what: NonNullable<typeof act>) => void send(what.body));
+  const [waiting, startUndo, cancelled] = useUndo((what: NonNullable<typeof act>) => void send(what.body), !done);
   const [wordError, setWordError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   async function ask() {
     setWordError(null);
     setPosting(true);
-    setWordError(await askWord(card));
+    setWordError((await askWord(card))?.message ?? null);
     setPosting(false);
   }
-  const [asking, startAsk] = useUndo<"ask">(() => void ask());
+  const [asking, startAsk] = useUndo<"ask">(() => void ask(), !done);
   const live = !pending && !sent && waiting === null;
   const open = live && asking === null;
   // The arm second has passed (restarted by a text box, the terminal or the window coming back; it runs on through an
   // ask's undo window). Enter reaches the card whenever it takes keys and is open: armed (ADR 0004: a low or medium
   // question with a choice in every question, or a medium plan, alone in its pane and settled) it sends after the
   // undo window, else it says why.
-  const settled = useArmed(keys && live);
+  const settled = useArmed(keys) && live;
   const armed = settled && open && act !== null && !heavy && complete;
   const [ringing, ring] = useFading<true>(RING_MS);
   function enter() {
@@ -352,7 +397,7 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
     keyLine.clear();
     startUndo(act);
   }
-  useKey("Enter", enter, keys && open);
+  useKey("Enter", enter, keys && open && !done);
   // Q reaches every open card that takes keys, heavy or not, once settled: it asks the Queen through the undo window (one
   // ask per press, ADR 0003) while her word is idle or failed, else it says why. It stays live through an ask's own window.
   const askArmed = settled && open && !posting && (card.word?.state === "idle" || card.word?.state === "failed");
@@ -364,9 +409,9 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
     keyLine.clear();
     startAsk("ask");
   }
-  useKey("q", q, keys && live);
+  useKey("q", q, keys && live && !done);
   // 1 to 4 reach the card whenever it takes keys: they choose in the current question (or on a plan), else say why not.
-  const numbered = keys && open;
+  const numbered = keys && open && !done;
   const numberKey = (n: number) => () => {
     if (card.kind === "permission") return keyLine.say(KEY_SAYS.permission);
     if (card.kind === "plan") {
@@ -386,13 +431,14 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
   useKey("d", () => setRaw((shown) => !shown), keys);
   const enterCap = armed && <kbd aria-hidden="true">Enter</kbd>;
   /** The Queen's slot, when her word is on for this card. */
-  const slot = card.word && (
+  const slot = card.word && (!done || card.word.state === "ready") && (
     <QueenSlot word={card.word} asking={asking !== null} steward={steward} error={wordError} posting={posting} cap={askArmed} onAsk={() => void ask()} />
   );
-  /** Enter in an "Other" box: leaves the box (which starts the card's second again) with the text kept, and says what comes next. */
+  /** Enter in an "Other" box: leaves the box (which starts the card's second again) with the text kept, and says what comes next; on a closed card nothing, so the next Space stays in the box. */
   function typedEnter(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter" || e.nativeEvent.isComposing || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
+    if (done) return;
     e.currentTarget.blur();
     if (!complete) return sayMissing(false, "Typed. ");
     keyLine.say(keys && !heavy ? "Typed. Press Enter again to send." : "Typed. Click the Send button to send.");
@@ -421,15 +467,37 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
         {heavy && complete && <span className="why">High stakes: click to send</span>}
       </div>
     );
+  /** The terminal session's app, as the foot names it; undefined for a session with no terminal. */
+  const where = terminalName(facts.alsoIn?.terminal);
+  const shut = done ? closedFoot(closed, card.kind, questions, where, unheard) : null;
+  /** On a closed card: the user's own answer was on its way, in the undo window or refused as too late, and did not count; not when an earlier send may be the answer that was taken. */
+  const unsent = done && (cancelled || late) && !(unheard && closed.by === "funtown") ? unsentWords(closed.by, where) : null;
   /** The foot: the picks on a card with several questions, the button row and the key line; the undo window or "Sent" in their place. */
   const foot = (
     <div className="foot">
-      {waiting ? (
+      {shut ? (
+        <>
+          <div className={`closed-box ${unsent ? "yellow" : shut.green ? "green" : "plain"}`} role="status">
+            <p>{shut.words}</p>
+            {shut.answers && (
+              <ol className="picks">
+                {questions.flatMap((q, i) => (shut.answers?.[i] === undefined ? [] : [<li key={q.question}><span>{nameOf(i, true)}</span> {shut.answers[i]}</li>]))}
+              </ol>
+            )}
+          </div>
+          {unsent && <p className="unsent" role="status">{unsent}</p>}
+          <p className="closed-next">
+            Nothing to do.
+            {onNext && <button type="button" onClick={onNext}>Next ask <kbd aria-hidden="true">Space</kbd></button>}
+            {onClose && <button type="button" onClick={onClose}>Close <kbd aria-hidden="true">Esc</kbd></button>}
+          </p>
+        </>
+      ) : waiting ? (
         <div className="sending" role="status">
           Sending {waiting.words}... <small><kbd>Esc</kbd> to undo</small>
         </div>
       ) : sent ? (
-        <p className="sent" role="status">Sent. The agent goes on.</p>
+        <SentWords terminal={facts.alsoIn?.terminal} />
       ) : (
         <>
           {questions.length > 1 && (
@@ -445,17 +513,18 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
           <KeyLine text={keyLine.text} />
         </>
       )}
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && !shut && <p role="alert" className="error">{error}</p>}
     </div>
   );
 
   return (
-    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
+    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
       <p className="who">
         <b>{asker.name}</b>
         {asker.role && ` (${asker.role})`} · {project}
-        {under && ` · under ${under}`} · waiting {waited(card.at, now)}
+        {under && ` · under ${under}`} · {done ? "waited" : "waiting"} {waited(card.at, done ? closed.at : now)}
       </p>
+      {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} hideButton={done} />}
       <div className="weigh">
         <span className="marks" aria-hidden="true">
           {[1, 2, 3].map((n) => <i key={n} className={n <= sev.marks ? "on" : undefined} />)}
@@ -492,10 +561,10 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
                   {q.question} <small>· {[topicOf(q.header), SEVERITY[card.questions?.[i]?.level ?? "unstated"].word].filter(Boolean).join(" · ")}</small>
                 </legend>
               )}
-              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && (questions.length === 1 || i === current)} onToggle={(label) => toggle(i, label)} />
+              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && (questions.length === 1 || i === current)} off={done} onToggle={(label) => toggle(i, label)} />
               <label className="tile other">
                 Other
-                <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} onFocus={() => setCurrent(i)} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
+                <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} readOnly={done} onFocus={() => setCurrent(i)} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
               </label>
             </fieldset>
           ))}
@@ -508,8 +577,8 @@ export function AnswerCard({ card, facts, keys = false, steward, onLetter, onSen
           ) : (
             <Clamp as="p" className="plantop" lines={cut}>{plan}</Clamp>
           )}
-          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
-          {!approve && <textarea className="note" aria-label="Note to the agent" placeholder="Your note to the agent (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
+          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} off={done} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
+          {!approve && <textarea className="note" aria-label="Note to the agent" placeholder="Your note to the agent (optional)" rows={2} readOnly={done} value={note} onChange={(e) => setNote(e.target.value)} />}
         </>
       )}
       {slot}

@@ -19,6 +19,8 @@ export type Listed = {
   waitingFor?: string;
   /** When the session started (ms since 1970). */
   startedAt?: number;
+  /** The session's process id; `/jump` asks `ps` for its tty. */
+  pid?: number;
 };
 
 const MIN_VERSION = "2.1.345";
