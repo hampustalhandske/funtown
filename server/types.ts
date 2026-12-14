@@ -85,6 +85,8 @@ export type Lead = Character & {
   shortId: string | null;
   /** Files this run and another listed run both touched; absent when none. */
   overlaps?: { file: string; with: string; withName: string }[];
+  /** True on a terminal lead the user marked terminal-only; absent otherwise and on every background lead. */
+  terminalOnly?: true;
   /** True on the listed session the steward module tracks as the steward; absent on every other lead. */
   steward?: true;
   /**

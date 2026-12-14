@@ -67,6 +67,15 @@ five latest local days with an ask, or with `--from <yyyy-mm-dd>` the first five
 with `terminal-only` are left out and printed beside, and so are lines it can't read or whose `by` it doesn't know. Its tests
 (`tests/count-answers.test.ts`) call `count`, `report` and `run` directly.
 
+## Terminal-only marks
+
+`marks.ts` keeps which terminal sessions the user marked terminal-only, and which they turned off, in
+`~/.funtown/terminal-only-marks.json` (`FUNTOWN_TERMINAL_ONLY_MARKS`). `app.ts` reads it once at start, hands the
+poll's list of sessions to `marks.listed` (a session with an entry that left the list gets its time moved to then), and
+sets a mark through `POST /sessions/terminal-only { session, on }` (page token and Origin; 404 unless the session is a
+listed terminal session, 500 with the reason when the file can't be written). The State carries `terminalOnly: true` on a
+marked terminal lead. Each write replaces the whole file and drops entries over 30 days old whose session isn't listed.
+
 ## Jump
 
 `POST /jump { lead }` brings a terminal lead's app to the front. One table, `terminal-apps.ts`, gives each known app
