@@ -55,7 +55,7 @@ test.describe("with the fake claude", () => {
     fake.unlistedBg().list([beta]);
     await page.goto("/work.html");
     const id = await newSession(page);
-    await page.locator(".character").filter({ hasText: "beta" }).first().click({ position: { x: 5, y: 5 } });
+    await card(page).locator(".character").filter({ hasText: "beta" }).click({ position: { x: 5, y: 5 } });
     await showTerminal(page.getByRole("dialog"));
     await expect(page.getByRole("dialog").locator(".xterm-rows")).toContainText("attached");
     await page.keyboard.type("one ");
@@ -81,14 +81,17 @@ test.describe("with the fake claude", () => {
       fake.unlistedBg().list([listedBg(randomUUID(), cwd, { name: "beta" })]);
       await page.goto(where === "town" ? "/" : "/work.html");
       if (where === "town") {
+        // This project's beta: the test before had one too, which shows until the next poll.
+        const beta = page.getByRole("button", { name: `beta, ${project}, ` });
+        await expect(beta).toBeAttached({ timeout: 10_000 });
         await settledTown(page);
         await page.keyboard.press("ArrowLeft");
         for (const key of ["n", "0", "Enter"]) await page.keyboard.press(key);
         await expect(note(page, `Starting a lead in ${project}...`)).toBeVisible();
-        await page.getByRole("button", { name: /^beta,/ }).click();
+        await beta.click();
       } else {
         await newSession(page);
-        await page.locator(".character").filter({ hasText: "beta" }).first().click({ position: { x: 5, y: 5 } });
+        await card(page).locator(".character").filter({ hasText: "beta" }).click({ position: { x: 5, y: 5 } });
       }
       await showTerminal(panel(page, "beta"));
       await expect(note(page, `Starting a lead in ${project}...`)).toBeVisible();
