@@ -201,7 +201,7 @@ export function WhatNext({ house, now, start, onClose }: { house: House; now: nu
     const digit = row.kind === "own" ? "0" : DIGITS[i];
     return (
       <li key={key} className={picked === key ? "on" : undefined}>
-        <button type="button" className="pick" aria-expanded={picked === key} aria-disabled={(starting && picked !== key) || undefined} onClick={() => pick(key)}>
+        <button type="button" className="pick" aria-expanded={picked === key} aria-disabled={(starting && picked !== key) || undefined} onMouseDown={(e) => starting && picked !== key && e.preventDefault()} onClick={() => pick(key)}>
           {digit && <kbd>{digit}</kbd>} <span className="label">{labelOf(row)}</span>{" "}
           <span className="meta">
             <span className={`where ${whereOf(row)}`}>{WHERE_WORDS[whereOf(row)]}</span>

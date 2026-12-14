@@ -676,6 +676,9 @@ test("start_keeps_the_focus_while_it_starts_takes_no_second_press_and_enter_trie
   await expect(start).not.toHaveAttribute("disabled");
   await page.keyboard.press("Enter");
   await start.dispatchEvent("click");
+  // A real click on a row that is off: a press there would take the focus from Start.
+  const off = (await page.getByRole("button", { name: "Your own prompt" }).boundingBox())!;
+  await page.mouse.click(off.x + 10, off.y + 5);
   await starts.answer(500, "no login");
   await expect(picked.getByRole("alert")).toHaveText("no login");
   expect(starts.count()).toBe(0);
