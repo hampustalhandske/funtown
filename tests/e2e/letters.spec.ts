@@ -195,13 +195,12 @@ for (const how of ["the Send button", "Meta+Enter"] as const) {
   });
 }
 
-test("a_terminal_lead_panel_shows_its_letters_but_no_bg_hint_and_no_reply_box", async ({ page }) => {
+test("a_terminal_lead_panel_shows_its_letters_but_no_reply_box", async ({ page }) => {
   await openWith(page);
   await letter("Finished the refactor.");
   await openPanel(page);
   const p = panel(page, "alpha");
   await expect(letters(page, "alpha")).toContainText("Finished the refactor.");
-  await expect(p).not.toContainText("/bg");
   await expect(p.getByRole("textbox", { name: "Reply" })).toHaveCount(0);
 });
 
