@@ -8,7 +8,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 
 - `main.ts`: the run file. It reads the `FUNTOWN_*` paths, calls `startServer`, writes the run file and handles signals.
 - `app.ts`: the request handler and `startServer`. Every route lives here, except the ones that start and stop sessions
-  (`start-routes.ts`). It hands the work to the other modules: `town.ts` (the 2 s poll plus hook events, the town's
+  (`start-routes.ts`; `POST /sessions` takes the same optional `model` and `agentsModel` as `POST /runs`, 400 for any other value). It hands the work to the other modules: `town.ts` (the 2 s poll plus hook events, the town's
   state), `agents.ts` (runs `claude`), `workflow.ts` and `merged.ts` (phase file, `gh pr list`), `holds.ts` (cards),
   `terminal.ts` (`claude attach` and shells), `terminal-apps.ts` (the known terminal apps), `steward.ts` (the Queen), `journal.ts`, `errors.ts`.
 - `types.ts`: the State the page reads. `CLAUDE.md` (Contracts) is the source of truth for fields and routes.
