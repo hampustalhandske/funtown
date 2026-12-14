@@ -80,8 +80,7 @@ the same session in my own terminal. The `/bg` hint is gone.
 30. As a user, I want to copy it with one click and paste it without it running by itself.
 31. As a user seeing it for the first time, I want to know how to leave without stopping the session.
 32. As a user, I want a copy that fails to say so and leave the text selected, so that Cmd+C still works.
-33. As a user, I want to be told if Funtown's panel makes my own terminal narrower, so that I know why and what
-    to do.
+33. As a user, I want to be told why my own terminal, or Funtown's, suddenly has the wrong size, and what to do.
 34. As a user, I want no advice to use `/bg`, so that a session never loses its letters because Funtown told me
     to.
 35. As a user, I want the key sheet to list 0.
@@ -241,11 +240,10 @@ or not, at the end of the panel's lines. None on a terminal session's panel or a
 
 - `/exit` is named because a first-time user will type it, and in an attached terminal it opens Claude's list of
   sessions instead of leaving.
-- **If the width check (live check 6) shows that the rule holds**, one more sentence: "While this panel is open
-  it may look narrower: the session is drawn as wide as the narrowest terminal it is open in." If my terminal
-  stays narrow after the panel closes, also: "Resize it to get the width back." **If the rule doesn't hold,
-  neither sentence is there.** The check runs before the line is built, so the words are never a guess. Early
-  attach stays as it is.
+- **One more sentence, about the width:** "The session takes the size of the terminal that opened or was resized last. If yours gets too narrow, resize it. If the one here looks wrong, close this panel and open it again." Live check 6 ran on
+  2026-12-14, before this was built, 3 times per step on Claude Code 2.1.346: the rule isn't the narrowest terminal, as
+  the planning had it, but the one that attached or was resized last, height too. An open panel narrowed a 200-column
+  terminal to 103; closing the panel or resizing the terminal gave the 200 back. Early attach stays as it is.
 - **Copy** puts exactly the command on the clipboard, with no line end, so a paste never runs by itself. The
   button says "Copied" for 2 s, also to a screen reader.
 - **The clipboard needs a secure context** (a page the browser trusts) and may still refuse, for example when
@@ -421,8 +419,7 @@ real `claude`, and `claude` one that refuses.
 **Check 5, the same on a run and the Queen's panel.** The run of check 2: its attach line opens it in the pty,
 and Ctrl+Z leaves. The Queen isn't started for this; her line is read in a browser test.
 
-**Check 6, the width rule. Also run once before the attach line is built,** from the panel as it is then: it
-needs only early attach.
+**Check 6, the width rule.** Already run once before the attach line was built, from the panel as it was then.
 1. A hidden pty of 200 columns attached to a lead that rests, with no panel open anywhere. Its width `W` is the
    longest run of `─` Claude draws after a fresh screen; note it (about 200).
 2. Open the lead's panel and leave its terminal hidden. Read `cols` from the page's `/term` address (`F`, under
@@ -432,14 +429,12 @@ needs only early attach.
 4. Repeat steps 1 and 2 with a second pty in place of the panel, 90 columns, so that the cause isn't Funtown's
    page.
 
-| Seen | The panel says |
-|---|---|
-| `W` falls to `F` while the panel is open, and comes back | the first width sentence of section 5 |
-| It falls and stays until a resize | both width sentences |
-| `W` never changes | nothing about width |
+5. The other order: the panel opens first, then the 200-column pty attaches, and the pty is resized while the panel is
+   open.
 
-The table of numbers goes to the review notes. Anything else is written down as seen, and the sentence is made
-to say that.
+Expected, as seen on 2026-12-14: the size is that of the terminal that attached or was resized last. Anything else, on
+a newer Claude Code, is written down as seen, and section 5's sentence is made to say that. In the review stage steps 2
+and 5 are run once more, with the sentence on the panel. The table of numbers goes to the review notes.
 
 **Teardown:** stop and remove each noted session (`claude stop`, `claude rm`); stop the server, the browser and
 the ptys by pid; remove `$P/.claude`, the run's worktree and branch and `hello.txt`, so that only `.git` is left
