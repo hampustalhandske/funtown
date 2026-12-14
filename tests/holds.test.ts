@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -408,6 +408,136 @@ describe("a held question or plan in the Town", () => {
       expect(leadsOf(after).find((l) => l.id === "s1")).toMatchObject({ needs: need, since });
     });
   }
+});
+
+describe("one open ask keeps one need and one since in every frame", () => {
+  const TOOLS = {
+    question: { tool_name: "AskUserQuestion", tool_input: QUESTIONS },
+    plan: { tool_name: "ExitPlanMode", tool_input: { plan: "1. Do it" } },
+    permission: { tool_name: "Bash", tool_input: { command: "rm -rf build" } },
+  };
+  type Kind = keyof typeof TOOLS;
+  /** One session per kind of ask, asker (the lead or its subagent), mark, and whether the call's PreToolUse is stamped before or after its request. */
+  const CASES = (Object.keys(TOOLS) as Kind[]).flatMap((kind) =>
+    ["lead", "sub"].flatMap((who) => [true, false].flatMap((marked) => [0, 12].map((preAt) => ({ id: `${kind}-${who}-${marked ? "marked" : "carded"}-${preAt}`, kind, who, marked, preAt })))));
+
+  /** The needs and `since` character `id` of lead `lead` had in `seen`, each change once, the frames where it waits for nothing as null. */
+  const waits = (seen: Town[], lead: string, id = lead) => {
+    const all = seen.flatMap((t) => leadsOf(t)).filter((l) => l.id === lead).flatMap((l) => [l, ...l.subagents]).filter((c) => c.id === id);
+    const list = all.map((c) => (c.stage === "needs_you" ? `${c.needs} ${c.since}` : null));
+    return list.filter((w, i) => i === 0 || w !== list[i - 1]);
+  };
+
+  /** A server polling every 100 ms that lists `ids` with no status, so only hook events set a stage until `status` gives one. */
+  async function sessions(ids: string[], marked: string[] = []) {
+    const marks = join(realDir(), "marks.json");
+    writeFileSync(marks, JSON.stringify({ sessions: Object.fromEntries(marked.map((id) => [id, Date.now()])), off: {} }));
+    const fake = fakeClaude().list(ids.map((id) => listed(id, CWD, { status: undefined })));
+    const s = await start({ fake, terminalOnlyMarks: marks });
+    await townWhere(s.url, (t) => leadsOf(t).length === ids.length);
+    /** Lists every session with `status` and waits until two more polls have read it. */
+    const status = async (status: "waiting" | "busy") => {
+      fake.list(ids.map((id) => listed(id, CWD, { status })));
+      const from = Date.now();
+      const first = await townWhere(s.url, (t) => t.listedAt! > from + 100);
+      await townWhere(s.url, (t) => t.listedAt! > first.listedAt!);
+    };
+    const silent = () => fake.list(ids.map((id) => listed(id, CWD, { status: undefined })));
+    return { ...s, status, silent };
+  }
+
+  // E the event hook's PermissionRequest, H the hold hook's (stamped 6 ms later), R the call's PreToolUse.
+  it.each(["EHR", "ERH", "HER", "HRE", "REH", "RHE"])("with_its_posts_in_the_order_%s_then_a_waiting_list_and_the_6s_notification_and_the_next_ask_is_new", async (order) => {
+    // Breaks if a late PreToolUse says "working", if the list or the Notification renames the need, or if the hold's own time moves `since`.
+    const s = await sessions(CASES.map((c) => c.id), CASES.filter((c) => c.marked).map((c) => c.id));
+    const now = Date.now();
+    for (const c of CASES) {
+      await post(s.url, ev("UserPromptSubmit", now - 1000, {}, c.id));
+      if (c.who === "sub") await post(s.url, ev("SubagentStart", now - 900, { agent_id: "x1", agent_type: "Explore" }, c.id));
+    }
+    const seen = frames(s);
+    await until(() => seen.length > 0);
+    for (const asked of [now, now + 20_000]) {
+      for (const step of order) {
+        for (const c of CASES) {
+          const own = { ...TOOLS[c.kind], ...(c.who === "sub" ? { agent_id: "x1", agent_type: "Explore" } : {}) };
+          if (step === "E") await post(s.url, ev("PermissionRequest", asked + 4, own, c.id));
+          else if (step === "R") await post(s.url, ev("PreToolUse", asked + c.preAt, { ...own, tool_use_id: `${asked}` }, c.id));
+          else hold(s.url, ev("PermissionRequest", asked + 10, own, c.id));
+        }
+        if (step === "H") await townWhere(s.url, (t) => t.cards.length === CASES.length / 2);
+      }
+      await s.status("waiting");
+      for (const c of CASES) await post(s.url, ev("Notification", asked + 6000, { notification_type: "permission_prompt" }, c.id));
+      await s.status("waiting");
+      s.silent();
+      await sleep(250);
+      for (const c of CASES) {
+        const own = { ...TOOLS[c.kind], ...(c.who === "sub" ? { agent_id: "x1", agent_type: "Explore" } : {}) };
+        await post(s.url, ev("PostToolUse", asked + 9000, { ...own, tool_use_id: `${asked}` }, c.id));
+      }
+      await townWhere(s.url, (t) => t.cards.length === 0);
+    }
+    for (const c of CASES) {
+      const ask = (asked: number) => expect.stringMatching(new RegExp(`^${c.kind} (${asked + 4}|${asked + 10})$`));
+      const twice = [null, ask(now), null, ask(now + 20_000), null];
+      expect(waits(seen, c.id), c.id).toEqual(twice);
+      if (c.who === "sub") expect(waits(seen, c.id, "x1"), `${c.id} sub`).toEqual(c.marked ? [null] : twice);
+    }
+  }, 20_000);
+
+  it("a_siblings_calls_within_2s_leave_the_ask_and_another_calls_pretooluse_after_2s_or_a_busy_list_ends_it", async () => {
+    // Breaks if a marked ask, which has no card, follows other rules than a card for when its session moved on.
+    const s = await sessions(["a", "b"], ["a", "b"]);
+    const now = Date.now();
+    const read = { tool_name: "Read", tool_input: { file_path: "/a" }, tool_use_id: "read" };
+    const need = async (id: string) => leadsOf(await townWhere(s.url, () => true)).find((l) => l.id === id)!.needs;
+    for (const id of ["a", "b"]) {
+      await post(s.url, ev("PermissionRequest", now, TOOLS.question, id));
+      await post(s.url, ev("PreToolUse", now + 2000, read, id));
+      await post(s.url, ev("PostToolUse", now + 2500, read, id));
+      expect(await need(id)).toBe("question");
+    }
+    await post(s.url, ev("PreToolUse", now + 2600, { ...read, tool_use_id: "next" }, "a"));
+    expect(await need("a")).toBeUndefined();
+    await s.status("busy");
+    expect(await need("b")).toBeUndefined();
+    // With no ask open the Notification is all there is to go by.
+    await post(s.url, ev("Notification", now + 3000, { notification_type: "permission_prompt" }, "a"));
+    expect(await need("a")).toBe("permission");
+  });
+
+  it("the_same_command_asked_again_after_an_answer_in_funtown_has_a_new_since", async () => {
+    // Breaks if a denied command the model tries again is taken for the ask that was answered, so it never alerts.
+    const s = await room();
+    const now = Date.now();
+    await post(s.url, permission(now));
+    const first = await held(s, permission(now + 6));
+    expect((await answer(s, { card: first.card.id, decision: "deny" })).status).toBe(204);
+    await post(s.url, permission(now + 1500));
+    await held(s, permission(now + 1506));
+    expect(leadsOf(await townWhere(s.url, () => true)).find((l) => l.id === "s1")).toMatchObject({ needs: "permission", since: now + 1500 });
+  });
+
+  it("an_ask_whose_card_is_left_to_the_terminal_or_whose_hook_ended_keeps_its_need_and_since_past_the_notification", async () => {
+    const s = await sessions(["a", "b"]);
+    const now = Date.now();
+    const seen = frames(s);
+    await until(() => seen.length > 0);
+    const token = await tokenOf(s.url);
+    const cards = [];
+    for (const id of ["a", "b"]) {
+      await post(s.url, ev("PermissionRequest", now, TOOLS.question, id));
+      cards.push(await held(s, ev("PermissionRequest", now + 6, TOOLS.question, id)));
+    }
+    const mark = await fetch(`${s.url}/sessions/terminal-only`, { method: "POST", headers: { "content-type": "application/json", origin: s.url, "x-funtown-token": token }, body: JSON.stringify({ session: "a", on: true }) });
+    expect(mark.status).toBe(204);
+    cards[1].abort();
+    await townWhere(s.url, (t) => t.cards.length === 0);
+    for (const id of ["a", "b"]) await post(s.url, ev("Notification", now + 6000, { notification_type: "permission_prompt" }, id));
+    await sleep(150);
+    for (const id of ["a", "b"]) expect(waits(seen, id), id).toEqual([null, `question ${now}`]);
+  });
 });
 
 describe("when a card is released", () => {

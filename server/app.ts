@@ -284,7 +284,7 @@ export async function startServer(opts: {
       ...town.snapshot(holds.cards().map((card) => {
         const word = steward?.word(card);
         return word ? { ...card, word } : card;
-      })),
+      }), holds.sinces()),
       stats: { prs: mergedPrs.prs(Date.now()), usage: usage.windows() },
     };
     const closed = holds.closed();

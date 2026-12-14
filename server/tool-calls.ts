@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import type { Line } from "./holds.ts";
 import { rate } from "./severity.ts";
 import type { HookEvent, TownState } from "./town.ts";
-import { ASKS } from "./types.ts";
+import { ASKS, type Card } from "./types.ts";
 
 /** One ask as a card and its tool call both name it. */
 export type Ask = { session: string; agent: string | null; tool: string; input: Record<string, unknown> };
@@ -15,9 +15,26 @@ export function askOf(event: HookEvent, session: string): Ask {
 }
 
 /** Events that show a session went on past any request it had open. */
-export const MOVED_ON = ["Stop", "SubagentStop", "UserPromptSubmit", "SessionStart"];
+const MOVED_ON = ["Stop", "SubagentStop", "UserPromptSubmit", "SessionStart"];
 /** How long after an ask another call's PreToolUse may still be a parallel sibling's. */
 export const SIBLING_MS = 2000;
+
+/**
+ * True when `event` (at `at`, of the ask `key`) of the same session and agent shows that the open ask `open`, first heard
+ * at `open.at`, was answered or that the session moved on: its own call's PostToolUse, a moved-on event, or another call's
+ * PreToolUse over SIBLING_MS after it. Never another call's PostToolUse, a Notification or a PermissionRequest.
+ */
+export function endsAsk(open: { key: string; at: number; kind: Card["kind"]; tool: string; toolUseId?: string }, event: HookEvent, key: string, at: number): boolean {
+  if (at <= open.at) return false;
+  const name = event.hook_event_name ?? "";
+  const same = key === open.key;
+  const paired = open.toolUseId !== undefined;
+  const own = event.tool_use_id === open.toolUseId;
+  if (name === "PreToolUse") return !(paired ? own : same) && at - open.at > SIBLING_MS;
+  // A session shows one question or plan at a time, so an unpaired one's tool finishing is its own.
+  if (name === "PostToolUse") return paired ? own : open.kind === "permission" ? same : event.tool_name === open.tool;
+  return MOVED_ON.includes(name);
+}
 
 /**
  * An open tool call: its PreToolUse seen at `at` (and by the server at `seen`), its PostToolUse not yet. `carded` when its

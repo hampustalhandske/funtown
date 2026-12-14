@@ -5,7 +5,7 @@ import { basename, dirname } from "node:path";
 import type { LogError } from "./errors.ts";
 import { rate } from "./severity.ts";
 import type { HookEvent, TownState } from "./town.ts";
-import { askKey, askOf, createToolCalls, MOVED_ON, SIBLING_MS } from "./tool-calls.ts";
+import { askKey, askOf, createToolCalls, endsAsk } from "./tool-calls.ts";
 import { askKindOf, RESTORABLE, type Card, type Closed, type Lead, type Restorable } from "./types.ts";
 
 /** Every `by` a line of the answers log can have. */
@@ -21,6 +21,8 @@ type Hold = {
   /** The card's ask (see `askKey`). */
   key: string;
   toolUseId: string | undefined;
+  /** When the town first heard of the card's ask, which its character's `since` stays at. */
+  since: number;
   /** The request waiting for the reply: the newest one of the same ask. */
   res: ServerResponse;
   /** The kind of the card's session when it was last listed; undefined while it never was, so no card shows. */
@@ -162,11 +164,12 @@ export function createHolds(
     changed();
     return sent;
   };
-  /** Leaves `hold`'s ask to its session's terminal, with no frame: 204, its one log line and, when its card was `shown`, its entry in `closed()`. */
+  /** Leaves `hold`'s ask to its session's terminal, where it stays open, with no frame: 204, its one log line and, when its card was `shown`, its entry in `closed()`. */
   const letGo = (hold: Hold, shown: boolean) => {
     write({ ...lineOf(hold.card, "unshown", "terminal"), reason: "terminal-only" });
     if (shown) remember(hold.card, "terminal-only");
     calls.ended(hold.card.lead, hold.key, hold.card.at, true);
+    town.showAsk(hold.card.lead);
     void end(hold);
   };
   /** Closes `hold` as `release` does and, when its card was shown, logs it `by` and notes it in `closed()` (with the closing event's `at` and a question's own `answers`) before the frame that drops it. */
@@ -176,6 +179,7 @@ export function createHolds(
       remember(hold.card, by, event);
       if (!hold.toolUseId) calls.ended(hold.card.lead, hold.key, hold.card.at, false);
     }
+    town.answered(hold.card.lead, hold.key);
     return release(hold, output);
   };
 
@@ -245,10 +249,11 @@ export function createHolds(
       const mode = modes.get(sid)?.mode;
       const restores = kind === "plan" && isRestorable(mode) ? { restores: mode } : {};
       const card: Card = { ...made, ...suggestions, ...restores, ...rate(made) };
-      const hold: Hold = { card, key, toolUseId: calls.pair(key, event.tool_use_id), res, session: lead?.kind };
+      const toolUseId = calls.pair(key, event.tool_use_id);
+      const hold: Hold = { card, key, toolUseId, since: town.asked(event, sid, at, toolUseId), res, session: lead?.kind };
       if (terminalOnly(sid)) {
         letGo(hold, shown);
-        if (shown) changed();
+        changed();
         return;
       }
       if (!lead) hold.timer = setTimeout(() => void release(hold), unlistedMs);
@@ -293,18 +298,11 @@ export function createHolds(
       for (const hold of holds.values()) {
         const { card } = hold;
         if (card.lead !== sid || card.agent !== agent) continue;
-        const same = key === hold.key;
-        if (name === "PreToolUse" && hold.toolUseId === undefined && same && id) {
+        if (name === "PreToolUse" && hold.toolUseId === undefined && key === hold.key && id) {
           hold.toolUseId = calls.pair(key, id);
           continue;
         }
-        if (at <= card.at) continue;
-        const paired = hold.toolUseId !== undefined;
-        let moved: boolean;
-        if (name === "PreToolUse") moved = !(paired ? id === hold.toolUseId : same) && at - card.at > SIBLING_MS;
-        // A session shows one question or plan at a time, so an unpaired one's tool finishing is its own.
-        else if (name === "PostToolUse") moved = paired ? id === hold.toolUseId : card.kind === "permission" ? same : event.tool_name === card.tool;
-        else moved = MOVED_ON.includes(name);
+        const moved = endsAsk({ key: hold.key, at: card.at, kind: card.kind, tool: card.tool, toolUseId: hold.toolUseId }, event, key, at);
         const typed = hold.typedAt !== undefined && Date.now() - hold.typedAt <= TERMINAL_MS;
         if (moved) void close(hold, town.lead(sid)?.kind === "terminal" || typed ? "terminal" : "elsewhere", { at, answers: name === "PostToolUse" && card.kind === "question" ? answersOf(card, event) : undefined });
       }
@@ -359,6 +357,11 @@ export function createHolds(
     /** The open cards, oldest first. */
     cards(): Card[] {
       return [...holds.values()].filter((h) => h.session).map((h) => h.card).sort((a, b) => a.at - b.at);
+    },
+
+    /** When the town first heard of each open card's ask, by card id. */
+    sinces(): Map<string, number> {
+      return new Map([...holds.values()].map((h) => [h.card.id, h.since]));
     },
 
     /**

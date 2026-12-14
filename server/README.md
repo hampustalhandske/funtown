@@ -39,6 +39,16 @@ every 2 s, and the card comes back with its first time (and, while the server st
 event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
 started by an older hold script doesn't re-post, so install with no card up.
 
+An open ask, with a card or not, gives its character one need and one `since` in every State, and `town.ts` keeps it: the
+first of the ask's two PermissionRequest posts (`/events` and `/hold`, in either order, each with its own time a few ms
+apart) opens it, and `since` stays that post's time. While it is open, the Notification `permission_prompt` that Claude
+Code sends about 6 s into any dialog, the list's `waiting`, a late PreToolUse of the same call and another call's
+PostToolUse change nothing; they set the need or the stage only when no ask is open. It ends by the same rule as a card
+(`endsAsk` in `tool-calls.ts`), when its card is answered, or when the list says `busy` or `idle`, which it never says
+while a dialog shows. A hook that ended and an ask left to its terminal end nothing: the dialog may still be open. The same
+call asked again after its end, or over 2 s later, is a new ask with a new `since`. A subagent's ask shows on its lead
+too, as the only place it shows when it has no card.
+
 A terminal-only session's asks stay in its terminal: its `/hold` gets 204 at once, for every kind and for its subagents,
 and never shows as a card. The order is the listing, the mark, the cards: a poll lists the sessions, then settles the
 holds that waited for it (a terminal-only session's gets its 204, any other becomes a card), then sends the State. Turning
