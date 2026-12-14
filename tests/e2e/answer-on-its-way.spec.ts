@@ -8,6 +8,10 @@ import { after, BACKGROUND, box, dialog, entry, lead, LOW_CARD, open, sized, TER
 
 const ANSWERED = { [LOW.question]: "settings" };
 
+// What the foot says of a card the terminal-only mark closed while the answer was on its way.
+const LEFT = "Left to Terminal: its answer is given there.";
+const MARKED_LINE = "Your answer here was not sent: the session is terminal-only now.";
+
 // The added line by who closed the card, with the box's own words.
 const CANCELLED: { name: string; leads: Record<string, unknown>; by: string; words: string; line: string }[] = [
   { name: "the_terminal", leads: TERMINAL, by: "terminal", words: "Answered in Terminal: settings", line: "Your answer here was not sent: the terminal's came first." },
@@ -16,6 +20,7 @@ const CANCELLED: { name: string; leads: Record<string, unknown>; by: string; wor
   { name: "elsewhere", leads: BACKGROUND, by: "elsewhere", words: "Answered elsewhere: settings", line: "Your answer here was not sent: another came first." },
   { name: "a_leads_terminal", leads: BACKGROUND, by: "terminal", words: "Answered elsewhere: settings", line: "Your answer here was not sent: another came first." },
   { name: "another_funtown_page", leads: TERMINAL, by: "funtown", words: "Answered on another Funtown page.", line: "Your answer here was not sent: another came first." },
+  { name: "the_terminal_only_mark", leads: TERMINAL, by: "terminal-only", words: LEFT, line: MARKED_LINE },
 ];
 for (const row of CANCELLED) {
   test(`closed_by_${row.name}_in_the_undo_window_the_yellow_foot_says_why_my_answer_was_not_sent`, async ({ page }) => {
@@ -49,6 +54,7 @@ const unsent = (brief: Locator) => brief.getByRole("status").filter({ hasText: "
 for (const [by, words, why] of [
   ["terminal", "Answered in Terminal: settings", LATE],
   ["funtown", "Answered on another Funtown page.", "Your answer here was not sent: another came first."],
+  ["terminal-only", LEFT, MARKED_LINE],
 ] as const) {
   test(`a_404_after_the_${by}_entry_came_turns_the_waiting_card_into_the_yellow_foot_at_once`, async ({ page }) => {
     // Catches a foot that shows before the reply decides, and a late answer that reads as sent or as nothing of mine.
@@ -117,17 +123,36 @@ test("in_a_pane_that_drops_to_one_open_card_a_window_the_close_stopped_still_say
   expect(answers).toEqual([]);
 });
 
-test("a_404_before_the_entry_says_already_closed_and_turns_into_the_yellow_foot_when_it_comes", async ({ page }) => {
-  // Catches a late answer whose foot says nothing of it because the stream was slower than the reply.
-  const { send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", 404);
+for (const [by, words, why] of [["terminal", "Answered in Terminal: settings", LATE], ["terminal-only", LEFT, MARKED_LINE]] as const) {
+  test(`a_404_before_the_${by}_entry_says_already_closed_and_turns_into_the_yellow_foot_when_it_comes`, async ({ page }) => {
+    // Catches a late answer whose foot says nothing of it because the stream was slower than the reply.
+    const { send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", 404);
+    await brief.getByRole("button", { name: /^Send/ }).click();
+    await expect(brief.getByRole("alert")).toHaveText(CLOSED);
+    await expect(box(brief)).toHaveCount(0);
+    send(after(undefined, [entry(by, by === "terminal" ? ANSWERED : undefined)]));
+    await expect(box(brief)).toHaveText(words);
+    await expect(box(brief)).toHaveClass(/\byellow\b/);
+    await expect(unsent(brief)).toHaveText(why);
+    await expect(brief.getByRole("alert")).toHaveCount(0);
+  });
+}
+
+test("my_answer_taken_just_before_the_mark_reads_sent_and_not_left_to_the_terminal", async ({ page }) => {
+  // Catches the mark in the State deciding over the reply: the answer was taken, so nothing is left for the terminal.
+  const { status, reply } = held();
+  const { answers, send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", status);
   await brief.getByRole("button", { name: /^Send/ }).click();
-  await expect(brief.getByRole("alert")).toHaveText(CLOSED);
+  await expect.poll(() => answers.length).toBe(1);
+  const frame = page.waitForResponse(/\/stream$/);
+  send(after([lead({ terminalOnly: true })], [entry("funtown", ANSWERED)]));
+  await frame;
+  await settle(page);
   await expect(box(brief)).toHaveCount(0);
-  send(after(undefined, [entry("terminal", ANSWERED)]));
-  await expect(box(brief)).toHaveText("Answered in Terminal: settings");
-  await expect(box(brief)).toHaveClass(/\byellow\b/);
-  await expect(unsent(brief)).toHaveText(LATE);
-  await expect(brief.getByRole("alert")).toHaveCount(0);
+  reply(204);
+  await expect(dialog(page).getByRole("status").filter({ hasText: "Sent." })).toBeVisible();
+  await expect(box(brief)).toHaveCount(0);
+  await expect(unsent(brief)).toHaveCount(0);
 });
 
 test("a_404_with_no_entry_ever_leaves_the_already_closed_message", async ({ page }) => {
@@ -225,22 +250,24 @@ for (const way of ["window", "404"] as const) {
   });
 }
 
-test("an_ask_the_queen_window_cancelled_by_a_close_posts_nothing_and_adds_no_line", async ({ page }) => {
-  // Catches a question to the Queen read as an answer that was not sent.
-  const card = asks([LOW], ["low"], [0], { word: { state: "idle" } });
-  const { words, answers, send, brief } = await open(page, ledger([asker(TERMINAL)], [card]));
-  await page.clock.runFor(1000);
-  await page.keyboard.press("q");
-  await expect(brief.getByRole("status").filter({ hasText: "Asking the Queen" })).toBeVisible();
-  send(after(undefined, [entry("terminal", ANSWERED)]));
-  await expect(box(brief)).toHaveText("Answered in Terminal: settings");
-  await expect(box(brief)).toHaveClass(/\bgreen\b/);
-  await page.keyboard.press("Space");
-  await page.clock.runFor(2000);
-  await settle(page);
-  await expect(unsent(brief)).toHaveCount(0);
-  expect([...words, ...answers]).toEqual([]);
-});
+for (const [by, foot, colour] of [["terminal", "Answered in Terminal: settings", /\bgreen\b/], ["terminal-only", LEFT, /\bplain\b/]] as const) {
+  test(`an_ask_the_queen_window_cancelled_by_a_${by}_close_posts_nothing_and_adds_no_line`, async ({ page }) => {
+    // Catches a question to the Queen read as an answer that was not sent.
+    const card = asks([LOW], ["low"], [0], { word: { state: "idle" } });
+    const { words, answers, send, brief } = await open(page, ledger([asker(TERMINAL)], [card]));
+    await page.clock.runFor(1000);
+    await page.keyboard.press("q");
+    await expect(brief.getByRole("status").filter({ hasText: "Asking the Queen" })).toBeVisible();
+    send(after(undefined, [entry(by, by === "terminal" ? ANSWERED : undefined)]));
+    await expect(box(brief)).toHaveText(foot);
+    await expect(box(brief)).toHaveClass(colour);
+    await page.keyboard.press("Space");
+    await page.clock.runFor(2000);
+    await settle(page);
+    await expect(unsent(brief)).toHaveCount(0);
+    expect([...words, ...answers]).toEqual([]);
+  });
+}
 
 // "Sent" on each kind of session: while the card is still in the State, and as the note left in its place.
 for (const [name, leads, words] of [

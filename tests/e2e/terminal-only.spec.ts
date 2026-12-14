@@ -187,6 +187,26 @@ test("the_pressed_button_keeps_its_focus_when_the_card_closes_and_enter_on_it_po
   await expect(button(brief)).toBeFocused();
 });
 
+test("marking_from_the_keyboard_in_the_undo_window_stops_my_answer_and_keeps_the_button_focused_for_the_undo", async ({ page }) => {
+  // Catches the yellow foot taking the keyboard's place from the button that undoes the mark.
+  const { answers, posts, send, brief } = await openMarked(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export");
+  await page.clock.runFor(1000);
+  await page.keyboard.press("Enter");
+  await expect(brief.locator(".sending")).toBeVisible();
+  await button(brief).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }]);
+  send(after([lead({ terminalOnly: true })], [entry("terminal-only")]));
+  await expect(box(brief)).toHaveClass(/\byellow\b/);
+  await expect(button(brief)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(brief)).toBeFocused();
+  await page.clock.runFor(2000);
+  expect(answers).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }, { session: "s1", on: false }]);
+  await expect(button(brief)).toBeFocused();
+});
+
 test("space_on_the_focused_button_walks_on_and_does_not_press_it", async ({ page }) => {
   // Why it is a button and not a checkbox: Space walks the urgency list everywhere.
   const other = waiting("s2", "other-lead", NOW - 2 * MIN);

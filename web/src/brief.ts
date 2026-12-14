@@ -62,8 +62,9 @@ export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["k
   return questions.length === 1 ? { words: `${head}: ${given[0]}`, green: true } : { words: `${head}:`, green: true, answers };
 }
 
-/** The closed foot's added line when the user's own answer was on its way: that it was not sent, and what came first; `by` and `where` as for `closedFoot`. */
+/** The closed foot's added line when the user's own answer was on its way: that it was not sent, and why (what came first, or the terminal-only mark); `by` and `where` as for `closedFoot`. */
 export function unsentWords(by: Closed["by"], where?: string): string {
+  if (by === "terminal-only") return "Your answer here was not sent: the session is terminal-only now.";
   const first = by === "dropped" ? "the dialog closed first" : by === "terminal" && where ? "the terminal's came first" : "another came first";
   return `Your answer here was not sent: ${first}.`;
 }
