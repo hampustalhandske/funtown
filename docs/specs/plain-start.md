@@ -253,9 +253,16 @@ or not, at the end of the panel's lines. None on a terminal session's panel or a
   count as secure, and the app's window loads the first. Whether the browser has no clipboard or it refuses, the
   result is the same: the command is selected and the line says "Couldn't copy. It's selected: press Cmd+C."
   Never a button that does nothing. The app gets no new permission and no code.
-- The command is plain text I can select by hand. It names `claude` as every engineer has it. In a shell where
-  `claude` is my own function or alias, I put my own command's name in its place; the README says so. Beaten:
-  `command claude attach`, which would step round a guard someone built on purpose.
+- The command is plain text I can select by hand. It names `claude` as every engineer has it, unless I gave my
+  own command's name: in my shell plain `claude` is a guard that refuses, so a pasted line would fail there.
+- **The name** is the one word in `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME` names another file), read
+  fresh each time the page is served and put in it as `<meta name="funtown-attach-name">`. One word of letters,
+  digits, `_`, `.` and `-`, not starting with `-`, at most 64; spaces and line ends around it are dropped. No
+  file means `claude`. Anything else, or a file that can't be read, also means `claude` and is logged (`server
+  attach-name`), because the line is made to be pasted in a shell. Funtown never writes the file and never runs
+  the name; the sessions it starts still use `FUNTOWN_CLAUDE`. Beaten: a variable, which the background server
+  would lose at the next `install-server` from a shell without it; `command claude attach`, which would step
+  round a guard someone built on purpose; a State field, for a thing that only changes by hand.
 - The terminal session's line "press ← or type /bg in its terminal to open it here" goes, with nothing in its
   place. A clean way in is spec 7's.
 
@@ -280,9 +287,11 @@ With the tickets, each its own lines:
   terminal). The key sheet's line names only its keys, so it stays.
 - **The key sheet:** 1 to 9 "Picks that recipe."; 0, in the What next pane, "Picks your own prompt and goes to
   Start: Enter starts."
-- **server/README.md:** one sentence on `POST /sessions`'s models. `hooks/README.md` and `app/README.md` don't
+- **CLAUDE.md, Contracts, for the attach name:** the file and its rule, the meta tag, and `ATTACH_NAME` in the Env
+  line's paths.
+- **server/README.md:** one sentence on `POST /sessions`'s models and one on the attach name. `hooks/README.md` and `app/README.md` don't
   change.
-- **README.md:** a short part, "In your own terminal": the attach line, Ctrl+Z, and the shell-function case.
+- **README.md:** a short part, "In your own terminal": the attach line, Ctrl+Z, and the attach name's file.
 - **CHANGELOG:** one line for the plain start, one for what opens after a start, one for the attach line.
 
 No line under "Decisions that bind" changes. No ADR: every choice here is easy to take back.
@@ -297,7 +306,7 @@ No line under "Decisions that bind" changes. No ADR: every choice here is easy t
 5. "Moved on" counts every pane and every typing place (section 3).
 6. New session follows the same rules, terminal shown included (section 3).
 7. The attach line on runs and the Queen too: it is true for each of them (section 5).
-8. `claude attach` as plain text (section 5).
+8. `claude attach` as plain text (section 5). Its name as a setting is the user's own choice (2026-12-14).
 9. The seams below, not checked with the user (the no-question rule).
 
 ## Testing Decisions
@@ -307,7 +316,8 @@ No line under "Decisions that bind" changes. No ADR: every choice here is easy t
 - **Seam 1, the server over HTTP with the fake `claude`** (Vitest; prior art `tests/runs.test.ts`,
   `tests/houses.test.ts`): `/sessions` with each model choice gives the exact arguments, with no prompt; with
   neither, today's; a model outside the three, or of the wrong type, gives 400 and starts nothing; 403 and 404
-  as before.
+  as before. The served page carries the attach name: the file's word, changed between two loads, and `claude`
+  for no file, an empty one, two words, a `;`, a leading `-` and an unreadable file, each bad one logged.
 - **Seam 2, pure rules** (Vitest; prior art `tests/recipes.test.ts`):
   - the own row: the table in section 2, every line, with a prompt of spaces, and text typed and then deleted;
   - the starts, as a pure step from (the starts, the town, what is open, the time) to (what opens, the notes).
@@ -395,7 +405,9 @@ wait between them.
    note has the reason. Remove both files.
 
 **Check 4, the attach line.** Read the command from check 1's panel, as text, and press Copy: the recorder has
-the same text with no line end.
+the same text with no line end. It says `claude`. Then write `claude-mine` to the test server's attach-name file and
+reload: the line and the copy say `claude-mine attach <id>`. In the pty below `claude-mine` is a function that runs the
+real `claude`, and `claude` one that refuses.
 1. In a hidden pty of 120 columns run `bash --noprofile --norc -i` with the real `claude` on its `PATH` and
    `TERM_PROGRAM=ghostty`, and send the copied text: it stands at the prompt and doesn't run. Send Enter: the
    same conversation shows.
@@ -443,7 +455,7 @@ in `$P`; copy `calls.jsonl`, the log lines, the numbers and the screenshots to t
   to write to. If it refuses, the fallback is what a user sees.
 - **The app with its window in front:** that the terminal has the keyboard there too. It is the same page and
   the same focus call as in the headless browser.
-- **My own shell:** where `claude` is a function that refuses, the line as copied shows that function's words.
+- **My own shell:** the line with my own name in it. Check 4 uses a stand-in function of that name in the hidden shell.
 
 ## Out of Scope
 
@@ -451,7 +463,7 @@ in `$P`; copy `calls.jsonl`, the log lines, the numbers and the screenshots to t
 - A key on the town that starts a lead without the pane (Shift+N), and a terminal command that starts one.
   Parked in planning.
 - Funtown's terminal as a place for the whole day: pop-out window, full width. Parked.
-- The attach command in a user's own words (another name for `claude`), and opening a terminal app from Funtown.
+- A whole attach command in a user's own words (only its name can change), and opening a terminal app from Funtown.
 - The models on New session, and a started line for a start without a recipe: the terminal itself names the
   model.
 - Keeping a start across a reload or the flip to the other page; calling a start back.
