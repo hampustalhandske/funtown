@@ -50,7 +50,7 @@ export function KeySheet({ onClose }: { onClose: () => void }) {
     <aside className="pane keysheet" role="dialog" aria-label="Key sheet">
       <button type="button" className="close" aria-label="Close key sheet" title="Close" onClick={onClose}>✕</button>
       <h2>Keys</h2>
-      <p>In a text box or the terminal every key is typing, and Funtown takes none. With Cmd, Ctrl or Option held, a key is the browser's.</p>
+      <p>In a text box or the terminal every key is typing, and Funtown takes none. With Cmd, Ctrl or Option held, a key is the browser's. While a lead you started with the keyboard is on its way, what you type goes to it; Esc gives the page its keys back.</p>
       <table>
         <thead>
           <tr><th>Key</th><th>Where</th><th>What it does</th></tr>

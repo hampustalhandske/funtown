@@ -3,6 +3,7 @@ import { Terminal as XTerm, type ILink } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { funtownToken } from "./token.ts";
+import { pasted, writesOf } from "./typed.ts";
 
 /** Opens `url` in a new tab (in the app, the window's rule sends it to the default browser), only for Cmd+click and only for http and https. */
 function openLink(event: MouseEvent, url: string) {
@@ -31,6 +32,8 @@ function lastPrintedLine(term: XTerm): string {
 
 /** How long a shown session terminal may stay empty before "Waking the session..." appears (ms). */
 const WAKING_AFTER = 300;
+/** How long what is typed after an Enter waits in a new lead's terminal (ms): Claude may still be reading, and puts text that comes with the Enter into the message it sends. */
+const AFTER_ENTER = 1000;
 
 /**
  * Live terminal over the `/term` WebSocket, for a background session (`lead`) or, with `shell` (a house's folder), that
@@ -38,12 +41,15 @@ const WAKING_AFTER = 300;
  * `reply` is set to a function that types a text into the session as one prompt and gives null when it was sent, else the reason it wasn't.
  * `shown` says whether the page is showing it (a hidden one stays connected and takes no focus); a session terminal still empty
  * `WAKING_AFTER` ms after it is shown gets "Waking the session..." drawn over it. Cmd+Esc calls `onLeave` and sends the session nothing.
+ * `typed` is given for a lead the keyboard just started: the keys kept for it, possibly none. They go in first, and all that is typed
+ * here waits behind them until Claude reads keys, which it says by turning bracketed paste on: an Enter sent before that is lost.
  * When a session's socket closes on its own, `onEnd` gets the close code and the last line the client printed.
  */
 export function SessionTerminal({
   lead,
   shell,
   shown = true,
+  typed,
   reply,
   onLeave,
   onEnd,
@@ -51,6 +57,7 @@ export function SessionTerminal({
   lead?: string;
   shell?: string;
   shown?: boolean;
+  typed?: string[];
   reply?: MutableRefObject<((text: string) => string | null) | null>;
   onLeave?: () => void;
   onEnd?: (code: number, lastLine: string) => void;
@@ -65,6 +72,8 @@ export function SessionTerminal({
   left.current = onLeave;
   const isShown = useRef(shown);
   isShown.current = shown;
+  const early = useRef(typed);
+  early.current = typed;
   const [output, setOutput] = useState(false);
   const [waking, setWaking] = useState(false);
 
@@ -108,12 +117,7 @@ export function SessionTerminal({
 
     if (reply) reply.current = (text) => {
       if (socket.readyState !== WebSocket.OPEN) return "Not sent: the terminal isn't connected.";
-      let clean = text;
-      for (let before = ""; before !== clean; ) {
-        before = clean;
-        clean = clean.replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "");
-      }
-      const paste = JSON.stringify({ t: "in", d: "\x1b[200~" + clean + "\x1b[201~" });
+      const paste = JSON.stringify({ t: "in", d: pasted(text) });
       if (new TextEncoder().encode(paste).length > 1_048_576) return "Not sent: the reply is too long.";
       socket.send(paste);
       send({ t: "in", d: "\r" });
@@ -123,7 +127,7 @@ export function SessionTerminal({
     socket.onmessage = (event) => {
       const frame = JSON.parse(String(event.data)) as { t: string; d?: string; n?: number };
       if (frame.t === "out") {
-        term.write(frame.d ?? "");
+        term.write(frame.d ?? "", () => term.modes.bracketedPasteMode && kept && !timer && pass());
         setOutput(true);
       }
       else if (frame.t === "shared") setShared(frame.n ?? 1);
@@ -134,17 +138,28 @@ export function SessionTerminal({
       // the last line is read once the terminal has drawn everything the client sent
       term.write("", () => !disposed && ended.current?.(event.code, lastPrintedLine(term)));
     };
-    // What is typed while the socket connects, which a terminal that opens with the keyboard in it may get.
-    let early = "";
-    /** Types `d` into the session, or keeps it until the socket is open. */
+    const fresh = early.current !== undefined;
+    /** The keys typed before they can go in; null once each goes as it is typed. */
+    let kept: string[] | null = [...(early.current ?? [])];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Types `d` into the session, or keeps it until it can go in. */
     const type = (d: string) => {
-      if (socket.readyState === WebSocket.CONNECTING) early += d;
+      if (kept) kept.push(d);
       else send({ t: "in", d });
+    };
+    /** Types what is kept, up to its first Enter; what is after that, or comes meanwhile, goes `AFTER_ENTER` later. */
+    const pass = () => {
+      const enter = kept!.indexOf("\r") + 1;
+      for (const d of writesOf(kept!.splice(0, enter || kept!.length))) send({ t: "in", d });
+      if (enter) timer = setTimeout(pass, AFTER_ENTER);
+      else kept = null;
     };
     socket.onopen = () => {
       // A resize while the socket was connecting was dropped, so send the size it has now.
       send({ t: "resize", c: term.cols, r: term.rows });
-      if (early) send({ t: "in", d: early });
+      if (fresh) return;
+      if (kept!.length > 0) send({ t: "in", d: kept!.join("") });
+      kept = null;
     };
 
     term.attachCustomKeyEventHandler((event) => {
@@ -165,6 +180,7 @@ export function SessionTerminal({
 
     return () => {
       disposed = true;
+      clearTimeout(timer);
       if (reply) reply.current = null;
       observer.disconnect();
       socket.close();

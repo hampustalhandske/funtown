@@ -61,13 +61,14 @@ the same session in my own terminal. The `/bg` hint is gone.
     still work.
 18. As a user, I want the same on the town and on the work view, New session included, so that a start is one
     thing.
-19. As a user, I want to see that a start is on its way, so that I don't press again or type too early.
+19. As a user, I want to see that a start is on its way and that what I type goes to the new lead, so that I don't press
+    again and needn't wait.
 20. As a user, I want a slow start never to pull me out of what I opened meanwhile.
 21. As a user, I want a start never to take the keyboard from a text box or a terminal, so that half a sentence
     never lands in the wrong session.
 22. As a user, I want a button to the session that didn't open by itself, so that I needn't look for it.
 23. As a user, I want to start two sessions in a row and get each of them, so that I can start the next while
-    the first is coming.
+    the first is coming: after a start from the keyboard, Esc gives me the page's keys back.
 24. As a user, I want a failed start to keep all I typed and say why.
 25. As a user, I want to hear of a failure even when I closed the pane before it came, so that I don't wait for
     nothing.
@@ -167,7 +168,8 @@ One piece of code, shared by both pages, does every start: What next's rows and 
 lives with the page and not with the pane, so closing the pane loses nothing.
 
 **While it starts** (until the server answers): Start, or New session, keeps its focus, looks busy, takes no second click, and
-the text beside it says "Starting...". Nothing can call a start back, so Esc only closes the pane.
+the text beside it says "Starting...", with "What you type goes to it." while keys are kept (below), as the note says
+it. Nothing can call a start back, so Esc only closes the pane and ends the keeping.
 
 **Then, by what comes:**
 
@@ -205,12 +207,21 @@ I clicked New session may be replaced, as today, unless I'm typing in it. Closin
 arrows and going into a house are not moving on: the panel opens over the room or the town. It is judged once. A
 session that didn't open by itself then never does.
 
-**The page keys rest** from a lead's start by the keyboard (Enter on Start or New session, Cmd+Enter in the prompt)
-until its terminal opens: letters, digits, signs, Space, Shift+Space and Enter as a page key do nothing, so words typed
-too early neither flip the page nor open another pane. Esc, the arrows, the mouse, typing places, and Enter or Tab on a
-focused button work as ever. It ends at once when the start fails, when its note says ready or didn't appear, and while
-I have moved on, so the keys never rest for a start that won't take the keyboard: never for a run, nor for a start by
-mouse. The panel and its terminal's focus come in one go, so no key falls between them.
+**What I type goes to the new lead** from a lead's start by the keyboard (Enter on Start or New session, Cmd+Enter in the
+prompt, which moves the focus to Start) until its terminal opens. The wait is about 4 s, nearly all of it `claude --bg`.
+
+- **Kept, in order:** every character (with Option too), Space, Enter, Shift+Enter, Backspace and pasted text. None of it acts
+  on the page. Esc, the arrows, the mouse, Tab, Cmd and Ctrl, typing places and Enter on another button work as ever.
+- **Sent once:** the panel and its terminal's focus come in one go, and all of it goes in before anything typed after. Enter
+  submits; a pasted line break doesn't. The terminal holds everything until Claude turns bracketed paste on (the sign that
+  it reads keys; an Enter sent earlier is lost), then types the text as pastes and each special key alone, and waits 1 s
+  after an Enter before what follows it, which Claude would else put in the same message.
+- **Thrown away, all of it and for good:** the start fails, its note says ready or didn't appear, I move on, I type in any
+  typing place, I make another start, or I press Esc. Never sent to another session, nor by a note's Open. After Esc the
+  page keys act again at once, Esc still closes what it closes, and the lead still opens by itself unless I move on.
+- **Whose it is:** the latest start's, if the keyboard made it and it is a lead's. Never a run's, nor a start's by mouse.
+
+A letter with an accent typed by a dead key arrives without its accent: the browser makes it only in a text box.
 
 **Which session is mine:** the listed lead whose `shortId` is the 201's id, whichever of the two comes first.
 Never "the newest in the house": a lead I start in a terminal, or another page's, may come at the same time. The
@@ -219,7 +230,8 @@ The session then just appears in the town.
 
 **Two starts in flight** are kept apart by their ids:
 
-- Listed one after the other: the first opens. The second finds a new panel open, so it gets the Ready note.
+- Listed one after the other: the first opens, unless I have typed something for the second, whose words would then go on in
+  the first one's terminal: then the first gets the Ready note. The second finds a new panel open, so it gets the Ready note.
 - Listed in the same State: the one started last opens, the other gets the note.
 - One failing or never appearing says so for itself and changes nothing for the other.
 
@@ -234,9 +246,9 @@ Every other way to a panel is unchanged: terminal hidden.
    answered the other rows are off (dimmed, `aria-disabled`) and a click, 1 to 9 and 0 pick nothing, so the row keeps its
    "Starting...", its choices and its text, also after a failure. Esc still closes the pane, and another start can go
    from a new one or from New session.
-2. From then until the terminal has the keyboard, the page keys rest (section 3). A word typed too early isn't kept, and
-   the note is there so that I wait. Beaten: keys that stay Funtown's (L would flip the page and forget the start);
-   catching early keys and sending them later (a session could get half a word, or an Enter I meant for something else).
+2. From then until the terminal has the keyboard, what I type is kept for the new lead (section 3), and the words beside Start
+   and the note say so. Beaten: keys that stay Funtown's (L would flip the page and forget the start); keys that do nothing (a
+   task typed straight after Enter started the lead on its tail, 3 of 3 in the live checks of 2026-12-14).
 3. The terminal takes the keyboard when it opens. Every key is Claude's, Esc and Space too. Cmd+Esc goes to the
    panel, and Esc there closes it; the session keeps running. All as today.
 4. The page only moves focus inside itself. It never brings a window to the front.
@@ -394,6 +406,8 @@ wait between them.
    asks. The reply shows in the terminal, `hello.txt` is in `$P` itself, and `git -C $P worktree list` has one
    line.
 4. Cmd+Esc, Esc: the panel is closed, the lead still listed.
+5. The same start again, with the task and Enter typed at once, with no wait for the terminal: the lead gets the task whole, as
+   one message.
 
 **Check 2, the choices.** On the work view, "Next step...", 0:
 1. Empty, Run on Haiku, Agents on Haiku, Start: the call has `--model haiku`, the two agent variables inside
@@ -410,8 +424,8 @@ wait between them.
    ready; Open opens it, focused.
 2. Start one, Esc, N on the house again, type a prompt. At the 201 and at the listing the pane and its text
    stay.
-3. Two plain starts, 1 s apart: two leads, the first listed open, the other by its note. If one frame lists
-   both, the last one is open. Say which of the two happened.
+3. Two plain starts, 1 s apart, with nothing typed after them: two leads, the first listed open, the other by its note. If one
+   frame lists both, or the first is listed while the second's What next pane is open, the last one is open. Say which happened.
 4. `touch $T/refuse`, start one: the reason in the row, the focus on Start. Start again and Esc at once: the
    note has the reason. Remove both files.
 

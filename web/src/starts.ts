@@ -5,6 +5,9 @@ const APPEAR_MS = 30_000;
 /** How long a ready note stands. */
 const READY_MS = 30_000;
 
+/** What the words about a start add while keys are kept for it. */
+export const KEPT_WORDS = " What you type goes to it.";
+
 /** One start from this page, from the click until nothing is left to say about it. The page keeps them in the order of the clicks. */
 export type Start = {
   /** The page's own number for it, which its note carries too. */
@@ -12,6 +15,8 @@ export type Start = {
   kind: "lead" | "run";
   /** Whether the keyboard made the start, so that the user may already be typing to the lead. */
   byKey: boolean;
+  /** What the user has typed for the new lead since the click, key by key as a terminal gives it. Taken away by `endKeeping` and `stopKeeping` once nothing more is kept, and never given back. */
+  kept?: string[];
   /** The house's name, as the notes say it. */
   project: string;
   /** The What next pane it was started from, as an id of `Page.open`; absent for New session. */
@@ -26,8 +31,8 @@ export type Start = {
   hushed?: true;
 };
 
-/** A panel to open: the lead's character id, and whether its terminal is shown and takes the keyboard. */
-export type Opening = { lead: string; terminal: boolean };
+/** A panel to open: the lead's character id, whether its terminal is shown and takes the keyboard, and the keys `typed` for it while it started, if they were kept. */
+export type Opening = { lead: string; terminal: boolean; typed?: string[] };
 
 /** One note in the corner; `opens` is what a ready note's Open button opens. */
 export type Note = { key: number; kind: "starting" | "ready" | "failed" | "missing"; words: string; opens?: Opening };
@@ -47,9 +52,21 @@ type Listing = { houses: { leads: Pick<Lead, "id" | "shortId">[] }[] };
 const movedOn = (start: Start, { open, typing }: Page): boolean =>
   open.some((pane) => !start.openAtClick.includes(pane.id)) || (typing !== null && (typing.pane === undefined || typing.pane !== start.pane));
 
-/** Whether the page keys rest now, so that words meant for the new lead act on nothing: a lead started by the keyboard is on its way, not failed or noted, and the user hasn't moved on, so its terminal will take the keyboard. */
-export const keysRest = (starts: Start[], page: Page): boolean =>
-  starts.some((s) => s.byKey && s.kind === "lead" && !s.noted && !(s.reply && "reason" in s.reply) && !movedOn(s, page));
+/** `start` with nothing kept for it any more. */
+const unkept = (start: Start): Start => (start.kept ? { ...start, kept: undefined } : start);
+
+/**
+ * The starts with the kept keys thrown away where the keeping has ended. Only the latest start keeps keys, and only a lead's
+ * made by the keyboard, until it fails or is noted, or the user turns to something else or types in any typing place.
+ */
+export function endKeeping(starts: Start[], page: Page): Start[] {
+  const last = starts.at(-1);
+  const keeps = last?.byKey && last.kind === "lead" && !last.noted && !(last.reply && "reason" in last.reply) && page.typing === null && !movedOn(last, page);
+  return starts.map((s) => (keeps && s === last ? s : unkept(s)));
+}
+
+/** The starts after Esc: nothing is kept any more, and each still opens by itself. */
+export const stopKeeping = (starts: Start[]): Start[] => starts.map(unkept);
 
 /**
  * What the page does about its starts at `now`, from the listed sessions and what is open: the panel it `opens`, the
@@ -57,7 +74,8 @@ export const keysRest = (starts: Start[], page: Page): boolean =>
  * It reads no clock and keeps nothing, so the answer depends only on the arguments; the page runs it at every change
  * of them and does what it says once.
  */
-export function startsStep(starts: Start[], town: Listing | null, page: Page, now: number): { starts: Start[]; opens?: Opening; closes?: string; notes: Note[] } {
+export function startsStep(before: Start[], town: Listing | null, page: Page, now: number): { starts: Start[]; opens?: Opening; closes?: string; notes: Note[] } {
+  const starts = endKeeping(before, page);
   const leads = town?.houses.flatMap((house) => house.leads) ?? [];
   const isOpen = (pane: string | undefined) => page.open.some(({ id }) => id === pane);
   const created = (s: Start) => (s.reply && "id" in s.reply ? s.reply : undefined);
@@ -65,9 +83,11 @@ export function startsStep(starts: Start[], town: Listing | null, page: Page, no
     const lead = leads.find((l) => l.shortId === created(s)?.id);
     return lead && { lead: lead.id, terminal: s.kind === "lead" };
   };
+  // What was typed for the latest start must not go on in an earlier one's terminal, so then no other opens.
+  const typedFor = starts.find((s) => s.kept?.length);
   // Of the sessions first known now only one can open: the one started last.
-  const opening = starts.findLast((s) => !s.noted && openingOf(s) && !movedOn(s, page));
-  const kept: Start[] = [];
+  const opening = starts.findLast((s) => !s.noted && openingOf(s) && !movedOn(s, page) && (!typedFor || s === typedFor));
+  const left: Start[] = [];
   const notes: Note[] = [];
   for (const start of starts) {
     if (start === opening) continue;
@@ -75,7 +95,7 @@ export function startsStep(starts: Start[], town: Listing | null, page: Page, no
     if (reply && "reason" in reply) {
       // With its pane open, or from New session, the place it was started from shows the reason.
       if (start.pane === undefined || isOpen(start.pane)) continue;
-      kept.push(start);
+      left.push(start);
       // The server's text for a failed `claude --bg` says first what the note has said.
       const reason = reply.reason.replace(/^Couldn't start a (session|run): /, "");
       notes.push({ key, kind: "failed", words: `Couldn't start a ${kind} in ${project}: ${reason}` });
@@ -90,11 +110,11 @@ export function startsStep(starts: Start[], town: Listing | null, page: Page, no
       notes.push({ key, kind: "missing", words: `The new ${kind} in ${project} didn't appear.` });
     } else if (!start.hushed && (reply || (start.pane !== undefined && !isOpen(start.pane)))) {
       // Until the 201, the open pane or the New session button says that it starts.
-      notes.push({ key, kind: "starting", words: `Starting a ${kind} in ${project}...` });
+      notes.push({ key, kind: "starting", words: `Starting a ${kind} in ${project}...${start.kept ? KEPT_WORDS : ""}` });
     }
-    kept.push(noted ? { ...start, noted } : start);
+    left.push(noted ? { ...unkept(start), noted } : start);
   }
-  return { starts: kept, opens: opening && openingOf(opening), closes: starts.find((s) => created(s) && isOpen(s.pane))?.pane, notes };
+  return { starts: left, opens: opening && { ...openingOf(opening)!, ...(opening.kept && { typed: opening.kept }) }, closes: starts.find((s) => created(s) && isOpen(s.pane))?.pane, notes };
 }
 
 /** The starts after the user closed the note of start `key`: one still on its way goes on without its starting note, any other is forgotten. */

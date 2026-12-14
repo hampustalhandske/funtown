@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { pasted } from "./typed.ts";
 
 /**
  * The layers Esc closes, topmost first: the undo window, a text box (made by the module itself, from the
@@ -13,6 +14,13 @@ type Layer = { id: string; kind: Exclude<LayerKind, "text">; close: () => void; 
 /** The page's latest urgency walk, read when Space is pressed. */
 type Walk = { current: { list: { key: string }[]; current: string | null; open: (index: number) => void } };
 
+/**
+ * Takes what is typed on the page for a lead that is starting. `keeps` says whether it does now, asked at every press and
+ * paste; `take` gets each key as a terminal gives it; `drop` ends it, at Esc. `button` is what started the lead and may
+ * still have the focus: Enter there is the lead's too, and on any other button it is that button's.
+ */
+type Keeper = { keeps: () => boolean; take: (key: string) => void; drop: () => void; button: () => Element | null };
+
 /** The open layers, oldest first. */
 const layers: Layer[] = [];
 /** The urgency walk the page registered, if any. */
@@ -21,8 +29,8 @@ let walk: Walk | null = null;
 const keys = new Map<string, (() => void)[]>();
 /** How many layers have been opened, which numbers their ids. */
 let opened = 0;
-/** Whether the page keys rest now, as the page's starts say (`restKeysWhile`). */
-let resting = () => false;
+/** Who takes what is typed on the page while a lead starts (`keepKeys`), if anyone. */
+let keeper: Keeper | null = null;
 let listening = false;
 /** The last key press, as it was before anything acted on it. */
 let press: { at: number; name: string; elsewhere: boolean } | null = null;
@@ -83,24 +91,48 @@ export function walkOn(back = false) {
   open(back ? (at < 0 ? size - 1 : (at - 1 + size) % size) : (at + 1) % size);
 }
 
+/** What a terminal gives for this press (a character, Enter, Shift+Enter's new line, Backspace, Option+Backspace's word), or null for a press that types nothing or is the browser's. */
+function typedBy({ key, shiftKey, altKey, metaKey, ctrlKey, isComposing, keyCode }: KeyboardEvent): string | null {
+  if (metaKey || ctrlKey || isComposing || keyCode === 229) return null;
+  if (key === "Enter") return shiftKey || altKey ? "\x1b\r" : "\r";
+  if (key === "Backspace") return altKey ? "\x1b\x7f" : "\x7f";
+  return key.length === 1 ? key : null;
+}
+
+/** Gives the press to a lead that is starting, if it types something and the page keeps it; says whether it did. */
+function kept(event: KeyboardEvent): boolean {
+  // Asked first at every press: one in a typing place is what ends the keeping.
+  if (!keeper?.keeps() || typingPlace(event.target)) return false;
+  const key = typedBy(event);
+  if (key === null || (event.key === "Enter" && presses(event.target) && event.target !== keeper.button())) return false;
+  event.preventDefault();
+  // A held Enter is still the one that started the lead.
+  if (!(event.repeat && event.key === "Enter")) keeper.take(key);
+  return true;
+}
+
+function onPaste(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData("text/plain");
+  if (!text || !keeper?.keeps() || typingPlace(event.target)) return;
+  event.preventDefault();
+  keeper.take(pasted(text));
+}
+
 function onKeyDown(event: KeyboardEvent) {
   const covered = layers.some((l) => RANK[l.kind] <= RANK.pane);
   press = { at: performance.now(), name: event.key, elsewhere: covered || typingPlace(event.target) || event.metaKey || event.ctrlKey || event.altKey };
+  if (kept(event)) return;
   // The browser's own keys, a composition or dead key in progress, and a held key are never Funtown's.
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.isComposing || event.key === "Dead" || event.keyCode === 229 || event.repeat) return;
   if (inTerminal(event.target)) return;
   if (event.key === "Escape") {
     if (event.shiftKey) return;
+    keeper?.drop();
     const close = escapeAction(event.target);
     if (!close) return;
     event.preventDefault();
     close();
-    return;
-  }
-  // Words meant for a lead that is starting act on nothing; Enter still presses a focused button.
-  if ((event.key.length === 1 || (event.key === "Enter" && !presses(event.target))) && !typingPlace(event.target) && resting()) {
-    event.preventDefault();
     return;
   }
   if (event.key === " ") {
@@ -137,6 +169,7 @@ function listen() {
   if (listening) return;
   listening = true;
   window.addEventListener("keydown", onKeyDown, true);
+  window.addEventListener("paste", onPaste, true);
   window.addEventListener("click", onClick);
   // Focus leaving a typing place, and the window coming to the front (by focus or by its tab being shown).
   window.addEventListener("focusout", (event) => typingPlace(event.target) && restartArm(), true);
@@ -145,12 +178,13 @@ function listen() {
 }
 
 /**
- * While `rest` says so, asked at each press, letters, digits, signs, Space and Enter do nothing on the page; Esc, the
- * arrows, typing places and Enter on a focused button work as ever. Gives what ends the asking.
+ * Makes `by` the page's keeper: while it keeps, characters (with Option too), Space, Enter, Backspace and pastes go to it and
+ * act on nothing; the arrows, Tab, typing places and Enter on another button work as ever. Gives what ends it.
  */
-export function restKeysWhile(rest: () => boolean): () => void {
-  resting = rest;
-  return () => void (resting = () => false);
+export function keepKeys(by: Keeper): () => void {
+  listen();
+  keeper = by;
+  return () => void (keeper = null);
 }
 
 /**

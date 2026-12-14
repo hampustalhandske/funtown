@@ -291,6 +291,7 @@ test("the_own_rows_fields_come_in_order_where_run_on_agents_on_the_prompt_the_li
 test("n_0_enter_on_the_marked_house_starts_a_plain_lead_and_my_next_key_is_in_its_terminal", async ({ page }) => {
   // Catches a fast 0 lost before the recipes are read, an Enter that isn't Start's, and a lead that opens without the keyboard.
   recipes([PLAIN]);
+  fake.modesAttach();
   await addProjectFolder(cwd);
   await page.goto("/");
   await settledTown(page);
@@ -310,7 +311,8 @@ test("n_0_enter_on_the_marked_house_starts_a_plain_lead_and_my_next_key_is_in_it
   await expect(page.getByRole("dialog", { name: `fresh-${id} details` }).locator(".terminal textarea")).toBeFocused({ timeout: 10_000 });
   await expect(pane(page)).toHaveCount(0);
   await page.keyboard.type("hello");
-  await expect.poll(() => fake.attachInput(id)).toBe("hello");
+  // Typed before Claude reads keys it goes as a paste, after that as typed.
+  await expect.poll(() => fake.attachInput(id).replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "")).toBe("hello");
 });
 
 for (const [what, status, body, rows] of [

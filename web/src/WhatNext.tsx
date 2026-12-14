@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
@@ -79,9 +79,9 @@ function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => 
  * Run on and Agents on, where it starts, and Start. The own prompt: Where, Run on, Agents on, the prompt, the line that says what Start does, and Start;
  * an empty prompt starts a plain lead in the house (`/sessions`), a typed one a run or, in the house, a lead with the prompt (`/runs`).
  * A new pick mounts this again, so everything starts afresh. Start hands `onStart` what to post; while that is `pending` Start keeps the focus,
- * says "Starting..." and takes no second press, and after a failure everything is kept.
+ * says "Starting..." (and, with `keeping`, that what is typed goes to the lead) and takes no second press, and after a failure everything is kept.
  */
-function Picked({ row, house, pending, onStart }: { row: Row; house: House; pending: boolean; onStart: (what: Omit<StartRequest, "project" | "pane">) => void }) {
+function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: House; pending: boolean; keeping: boolean; onStart: (what: Omit<StartRequest, "project" | "pane">) => void }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [edited, setEdited] = useState<string | null>(null);
@@ -89,6 +89,7 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
   const [model, setModel] = useState("");
   const [agentsModel, setAgentsModel] = useState("");
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
+  const startButton = useRef<HTMLButtonElement>(null);
   const own = ownStart(chosen, text, house.project);
   const wait = recipe ? startWait(recipe, text) : own.wait;
   function start(byKey: boolean) {
@@ -96,6 +97,8 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
     const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
     const where = recipe ? whereOf(row) : own.place;
     const kind = where === "house" ? "lead" : "run";
+    // Out of the prompt: what is typed after Cmd+Enter is the lead's, and the prompt goes with the pane.
+    if (byKey && kind === "lead") startButton.current?.focus();
     onStart(
       !recipe && own.call === "sessions"
         ? { kind, byKey, path: "/sessions", body: { cwd: house.cwd, ...models } }
@@ -138,8 +141,8 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
       {recipe && choices}
       <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : RUN_LINE) : own.line}</p>
       <div className="act">
-        <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={(e) => start(byKeyboard(e))}>Start</button>
-        <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} />{!pending && (wait ?? "Cmd+Enter in the prompt starts too")}</span>
+        <button type="button" ref={startButton} className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={(e) => start(byKeyboard(e))}>Start</button>
+        <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} keeping={keeping} />{!pending && (wait ?? "Cmd+Enter in the prompt starts too")}</span>
       </div>
     </div>
   );
@@ -152,9 +155,10 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
  * 0 picks the own prompt and puts the keyboard on its Start, or in its prompt while Start waits for one. `now` is the
  * page's clock, which judges the phase file's age; the rows keep the order they were opened in. A start goes to `start`, the
  * page's one place for them, which closes this pane once it worked, if it is still open. While one is on its way no other
- * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick.
+ * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick. `keeping` is the
+ * house name of the start that what is typed goes to (`useStarts`).
  */
-export function WhatNext({ house, now, start, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; onClose: () => void }) {
+export function WhatNext({ house, now, start, keeping, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onClose: () => void }) {
   const box = useLayer("pane", true, onClose);
   const [loaded, setLoaded] = useState<Loaded>({ rows: keyed([{ kind: "own" }]) });
   const [picked, setPicked] = useState<string | null>(null);
@@ -208,7 +212,7 @@ export function WhatNext({ house, now, start, onClose }: { house: House; now: nu
             {sends && <> {sends}</>}
           </span>
         </button>
-        {picked === key && <Picked row={row} house={house} pending={starting} onStart={(what) => void startFrom(what)} />}
+        {picked === key && <Picked row={row} house={house} pending={starting} keeping={keeping === house.project} onStart={(what) => void startFrom(what)} />}
         {picked === key && failed && (
           <div className="detail">
             <p role="alert" className="error">{failed.message}</p>
