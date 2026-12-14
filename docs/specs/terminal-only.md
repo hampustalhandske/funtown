@@ -84,8 +84,8 @@ The planning was written before `asks-everywhere` and `terminal-line` were built
    foot doesn't know reads "Answered elsewhere.".
 5. **The town sets a character's need from its events, not from its cards.** A marked session's
    PermissionRequest still makes its lead "needs you: question", in tier 1 of the urgency list, so without
-   a change to the tiers it would chime with no card. The event always names the lead, so with no cards a
-   subagent's ask shows on its lead.
+   a change to the tiers it would chime with no card. A subagent's ask shows on the subagent,
+   with a card or not, and on its lead only while no hook has named the subagent.
 6. **The urgency list is the one place that decides loudness.** The line, the flag, the chime, the toasts,
    the app's icon, menu and alerts all read it. Only where a character stands is decided apart from it, by
    its need. The app carries its own copy of the list's code in its pack.
@@ -208,6 +208,9 @@ variable and another page can mark it too, and the way to the dialog would go wi
   Funtown a switch is me leaving for a terminal.
 - **On the panel** of a terminal session, and of its subagents, beside "Go to terminal". **On each card** of
   one, at the end of the terminal line, also when Funtown doesn't know the app.
+- **On a subagent's open card** the terminal line reads "Its session is in Terminal, the tab in <folder>" (for an app
+  Funtown doesn't know, "Its session is in a terminal (<folder>)"), not "Also waiting in": Claude Code shows a background
+  subagent's dialog in the terminal only once Funtown lets the hold go. Its buttons are the same.
 - It shows what the State says, not what was clicked. A click while one is posting does nothing; the button is
   faded and says it is busy then, but isn't disabled, which would drop the focus. A failure shows its reason beside it.
 - It is a button and not a checkbox because Space walks the urgency list everywhere on the page, so a

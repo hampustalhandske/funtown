@@ -38,8 +38,8 @@ const TERMINAL_MS = 10_000;
 /** The hook's own cap: a hook that ends this long after its card was asked ran out of time. */
 const TIME_LIMIT_MS = 86_400_000;
 
-/** The log line of a card whose hook ended unanswered, waiting on its session's prompt; `key` and `id` are the card's, for a re-post. */
-type Wait = { line: Line; key: string; id: string; timer: NodeJS.Timeout };
+/** The log line of a card whose hook ended unanswered, waiting on its session's prompt; `key`, `id` and `toolUseId` are the card's, for a re-post. */
+type Wait = { line: Line; key: string; id: string; toolUseId: string | undefined; timer: NodeJS.Timeout };
 
 /** The card kind a held hook payload asks for; null for any event but a PermissionRequest (an old install's PreToolUse hold). */
 const kindOf = (event: HookEvent): Card["kind"] | null => (event.hook_event_name === "PermissionRequest" ? askKindOf(event.tool_name) : null);
@@ -151,6 +151,7 @@ export function createHolds(
   const end = (hold: Hold, output?: object): Promise<void> => {
     holds.delete(hold.card.id);
     clearTimeout(hold.timer);
+    if (hold.toolUseId) calls.forget(hold.toolUseId);
     return new Promise((resolve) => {
       hold.res.once("close", resolve);
       if (hold.res.destroyed) return resolve();
@@ -169,7 +170,7 @@ export function createHolds(
     write({ ...lineOf(hold.card, "unshown", "terminal"), reason: "terminal-only" });
     if (shown) remember(hold.card, "terminal-only");
     calls.ended(hold.card.lead, hold.key, hold.card.at, true);
-    town.showAsk(hold.card.lead);
+    town.showAsk(hold.card.lead, hold.key);
     void end(hold);
   };
   /** Closes `hold` as `release` does and, when its card was shown, logs it `by` and notes it in `closed()` (with the closing event's `at` and a question's own `answers`) before the frame that drops it. */
@@ -204,7 +205,7 @@ export function createHolds(
       void release(hold);
       if (!hold.session) return;
       if (!hold.toolUseId) calls.ended(hold.card.lead, hold.key, hold.card.at, false);
-      const wait: Wait = { line: lineOf(hold.card, "dropped", hold.session), key: hold.key, id: hold.card.id, timer: setTimeout(() => settle(wait, false), promptMs) };
+      const wait: Wait = { line: lineOf(hold.card, "dropped", hold.session), key: hold.key, id: hold.card.id, toolUseId: hold.toolUseId, timer: setTimeout(() => settle(wait, false), promptMs) };
       waiting.add(wait);
     });
 
@@ -229,10 +230,12 @@ export function createHolds(
       // A re-post of an ask whose hook lost its connection is that ask, not a drop: it takes the card's id and cancels its waiting line.
       let id: string = randomUUID();
       let shown = false;
+      let own = event.tool_use_id;
       for (const wait of waiting) {
         if (wait.key !== key || wait.line.asked !== at) continue;
         drop(wait);
         id = wait.id;
+        own ??= wait.toolUseId;
         shown = forget(id);
       }
       const same = [...holds.values()].find((h) => h.key === key);
@@ -249,7 +252,7 @@ export function createHolds(
       const mode = modes.get(sid)?.mode;
       const restores = kind === "plan" && isRestorable(mode) ? { restores: mode } : {};
       const card: Card = { ...made, ...suggestions, ...restores, ...rate(made) };
-      const toolUseId = calls.pair(key, event.tool_use_id);
+      const toolUseId = calls.pair(key, own);
       const hold: Hold = { card, key, toolUseId, since: town.asked(event, sid, at, toolUseId), res, session: lead?.kind };
       if (terminalOnly(sid)) {
         letGo(hold, shown);

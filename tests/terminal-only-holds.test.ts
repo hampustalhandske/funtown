@@ -222,6 +222,40 @@ describe("one ask, one line", () => {
     expect(s.lines()).toEqual([line(100, { lead: "s9" })]);
   });
 
+  it.each(["marked", "carded"].flatMap((how) => ["RH", "HR"].flatMap((first) => ["RH", "HR"].map((second) => [how, first, second]))))("a_%s_question_left_by_esc_in_the_order_%s_and_asked_again_in_the_order_%s_is_two_lines_and_ends_on_its_own_posttooluse", async (how, first, second) => {
+    // Breaks if the new ask pairs with the Esc'd call, which never ends: its own call is then logged as a miss and its card stays.
+    const s = await room();
+    if (how === "marked") await s.turn(true);
+    const now = Date.now();
+    const ask = async (order: string, at: number) => {
+      let held: ReturnType<typeof hold> | undefined;
+      for (const step of order) {
+        if (step === "R") await post(s.url, pre(at, question));
+        else {
+          await post(s.url, request(at + 1, question));
+          held = hold(s.url, request(at + 6, question));
+          if (how === "carded") await cardsWhere(s.url, (c) => c.length === 1);
+          else await held.reply;
+        }
+      }
+      return held!;
+    };
+    const left = await ask(first, now);
+    left.abort();
+    await cardsWhere(s.url, (c) => c.length === 0);
+    await post(s.url, ev("UserPromptSubmit", now + 6000));
+    const again = await ask(second, now + 8000);
+    await post(s.url, ev("PostToolUse", now + 10_000, { ...question, tool_use_id: `own-s1-${now + 8000}` }));
+    const after = await townWhere(s.url, () => true);
+    expect(after.cards).toEqual([]);
+    expect(leadIn(after)!.needs).toBeUndefined();
+    expect((await again.reply).status).toBe(204);
+    await post(s.url, ev("Stop", now + 12_000));
+    expect(s.lines().map((l) => [l.asked, l.by, l.reason])).toEqual(how === "marked"
+      ? [[now + 6, "unshown", "terminal-only"], [now + 8006, "unshown", "terminal-only"]]
+      : [[now + 6, "terminal", "esc then prompt"], [now + 8006, "terminal", undefined]]);
+  });
+
   it("the_same_question_asked_again_after_a_let_go_one_is_its_own_ask", async () => {
     // Breaks if the memory of a let-go ask swallows a later one of the same words.
     const s = await room();

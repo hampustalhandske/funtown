@@ -43,11 +43,15 @@ An open ask, with a card or not, gives its character one need and one `since` in
 first of the ask's two PermissionRequest posts (`/events` and `/hold`, in either order, each with its own time a few ms
 apart) opens it, and `since` stays that post's time. While it is open, the Notification `permission_prompt` that Claude
 Code sends about 6 s into any dialog, the list's `waiting`, a late PreToolUse of the same call and another call's
-PostToolUse change nothing; they set the need or the stage only when no ask is open. It ends by the same rule as a card
-(`endsAsk` in `tool-calls.ts`), when its card is answered, or when the list says `busy` or `idle`, which it never says
-while a dialog shows. A hook that ended and an ask left to its terminal end nothing: the dialog may still be open. The same
-call asked again after its end, or over 2 s later, is a new ask with a new `since`. A subagent's ask shows on its lead
-too, as the only place it shows when it has no card.
+PostToolUse change nothing a State shows; they set the need only when no ask is open. It ends by the same rule as a card
+(`endsAsk` in `tool-calls.ts`), in the frame its card is answered, or when the list says `idle` or, for the lead's own ask,
+`busy`, which it never says while a lead's dialog shows. A hook that ended and an ask left to its terminal end nothing: the
+dialog may still be open. The same call asked again after its end, or over 2 s later, is a new ask with a new `since`. The
+asks are laid over the characters when the State is built (`withAsks`), so a lead's own stage goes on underneath: a
+subagent's ask, carded or not, shows on the subagent alone, and on its lead only while no hook has named the subagent.
+
+The list can see a dialog some ms before its hook's post. So when it says `waiting` and no ask is known, the lead shows it
+(`input needed`, or the list's own words) only at the next poll that still says so, with `since` the first one's time.
 
 A terminal-only session's asks stay in its terminal: its `/hold` gets 204 at once, for every kind and for its subagents,
 and never shows as a card. The order is the listing, the mark, the cards: a poll lists the sessions, then settles the
@@ -56,6 +60,8 @@ the mark on (`setTerminalOnly` in `app.ts`, the one way to do it whoever marks) 
 session's open cards with 204 in one frame (`leaveToTerminal`), so no State has the ask loud with no card. Their dialogs
 stay. Turning it off cards the next ask. `tool-calls.ts` remembers each let-go ask until its session leaves the list, so
 a PreToolUse that comes after it, or a re-post of its hold, adds no second line and no card, also once the mark is off.
+A call is forgotten with its hold, so an ask left by Esc, whose call gets no PostToolUse, never takes the card of the same
+ask made again; the waiting line keeps the call's id for a re-post.
 It remembers a card closed with no PreToolUse seen in the same way, for a PreToolUse that comes late; a re-post of that one
 is a card.
 

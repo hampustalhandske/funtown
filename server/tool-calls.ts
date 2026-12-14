@@ -45,7 +45,7 @@ type Call = { ask: Ask; key: string; at: number; cwd: string; seen: number; card
 /**
  * The open tool calls the hook events show, by `tool_use_id`, for pairing cards with them; an ask's
  * call whose card never came is logged `unshown` (through `write`) when the session moves past it.
- * A call lives until its PostToolUse, its session's Stop or SessionStart, its session leaving the
+ * A call lives until its PostToolUse, the end of its card or let-go hold, its session's Stop or SessionStart, its session leaving the
  * list, or `unlistedMs` with its session never listed. `terminalOnly` says whether a session is so now.
  */
 export function createToolCalls(town: TownState, opts: { unlistedMs: number; terminalOnly: (session: string) => boolean; write: (line: Line) => void }) {
@@ -80,7 +80,8 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; ter
       if (name === "PreToolUse" && id) {
         const cwd = typeof event.cwd === "string" ? event.cwd : "";
         const key = askKey(ask);
-        calls.set(id, { ask, key, at, cwd, seen: Date.now(), carded: isOf(key, at), listed: town.lead(ask.session) !== undefined, terminalOnly: terminalOnly(ask.session) });
+        // The call of an ask that is over stays out, so no later ask pairs with it.
+        if (!isOf(key, at)) calls.set(id, { ask, key, at, cwd, seen: Date.now(), carded: false, listed: town.lead(ask.session) !== undefined, terminalOnly: terminalOnly(ask.session) });
       }
       for (const [callId, c] of calls) {
         if (c.ask.session !== ask.session || c.ask.agent !== ask.agent || c.carded || !ASKS.has(c.ask.tool)) continue;
@@ -102,6 +103,11 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; ter
       const call = id ? calls.get(id) : undefined;
       if (call) call.carded = true;
       return id;
+    },
+
+    /** Forgets the call `id`, whose ask is over: a call left by Esc gets no PostToolUse, and the same ask made again has its own. */
+    forget(id: string): void {
+      calls.delete(id);
     },
 
     /**

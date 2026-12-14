@@ -406,7 +406,7 @@ function HouseCard({
     setFailed(false);
     setError((await removeProject(house))?.message ?? null);
   }
-  const needsYou = house.leads.some((lead) => lead.stage === "needs_you" && !leftToTerminal(lead, lead.terminalOnly === true));
+  const needsYou = house.leads.some((lead) => [lead, ...lead.subagents].some((c) => c.stage === "needs_you" && !leftToTerminal(c, lead.terminalOnly === true)));
   const glance = glanceOf(house, now);
   const fire = fireWord(glance);
   const { phase } = house;

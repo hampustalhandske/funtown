@@ -50,15 +50,24 @@ test("the_line_sits_under_who_and_above_the_weight_meter", async ({ page }) => {
   expect(await y(".term-line")).toBeLessThan(await y(".weigh"));
 });
 
-test("a_subagents_card_in_a_terminal_session_has_the_line_in_the_plain_list_and_in_its_pane", async ({ page }) => {
+test("a_subagents_card_names_its_sessions_terminal_and_does_not_say_its_ask_waits_there_in_the_list_and_in_its_pane", async ({ page }) => {
   const sub = permission({ command: "git push origin main" }, PERMISSION.severity);
   const lead = asker({ ...inTerminal({ app: "Terminal", tab: true }), subagents: [implementer] });
   await openList(page, ledger([lead], [sub]));
   const plain = list(page).getByRole("group", { name: /request$/ });
-  await expect(plain.locator(".term-words")).toHaveText("Also waiting in Terminal, the tab in funtown");
+  await expect(plain.locator(".term-words")).toHaveText("Its session is in Terminal, the tab in funtown");
+  await expect(plain.getByRole("button", { name: "Go to its tab" })).toBeVisible();
+  await expect(plain.getByRole("button", { name: "Terminal-only", exact: true })).toBeVisible();
   await page.locator(".character").filter({ hasText: "implementer-1" }).first().click({ position: { x: 5, y: 5 } });
   const pane = page.getByRole("dialog", { name: "implementer-1 details" }).getByRole("group", { name: /request$/ });
-  await expect(pane.locator(".term-words")).toHaveText("Also waiting in Terminal, the tab in funtown");
+  await expect(pane.locator(".term-words")).toHaveText("Its session is in Terminal, the tab in funtown");
+});
+
+test("a_subagents_card_of_an_unknown_app_says_its_session_is_in_a_terminal_and_its_house_is_red_while_only_the_subagent_asks", async ({ page }) => {
+  const lead = { ...asker({ ...inTerminal(null), subagents: [{ ...implementer, stage: "needs_you", needs: "permission", since: 1 }] }), stage: "working", needs: undefined, since: undefined };
+  await openList(page, ledger([lead], [permission({ command: "ls" }, PERMISSION.severity)]));
+  await expect(list(page).getByRole("group", { name: /request$/ }).locator(".term-words")).toHaveText("Its session is in a terminal (funtown)");
+  await expect(list(page)).toHaveClass(/needs_you/);
 });
 
 test("a_card_of_a_background_lead_has_no_line", async ({ page }) => {

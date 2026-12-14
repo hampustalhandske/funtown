@@ -526,7 +526,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
         {asker.role && ` (${asker.role})`} · {project}
         {under && ` · under ${under}`} · {done ? "waited" : "waiting"} {waited(card.at, done ? closed.at : now)}
       </p>
-      {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} left={byMark} hideButton={done && !byMark} />}
+      {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} left={byMark} subagent={card.agent !== null} hideButton={done && !byMark} />}
       <div className="weigh">
         <span className="marks" aria-hidden="true">
           {[1, 2, 3].map((n) => <i key={n} className={n <= sev.marks ? "on" : undefined} />)}
