@@ -71,13 +71,13 @@ test("a_background_session_opens_a_live_terminal_that_echoes_typed_text_and_send
   expect(violations).toEqual([]);
 });
 
-test("a_terminal_session_shows_the_hint_and_go_to_terminal_and_no_live_terminal", async ({ page }) => {
+test("a_terminal_session_shows_go_to_terminal_and_no_bg_hint_and_no_live_terminal", async ({ page }) => {
   fake.list([session()]);
   await page.goto("/work.html");
   await row(page, "alpha").click({ position: { x: 5, y: 5 } });
   const panel = page.getByRole("dialog", { name: "alpha details" });
-  await expect(panel).toContainText("press ← or type /bg in its terminal to open it here");
   await expect(panel.getByRole("button", { name: "Go to terminal" })).toBeVisible();
+  await expect(panel).not.toContainText("/bg");
   await expect(panel.locator(".xterm")).toHaveCount(0);
 });
 

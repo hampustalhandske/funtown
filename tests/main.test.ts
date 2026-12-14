@@ -246,6 +246,25 @@ it("FUNTOWN_RECIPES_names_the_recipes_file_instead", async () => {
   expect(await mainRecipes(() => join(realDir(), "mine.json"), true)).toEqual(["From file"]);
 }, 15_000);
 
+/** The attach name the page main serves carries, with the attach-name file at `file(home)` holding "from-file" (named by FUNTOWN_ATTACH_NAME when `named`). */
+async function mainAttachName(file: (home: string) => string, named: boolean) {
+  const m = mainEnv();
+  const path = file(m.home);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "from-file\n");
+  const main = startMain(MAIN, named ? { ...m.env, FUNTOWN_ATTACH_NAME: path } : m.env);
+  await main.running();
+  return /<meta name="funtown-attach-name" content="([^"]*)">/.exec(await (await fetch(`${main.url()}/`)).text())?.[1];
+}
+
+it("the_attach_name_file_is_under_funtown_in_the_home_it_runs_with_by_default", async () => {
+  expect(await mainAttachName((home) => join(home, ".funtown", "attach-name.txt"), false)).toBe("from-file");
+}, 15_000);
+
+it("FUNTOWN_ATTACH_NAME_names_the_attach_name_file_instead", async () => {
+  expect(await mainAttachName(() => join(realDir(), "mine.txt"), true)).toBe("from-file");
+}, 15_000);
+
 /** Starts main with HOME a temp folder holding the added project, lists terminal session s1 there, marks it through the route and returns the marks file `file(home)` names (named by FUNTOWN_TERMINAL_ONLY_MARKS when `named`). */
 async function mainMarks(file: (home: string) => string, named: boolean) {
   const m = mainEnv();

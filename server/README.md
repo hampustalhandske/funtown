@@ -22,6 +22,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - `claude` (`--bg`, `agents --json`, `attach`, `stop`) and `gh` (`pr list` only): child processes, never through a
   shell, with the `CLAUDE*` variables dropped. `FUNTOWN_CLAUDE` and `FUNTOWN_GH` name other binaries.
 - Files in `~/.funtown/`: projects, journal, answers, error log, run file. Tests point each one at a temp folder.
+- The page's own meta tags: `app.ts` puts the token and the attach name in each HTML page it serves; `attach-name.ts` reads the name fresh from `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME`), one safe word, else `claude` and a `server attach-name` log line.
 
 ## Holds
 

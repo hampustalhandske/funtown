@@ -20,6 +20,7 @@ import { useJump } from "./jump.ts";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
+import { AttachLine } from "./AttachLine.tsx";
 import { SETUP_HINT, WhatNext } from "./WhatNext.tsx";
 
 // The terminal and the reply box load with the page, so Show terminal never waits on a download.
@@ -603,9 +604,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
           {background && !terminal && (
             <ReplyBox send={(text) => (reply.current ? reply.current(text) : "Not sent: the terminal isn't connected.")} />
           )}
-          {character.id === lead.id && lead.kind === "terminal" && (
-            <p className="hint">press ← or type /bg in its terminal to open it here</p>
-          )}
+          {background && lead.shortId && <AttachLine shortId={lead.shortId} />}
           {lead.kind === "terminal" && (
             <div className="go-row">
               <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
