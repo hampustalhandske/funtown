@@ -39,11 +39,19 @@ every 2 s, and the card comes back with its first time (and, while the server st
 event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
 started by an older hold script doesn't re-post, so install with no card up.
 
+A terminal-only session's asks stay in its terminal: its `/hold` gets 204 at once, for every kind and for its subagents,
+and never shows as a card. The order is the listing, the mark, the cards: a poll lists the sessions, then settles the
+holds that waited for it (a terminal-only session's gets its 204, any other becomes a card), then sends the State. Turning
+the mark on (`setTerminalOnly` in `app.ts`, the one way to do it whoever marks) sets the mark first and then closes the
+session's open cards with 204 in one frame (`leaveToTerminal`), so no State has the ask loud with no card. Their dialogs
+stay. Turning it off cards the next ask. `tool-calls.ts` remembers each let-go ask until its session leaves the list, so
+a PreToolUse that comes after it, or a re-post of its hold, adds no second line and no card, also once the mark is off.
+
 The State's `closed` lists the shown cards that closed in the last 60 s, oldest first, so a pane that showed a card can say
 what became of it: `card` (its id), `by`, `at` (the closing event's own time, or with no event when the server closed it;
 the next ask's hook can start before the server handles the event, and the page tells by `at` which came later) and, for
 a question closed by its own PostToolUse, `answers` (the string answers whose key is one of the card's question texts). It is written where the card leaves: `/answer` (`funtown`), the
-session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`) and a
+session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`), its session being marked (`terminal-only`, no `answers`) and a
 hook whose request ended (`dropped`). The entry and the card's leaving share one State frame; an entry ends after 60 s
 with a frame of its own, or at once when a hold takes the card's id over (a re-post). A hook that ended is `dropped`
 here at once and stays so, because Esc is not yet known to be Esc: the answers log waits up to 60 s for the session's
@@ -55,7 +63,9 @@ nothing in `answers.jsonl` changes.
 `session` (`terminal` or `background`), `by` and `reason`. `by` is `funtown`, `terminal` (also `esc then prompt`: the
 hook ended unanswered and the session's next prompt came within 60 s after it ended), `elsewhere`, `dropped` (`time limit` after 24 h)
 or `unshown`, an ask whose PermissionRequest never came before its PostToolUse or a moved-on event, so a gap stays
-visible. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
+visible. An ask left to the terminal of a terminal-only session is `unshown` with the `reason` `terminal-only`, the card's
+severity and whether the Queen's word was asked, `at` when it was let go; so is one whose session was terminal-only at its
+PreToolUse and whose PermissionRequest never came. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
 
 ## The count
 

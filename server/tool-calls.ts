@@ -19,18 +19,25 @@ export const MOVED_ON = ["Stop", "SubagentStop", "UserPromptSubmit", "SessionSta
 /** How long after an ask another call's PreToolUse may still be a parallel sibling's. */
 export const SIBLING_MS = 2000;
 
-/** An open tool call: its PreToolUse seen at `at` (and by the server at `seen`), its PostToolUse not yet. */
-type Call = { ask: Ask; key: string; at: number; cwd: string; seen: number; carded: boolean; listed: boolean };
+/**
+ * An open tool call: its PreToolUse seen at `at` (and by the server at `seen`), its PostToolUse not yet. `carded` when its
+ * hold came, as a card or let go; `terminalOnly` when its session was so at the PreToolUse, or at its listing if later.
+ */
+type Call = { ask: Ask; key: string; at: number; cwd: string; seen: number; carded: boolean; listed: boolean; terminalOnly: boolean };
 
 /**
  * The open tool calls the hook events show, by `tool_use_id`, for pairing cards with them; an ask's
  * call whose card never came is logged `unshown` (through `write`) when the session moves past it.
  * A call lives until its PostToolUse, its session's Stop or SessionStart, its session leaving the
- * list, or `unlistedMs` with its session never listed.
+ * list, or `unlistedMs` with its session never listed. `terminalOnly` says whether a session is so now.
  */
-export function createToolCalls(town: TownState, opts: { unlistedMs: number; write: (line: Line) => void }) {
-  const { unlistedMs, write } = opts;
+export function createToolCalls(town: TownState, opts: { unlistedMs: number; terminalOnly: (session: string) => boolean; write: (line: Line) => void }) {
+  const { unlistedMs, terminalOnly, write } = opts;
   const calls = new Map<string, Call>();
+  // the asks left to their terminal (`at` their hold's), already logged, until their session leaves the list
+  const letGo: { session: string; key: string; at: number }[] = [];
+  // Both hooks take their time as they start, so a call's PreToolUse may be stamped a little after its own hold.
+  const isOf = (key: string, at: number) => letGo.some((l) => l.key === key && at <= l.at + SIBLING_MS);
 
   /** Logs `call`, an ask whose card never came, `unshown`, while its session is listed. */
   const unshown = (call: Call) => {
@@ -40,7 +47,7 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; wri
     const { severity } = rate({ kind, tool: call.ask.tool, input: call.ask.input, cwd: call.cwd });
     write({
       at: Date.now(), asked: call.at, lead: call.ask.session, project: basename(call.cwd), kind, session: lead.kind,
-      by: "unshown", reason: "no permission request", severity: severity.level, source: severity.source, queen: false,
+      by: "unshown", reason: call.terminalOnly ? "terminal-only" : "no permission request", severity: severity.level, source: severity.source, queen: false,
     });
   };
 
@@ -55,7 +62,8 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; wri
       const id = event.tool_use_id;
       if (name === "PreToolUse" && id) {
         const cwd = typeof event.cwd === "string" ? event.cwd : "";
-        calls.set(id, { ask, key: askKey(ask), at, cwd, seen: Date.now(), carded: false, listed: town.lead(ask.session) !== undefined });
+        const key = askKey(ask);
+        calls.set(id, { ask, key, at, cwd, seen: Date.now(), carded: isOf(key, at), listed: town.lead(ask.session) !== undefined, terminalOnly: terminalOnly(ask.session) });
       }
       for (const [callId, c] of calls) {
         if (c.ask.session !== ask.session || c.ask.agent !== ask.agent || c.carded || !ASKS.has(c.ask.tool)) continue;
@@ -79,13 +87,24 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; wri
       return id;
     },
 
-    /** Forgets the calls of sessions that left the list, and of sessions still unlisted `unlistedMs` after the call. */
+    /** Notes that the ask of `key`, held at `at`, was left to its session's terminal and logged: a PreToolUse of it that comes later adds no line. */
+    letGo(session: string, key: string, at: number): void {
+      letGo.push({ session, key, at });
+    },
+
+    /** True when the hold of `key` at exactly `at` was let go before: a re-post of it. */
+    wasLetGo: (key: string, at: number): boolean => letGo.some((l) => l.key === key && l.at === at),
+
+    /** Forgets the calls and let-go asks of sessions that left the list, and the calls of sessions still unlisted `unlistedMs` after them. */
     refresh(): void {
       const now = Date.now();
       for (const [id, c] of calls) {
-        if (town.lead(c.ask.session)) c.listed = true;
-        else if (c.listed || now - c.seen >= unlistedMs) calls.delete(id);
+        if (town.lead(c.ask.session)) {
+          if (!c.listed) c.terminalOnly = terminalOnly(c.ask.session);
+          c.listed = true;
+        } else if (c.listed || now - c.seen >= unlistedMs) calls.delete(id);
       }
+      for (let i = letGo.length - 1; i >= 0; i--) if (!town.lead(letGo[i].session)) letGo.splice(i, 1);
     },
   };
 }

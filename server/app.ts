@@ -18,7 +18,7 @@ import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
 import { createMerged } from "./merged.ts";
 import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
-import { createMarks } from "./marks.ts";
+import { createMarks, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
@@ -192,6 +192,7 @@ export async function startServer(opts: {
       const state = steward?.word(card)?.state;
       return state !== undefined && state !== "idle";
     },
+    terminalOnly: (session) => isTerminalOnly(session),
     logError,
     changed: () => broadcast(),
   });
@@ -214,6 +215,16 @@ export async function startServer(opts: {
     logError("avatar", err, opts.avatar);
   }
   const marks = createMarks(opts.terminalOnlyMarks, logError);
+  /** True for a listed terminal session that is marked; a mark does nothing on a background one. */
+  const isTerminalOnly = (session: string) => town.lead(session)?.kind === "terminal" && marks.isOn(session);
+  /**
+   * Marks the listed terminal `session` terminal-only, which leaves its open cards to its terminal, or turns the mark off.
+   * Throws when the button's mark can't be saved, and then nothing changes. The caller broadcasts.
+   */
+  const setTerminalOnly = (session: string, on: boolean, by: MarkBy) => {
+    marks.set(session, on, by);
+    if (on) holds.leaveToTerminal(session);
+  };
   const gh = opts.gh ?? "gh";
   const prMs = opts.prMs ?? 60_000;
   const ghMs = opts.ghMs ?? 30_000;
@@ -281,7 +292,7 @@ export async function startServer(opts: {
     for (const house of state.houses) {
       for (const lead of house.leads) {
         if (lead.id === stewardId) lead.steward = true;
-        if (lead.kind === "terminal" && marks.isOn(lead.id)) lead.terminalOnly = true;
+        if (isTerminalOnly(lead.id)) lead.terminalOnly = true;
       }
       const prs = prLists.get(house.cwd);
       const parcelsAt = prAt.get(house.cwd);
@@ -747,7 +758,7 @@ export async function startServer(opts: {
         return;
       }
       try {
-        marks.set(session, on, "button");
+        setTerminalOnly(session, on, "button");
       } catch (err) {
         logError("terminal-only", err, session);
         res.writeHead(500, text).end(`Couldn't save the terminal-only mark: ${(err as Error).message}`);

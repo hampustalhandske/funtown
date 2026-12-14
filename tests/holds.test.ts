@@ -2,8 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, held, hold, leadsOf, listed, listedBg, post, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
-import { readFrames } from "../app/stream.ts";
+import { cardsWhere, connectPage, CWD, evAt as ev, fakeClaude, frames, held, hold, leadsOf, listed, listedBg, post, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
 import type { Town } from "../server/types.ts";
 
 const BG = "bg111111-0000-4000-8000-000000000000";
@@ -665,23 +664,6 @@ describe("the Town's closed list: the shown cards that closed in the last 60 s",
   async function pairedQuestion(s: S) {
     await post(s.url, call("PreToolUse", 90, "own", "AskUserQuestion", QUESTIONS));
     return held(s, question(100));
-  }
-  /** Every State frame the server sends from now on. */
-  function frames(s: S): Town[] {
-    const seen: Town[] = [];
-    const ctl = new AbortController();
-    onTestFinished(() => ctl.abort());
-    void fetch(`${s.url}/stream`, { signal: ctl.signal })
-      .then(async (res) => {
-        let rest = "";
-        for await (const chunk of res.body!.pipeThrough(new TextDecoderStream())) {
-          const read = readFrames(rest, chunk);
-          rest = read.rest;
-          seen.push(...read.states);
-        }
-      })
-      .catch(() => {});
-    return seen;
   }
 
   it("an_answer_sent_from_funtown_is_funtown_with_no_answers_and_the_card_leaves_cards_in_the_frame_that_adds_the_entry", async () => {
