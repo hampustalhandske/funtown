@@ -151,10 +151,25 @@ it("hold_hook_prints_a_300_kb_reply_in_full_through_the_pipe", async () => {
 it("hold_hook_logs_print_answer_and_still_exits_0_when_its_stdout_is_closed", async () => {
   const s = await serve(200, JSON.stringify({ pad: "x".repeat(300_000) }));
   const log = join(realDir(), "errors.log");
-  const child = spawn(process.execPath, [HOLD], { env: { ...process.env, FUNTOWN_URL: s.url, FUNTOWN_LOG: log } });
+  const child = spawn(process.execPath, [HOLD], { env: { ...process.env, FUNTOWN_TERMINAL_ONLY: undefined, FUNTOWN_URL: s.url, FUNTOWN_LOG: log } });
   child.stdout.destroy(); // closes the pipe's read end, so printing the answer fails with EPIPE
   child.stdin.end(input);
   const code = await new Promise((r) => child.on("close", r));
   expect(code).toBe(0);
   expect(errorLines(log)).toEqual([expect.objectContaining({ source: "hold", step: "print answer" })]);
+});
+
+it.each([
+  ["1", true],
+  [undefined, undefined],
+  ["", undefined],
+  ["0", undefined],
+  ["true", undefined],
+])("hold_hook_posts_funtown_terminal_only_for_the_variable_%j_as_%j", async (value, posted) => {
+  const s = await serve(204, "");
+  const r = await runScript(HOLD, s.url, input, { FUNTOWN_TERMINAL_ONLY: value });
+  expect(r.code).toBe(0);
+  const { funtown } = JSON.parse(s.got[0].body);
+  expect(typeof funtown.at).toBe("number");
+  expect("terminal_only" in funtown).toBe(posted === true);
 });

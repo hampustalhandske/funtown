@@ -289,7 +289,8 @@ function fakePs(): string {
  */
 export async function runScript(script: string, url: string, input: string, extra: NodeJS.ProcessEnv = {}) {
   const log = join(realDir(), "errors.log");
-  const env = { ...process.env, PATH: `${fakePs()}:${process.env.PATH}`, ...extra, FUNTOWN_URL: url, FUNTOWN_LOG: log };
+  // Never inherits the variable, so the suite gives the same result when it is run from a terminal-only session.
+  const env = { ...process.env, FUNTOWN_TERMINAL_ONLY: undefined, PATH: `${fakePs()}:${process.env.PATH}`, ...extra, FUNTOWN_URL: url, FUNTOWN_LOG: log };
   const t0 = Date.now();
   // Asynchronous, as spawnSync would block a test server's event loop.
   const child = spawn(process.execPath, [script], { env });

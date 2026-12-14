@@ -18,6 +18,8 @@ export type HookEvent = {
   permission_suggestions?: unknown;
   /** The session's permission mode ("plan", "default", ...); on most events but not SessionStart or SubagentStart. */
   permission_mode?: string;
+  /** On a SessionStart: how the session began (`startup`, `resume`, `clear` or `compact`). */
+  source?: string;
   cwd?: string;
   agent_id?: string;
   agent_type?: string;
@@ -25,7 +27,7 @@ export type HookEvent = {
   error?: string;
   last_assistant_message?: string;
   background_tasks?: { id: string; type: string; status: string }[];
-  funtown?: { tty?: string | null; term_program?: string | null; at?: number };
+  funtown?: { tty?: string | null; term_program?: string | null; at?: number; terminal_only?: true };
 };
 
 /** The longest letter text. */

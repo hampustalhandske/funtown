@@ -86,6 +86,13 @@ sets a mark through `POST /sessions/terminal-only { session, on }` (page token a
 listed terminal session, 500 with the reason when the file can't be written). The State carries `terminalOnly: true` on a
 marked terminal lead. Each write replaces the whole file and drops entries over 30 days old whose session isn't listed.
 
+`createVariable` (also in `marks.ts`) is the rule for `FUNTOWN_TERMINAL_ONLY=1`. `app.ts` calls `variable.see` on every
+`/events` and `/hold` body, before the town, the holds and the tool calls see it, so the mark counts for that event; it
+marks a listed terminal session on a SessionStart of source `startup` or `resume` (over an off too) or when the session has
+neither a mark nor an off. A field from a session not listed yet is kept for `unlistedMs` with whether a start came with it,
+and `variable.listed` decides it at the poll, after `marks.listed` and before `holds.refresh`; a background session's is
+forgotten.
+
 ## Jump
 
 `POST /jump { lead }` brings a terminal lead's app to the front. One table, `terminal-apps.ts`, gives each known app

@@ -45,7 +45,8 @@ function post(body: string): Promise<{ status: number; text: string }> {
 let step = "read event";
 try {
   const event = parseObject(readFileSync(0, "utf8"));
-  event.funtown = { at: Date.now() };
+  // The event hook can lose its post, so the variable travels with the hold too.
+  event.funtown = { at: Date.now(), ...(process.env.FUNTOWN_TERMINAL_ONLY === "1" ? { terminal_only: true } : {}) };
   step = "post /hold";
   const body = JSON.stringify(event);
   let reached = false;

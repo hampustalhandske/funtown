@@ -18,7 +18,7 @@ import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
 import { createMerged } from "./merged.ts";
 import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
-import { createMarks, type MarkBy } from "./marks.ts";
+import { createMarks, createVariable, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
@@ -225,6 +225,8 @@ export async function startServer(opts: {
     marks.set(session, on, by);
     if (on) holds.leaveToTerminal(session);
   };
+  // `FUNTOWN_TERMINAL_ONLY=1`: what a hook's `funtown.terminal_only` marks, and when.
+  const variable = createVariable({ marks, unlistedMs, kindOf: (session) => town.lead(session)?.kind, turnOn: (session) => setTerminalOnly(session, true, "variable") });
   const gh = opts.gh ?? "gh";
   const prMs = opts.prMs ?? 60_000;
   const ghMs = opts.ghMs ?? 30_000;
@@ -431,6 +433,8 @@ export async function startServer(opts: {
         lastReason = "";
         town.sync(list.filter(seen), askedAt);
         marks.listed(town.cwds().keys());
+        // Before the holds settle, so a waiting hold of a marked session is let go in the step that lists it.
+        variable.listed();
         holds.refresh();
       } else {
         town.expire();
@@ -582,7 +586,10 @@ export async function startServer(opts: {
         res.writeHead(204).end();
         return;
       }
+      // Before the holds and the tool calls see the event, so the mark counts for this very one.
+      const marked = variable.see(event);
       if (path === "/hold") {
+        if (marked) broadcast();
         holds.hold(event, res);
         return;
       }

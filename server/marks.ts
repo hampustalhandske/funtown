@@ -1,5 +1,7 @@
 import type { LogError } from "./errors.ts";
 import { readIfExists, writeAtomic } from "./files.ts";
+import type { HookEvent } from "./town.ts";
+import type { Lead } from "./types.ts";
 
 /** How long an entry whose session is not listed is kept after its time. */
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
@@ -97,6 +99,63 @@ export function createMarks(path: string | undefined, logError: LogError): Marks
         save(next);
       } catch (err) {
         logError("terminal-only", err, left.join(" "));
+      }
+    },
+  };
+}
+
+/** What the server asks of the variable's rule. */
+export type Variable = {
+  /**
+   * Reads the `funtown.terminal_only` of a hook event or hold, before it reaches the town and the holds. Marks the
+   * session when it is a listed terminal one and the rule allows it, remembers the field when the session isn't
+   * listed yet; true when it marked the session now.
+   */
+  see(event: HookEvent | null): boolean;
+  /** At each poll, once the list is read: settles what was remembered for the sessions now listed, and forgets what waited over `unlistedMs`. */
+  listed(): void;
+};
+
+/**
+ * The rule that `FUNTOWN_TERMINAL_ONLY=1` follows. The field marks a listed terminal session in two cases only: the
+ * event is a SessionStart of source `startup` or `resume` (also over an off, which `turnOn` replaces), or the session has
+ * neither a mark nor an off. On a background session it does nothing. For a session not listed yet it is kept, with
+ * whether a start came with it, for `unlistedMs`, and decided at the poll that lists it. `kindOf` is a session's kind when
+ * it is listed; `turnOn` marks it (and leaves its open cards to its terminal).
+ */
+export function createVariable(opts: { marks: Marks; unlistedMs: number; kindOf: (session: string) => Lead["kind"] | undefined; turnOn: (session: string) => void }): Variable {
+  const { marks, unlistedMs, kindOf, turnOn } = opts;
+  // unlisted session id -> when its first event with the field came, and whether one of them was a start
+  const waiting = new Map<string, { at: number; start: boolean }>();
+
+  /** Marks `session`, a listed terminal one, unless the rule says no; true when it did. */
+  const apply = (session: string, start: boolean): boolean => {
+    if (marks.isOn(session) || (!start && marks.isOff(session))) return false;
+    turnOn(session);
+    return true;
+  };
+
+  return {
+    see(event) {
+      const session = event?.session_id;
+      if (event?.funtown?.terminal_only !== true || typeof session !== "string" || !session) return false;
+      // A ghost agent's event is ignored everywhere (the town's rule).
+      if (event.agent_id !== undefined && event.agent_type === "") return false;
+      const start = event.hook_event_name === "SessionStart" && (event.source === "startup" || event.source === "resume");
+      const kind = kindOf(session);
+      if (kind === "terminal") return apply(session, start);
+      if (kind === undefined) {
+        const seen = waiting.get(session);
+        waiting.set(session, { at: seen?.at ?? Date.now(), start: start || (seen?.start ?? false) });
+      }
+      return false;
+    },
+    listed() {
+      const now = Date.now();
+      for (const [session, { at, start }] of waiting) {
+        const kind = kindOf(session);
+        if (kind === "terminal") apply(session, start);
+        if (kind !== undefined || now - at > unlistedMs) waiting.delete(session);
       }
     },
   };

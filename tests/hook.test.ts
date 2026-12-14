@@ -54,6 +54,7 @@ it("hook_posts_the_event_unchanged_plus_a_funtown_block_to_events", async () => 
   const child = spawn("node", [HOOK], {
     env: {
       ...process.env,
+      FUNTOWN_TERMINAL_ONLY: undefined,
       FUNTOWN_URL: `http://127.0.0.1:${port}`,
       FUNTOWN_LOG: join(mkdtempSync(join(tmpdir(), "funtown-hook-")), "hook.log"),
       TERM_PROGRAM: "TestTerm",
@@ -310,4 +311,19 @@ it("hook_posts_and_exits_0_from_a_checkout_without_app", async () => {
 it("hook_exits_0_on_a_refused_session_start_from_a_checkout_without_app", async () => {
   const r = await runWithoutApp("SessionStart", await refusedUrl());
   expect(r).toEqual({ code: 0, lines: [] });
+});
+
+it.each([
+  ["1", true],
+  [undefined, undefined],
+  ["", undefined],
+  ["0", undefined],
+  ["true", undefined],
+])("hook_posts_funtown_terminal_only_for_the_variable_%j_as_%j", async (value, posted) => {
+  const { port, bodies: got } = await captureServer();
+  const r = await runScript(HOOK, `http://127.0.0.1:${port}`, input, { FUNTOWN_TERMINAL_ONLY: value });
+  expect(r.code).toBe(0);
+  const { funtown } = JSON.parse(got[0].body);
+  expect(funtown.terminal_only).toBe(posted);
+  expect("terminal_only" in funtown).toBe(posted === true);
 });

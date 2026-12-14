@@ -88,6 +88,8 @@ try {
     tty: TTY_EVENTS.has(String(hookEvent)) ? findTty() : null,
     term_program: process.env.TERM_PROGRAM ?? null,
     at,
+    // Set by the variable alone: the server marks the session terminal-only (CLAUDE.md, Terminal-only).
+    ...(process.env.FUNTOWN_TERMINAL_ONLY === "1" ? { terminal_only: true } : {}),
   };
   step = "post /events";
   const res = await fetch(`${url}/events`, {
