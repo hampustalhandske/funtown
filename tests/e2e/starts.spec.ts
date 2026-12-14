@@ -343,6 +343,25 @@ test.describe("with the stream stubbed", () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("a_lead_that_never_says_it_reads_keys_gets_what_i_typed_after_10_s_and_then_each_key", async ({ page }) => {
+    // Catches a terminal that stays deaf when Claude never turns bracketed paste on.
+    await page.clock.install();
+    const { sent } = await terminals(page);
+    const stream = await open(page);
+    await page.locator('section[aria-label="alpha"]').getByRole("button", { name: "New session" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("go");
+    stream.send(towned([fresh()]));
+    await expect(panel(page, "fresh").locator(".terminal textarea")).toBeFocused();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.keyboard.type("!");
+    expect(sent[0].frames).toEqual([]);
+    await page.clock.fastForward(10_000);
+    await expect.poll(() => sent[0].frames).toEqual([pasted("go!")]);
+    await page.keyboard.type("x");
+    await expect.poll(() => sent[0].frames).toEqual([pasted("go!"), "x"]);
+  });
+
   test("after_a_failed_start_the_page_has_its_keys_again_and_the_next_lead_gets_nothing_of_the_first", async ({ page }) => {
     const { sent, ready } = await terminals(page);
     const { held, stream } = await heldTown(page);

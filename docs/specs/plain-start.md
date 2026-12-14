@@ -215,7 +215,8 @@ prompt, which moves the focus to Start) until its terminal opens. The wait is ab
 - **Sent once:** the panel and its terminal's focus come in one go, and all of it goes in before anything typed after. Enter
   submits; a pasted line break doesn't. The terminal holds everything until Claude turns bracketed paste on (the sign that
   it reads keys; an Enter sent earlier is lost), then types the text as pastes and each special key alone, and waits 1 s
-  after an Enter before what follows it, which Claude would else put in the same message.
+  after an Enter before what follows it, which Claude would else put in the same message. If Claude doesn't turn it on within
+  10 s, all of it goes in anyway, so the terminal never stays deaf.
 - **Thrown away, all of it and for good:** the start fails, its note says ready or didn't appear, I move on, I type in any
   typing place, I make another start, or I press Esc. Never sent to another session, nor by a note's Open. After Esc the
   page keys act again at once, Esc still closes what it closes, and the lead still opens by itself unless I move on.

@@ -34,6 +34,8 @@ function lastPrintedLine(term: XTerm): string {
 const WAKING_AFTER = 300;
 /** How long what is typed after an Enter waits in a new lead's terminal (ms): Claude may still be reading, and puts text that comes with the Enter into the message it sends. */
 const AFTER_ENTER = 1000;
+/** How long a new lead's terminal waits for Claude to say that it reads keys (ms; seen to take 1.5 s at most) before it types what is kept all the same, so that it never stays deaf. */
+const READS_KEYS_BY = 10_000;
 
 /**
  * Live terminal over the `/term` WebSocket, for a background session (`lead`) or, with `shell` (a house's folder), that
@@ -42,7 +44,7 @@ const AFTER_ENTER = 1000;
  * `shown` says whether the page is showing it (a hidden one stays connected and takes no focus); a session terminal still empty
  * `WAKING_AFTER` ms after it is shown gets "Waking the session..." drawn over it. Cmd+Esc calls `onLeave` and sends the session nothing.
  * `typed` is given for a lead the keyboard just started: the keys kept for it, possibly none. They go in first, and all that is typed
- * here waits behind them until Claude reads keys, which it says by turning bracketed paste on: an Enter sent before that is lost.
+ * here waits behind them until Claude reads keys, which it says by turning bracketed paste on (or for `READS_KEYS_BY`): an Enter sent before that is lost.
  * When a session's socket closes on its own, `onEnd` gets the close code and the last line the client printed.
  */
 export function SessionTerminal({
@@ -127,7 +129,7 @@ export function SessionTerminal({
     socket.onmessage = (event) => {
       const frame = JSON.parse(String(event.data)) as { t: string; d?: string; n?: number };
       if (frame.t === "out") {
-        term.write(frame.d ?? "", () => term.modes.bracketedPasteMode && kept && !timer && pass());
+        term.write(frame.d ?? "", () => term.modes.bracketedPasteMode && ready());
         setOutput(true);
       }
       else if (frame.t === "shared") setShared(frame.n ?? 1);
@@ -154,10 +156,18 @@ export function SessionTerminal({
       if (enter) timer = setTimeout(pass, AFTER_ENTER);
       else kept = null;
     };
+    /** Starts the typing of what is kept, once. */
+    const ready = () => {
+      if (kept && !timer) pass();
+    };
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
     socket.onopen = () => {
       // A resize while the socket was connecting was dropped, so send the size it has now.
       send({ t: "resize", c: term.cols, r: term.rows });
-      if (fresh) return;
+      if (fresh) {
+        giveUp = setTimeout(ready, READS_KEYS_BY);
+        return;
+      }
       if (kept!.length > 0) send({ t: "in", d: kept!.join("") });
       kept = null;
     };
@@ -181,6 +191,7 @@ export function SessionTerminal({
     return () => {
       disposed = true;
       clearTimeout(timer);
+      clearTimeout(giveUp);
       if (reply) reply.current = null;
       observer.disconnect();
       socket.close();
