@@ -191,7 +191,7 @@ test.describe("with the stream stubbed", () => {
       await page.keyboard.press("Escape");
     };
     const leads: unknown[] = [];
-    for (const [i, [name, go]] of ([["Morning", morning], ["Key sheet", () => page.keyboard.press("?")], ["Settings", settings]] as const).entries()) {
+    for (const [i, [name, go]] of ([["Morning", morning], ["Key sheet", () => page.getByRole("button", { name: "Key sheet" }).click()], ["Settings", settings]] as const).entries()) {
       for (const key of ["n", "0", "Enter"]) await page.keyboard.press(key);
       await expect(note(page, `Starting a lead in ${project}...`)).toBeVisible();
       await go();
@@ -207,6 +207,87 @@ test.describe("with the stream stubbed", () => {
       await panel(page, `fresh-${i}`).getByRole("button", { name: "Close", exact: true }).click();
       await noDialog(page);
     }
+  });
+
+  /** The town with a house marked and every start held back in the list it gives, with its stream. */
+  async function heldTown(page: Page) {
+    const held: Route[] = [];
+    await page.route("**/sessions", (r) => void held.push(r));
+    await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+    const stream = await stubStream(page, towned());
+    await page.goto("/");
+    await settledTown(page);
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.locator(".plate")).toBeVisible();
+    return { held, stream };
+  }
+  /** N, 0, Enter on the marked house. */
+  const startByKeys = async (page: Page) => {
+    for (const key of ["n", "0", "Enter"]) await page.keyboard.press(key);
+  };
+
+  test("words_typed_while_a_lead_starts_do_nothing_and_its_terminal_has_the_keyboard_the_moment_it_shows", async ({ page }) => {
+    // Catches an early L that flips the page and forgets the start, an early Space that opens another pane, and a key lost between the panel and its focus.
+    const sent: string[] = [];
+    await page.routeWebSocket(/\/term/, (ws) => ws.onMessage((m) => {
+      const frame = JSON.parse(String(m)) as { t: string; d?: string };
+      if (frame.t === "in") sent.push(frame.d!);
+    }));
+    const { held, stream } = await heldTown(page);
+    const address = page.url();
+    await startByKeys(page);
+    await page.keyboard.type("look at");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await expect(page.getByRole("dialog").getByText("Starting...")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await noDialog(page);
+    await page.keyboard.type("look at 1?");
+    await page.keyboard.press("Shift+Space");
+    await page.keyboard.press("Enter");
+    await noDialog(page);
+    const plate = page.locator(".plate");
+    const first = await plate.innerText();
+    for (const way of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]) if ((await plate.innerText()) === first) await page.keyboard.press(way);
+    await expect(plate).not.toHaveText(first);
+    expect(page.url()).toBe(address);
+    // Where the keyboard is when the sheet first shows, before any other event can come.
+    await page.evaluate(() => {
+      const seen = new MutationObserver(() => {
+        if (!document.querySelector(".panel.sheet")) return;
+        seen.disconnect();
+        (window as unknown as { atShow: boolean }).atShow = document.activeElement?.closest(".terminal") != null;
+      });
+      seen.observe(document.body, { childList: true, subtree: true });
+    });
+    await held[0].fulfill(created("abcd1234"));
+    await expect(note(page, `Starting a lead in ${first}...`)).toBeVisible();
+    await page.keyboard.type("look at");
+    await noDialog(page);
+    stream.send(towned([fresh()]));
+    await expect(panel(page, "fresh").locator(".terminal textarea")).toBeFocused();
+    expect(await page.evaluate(() => (window as unknown as { atShow: boolean }).atShow)).toBe(true);
+    await page.keyboard.type("hello");
+    await expect.poll(() => sent.join("")).toBe("hello");
+    expect(page.url()).toBe(address);
+  });
+
+  test("the_page_keys_work_again_after_a_failed_start_and_once_i_have_moved_on", async ({ page }) => {
+    const { held } = await heldTown(page);
+    await startByKeys(page);
+    await expect.poll(() => held.length).toBe(1);
+    await held[0].fulfill({ status: 500, body: "no login" });
+    await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("no login");
+    await page.keyboard.press("l");
+    await page.waitForURL("**/work.html**");
+
+    const again = (await heldTown(page)).held;
+    await startByKeys(page);
+    await expect.poll(() => again.length).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.getByRole("list", { name: "Town" }).getByRole("button", { name: /^rester/ }).click();
+    await expect(panel(page, "rester")).toBeVisible();
+    await page.keyboard.press("l");
+    await page.waitForURL("**/work.html**");
   });
 
   test("new_session_keeps_the_focus_while_it_starts_takes_no_second_press_and_enter_tries_again", async ({ page }) => {
@@ -233,6 +314,9 @@ test.describe("with the stream stubbed", () => {
     await expect.poll(() => held.length).toBe(2);
     await held[1].fulfill(created("abcd1234"));
     await expect(note(page, "Starting a lead in alpha...")).toBeVisible();
+    // Started by the keyboard, so the page keys rest until it opens.
+    await page.keyboard.press("?");
+    await noDialog(page);
   });
 
   test("a_lead_never_listed_says_so_after_30_s_until_its_note_is_closed", async ({ page }) => {

@@ -10,6 +10,8 @@ export type Start = {
   /** The page's own number for it, which its note carries too. */
   key: number;
   kind: "lead" | "run";
+  /** Whether the keyboard made the start, so that the user may already be typing to the lead. */
+  byKey: boolean;
   /** The house's name, as the notes say it. */
   project: string;
   /** The What next pane it was started from, as an id of `Page.open`; absent for New session. */
@@ -44,6 +46,10 @@ type Listing = { houses: { leads: Pick<Lead, "id" | "shortId">[] }[] };
 /** Whether the user has turned to something else since `start`'s click: a pane opened since, or typing anywhere but in the pane it was started from. */
 const movedOn = (start: Start, { open, typing }: Page): boolean =>
   open.some((pane) => !start.openAtClick.includes(pane.id)) || (typing !== null && (typing.pane === undefined || typing.pane !== start.pane));
+
+/** Whether the page keys rest now, so that words meant for the new lead act on nothing: a lead started by the keyboard is on its way, not failed or noted, and the user hasn't moved on, so its terminal will take the keyboard. */
+export const keysRest = (starts: Start[], page: Page): boolean =>
+  starts.some((s) => s.byKey && s.kind === "lead" && !s.noted && !(s.reply && "reason" in s.reply) && !movedOn(s, page));
 
 /**
  * What the page does about its starts at `now`, from the listed sessions and what is open: the panel it `opens`, the

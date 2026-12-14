@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Town } from "../../server/types.ts";
-import { closePane, openPanes, paneOf, typingPlace } from "./keys.ts";
+import { closePane, openPanes, paneOf, restKeysWhile, typingPlace } from "./keys.ts";
 import { postFor, type Failure } from "./post.ts";
-import { closeNote, startsStep, type Note, type Opening, type Start } from "./starts.ts";
+import { closeNote, keysRest, startsStep, type Note, type Opening, type Page, type Start } from "./starts.ts";
 import "./starts.css";
 
 /** How often the starts are judged while nothing else changes, for the 30 s a session may take and a ready note stands. */
 const TICK_MS = 1000;
 
 /** What to start: the server's route and its body, and how the notes name it. `pane` is the id of the What next pane it starts from (`paneOf`), if any. */
-export type StartRequest = Pick<Start, "kind" | "project" | "pane"> & { path: "/sessions" | "/runs"; body: object };
+export type StartRequest = Pick<Start, "kind" | "byKey" | "project" | "pane"> & { path: "/sessions" | "/runs"; body: object };
+
+/** What the page shows now, as the starts are judged by it. */
+const pageNow = (): Page => ({ open: openPanes(), typing: typingPlace(document.activeElement) ? { pane: paneOf(document.activeElement) } : null });
 
 /**
  * Every start of a session from this page, kept with the page and not with the pane it came from: `start` posts one and
@@ -25,13 +29,15 @@ export function useStarts(town: Town | null, open: (opening: Opening) => void) {
   const latest = useRef({ town, open });
   latest.current = { town, open };
   const step = useCallback(() => {
-    const typing = typingPlace(document.activeElement) ? { pane: paneOf(document.activeElement) } : null;
-    const next = startsStep(starts.current, latest.current.town, { open: openPanes(), typing }, Date.now());
+    const next = startsStep(starts.current, latest.current.town, pageNow(), Date.now());
     starts.current = next.starts;
     setNotes((shown) => (JSON.stringify(shown) === JSON.stringify(next.notes) ? shown : next.notes));
     if (next.closes !== undefined) closePane(next.closes);
-    if (next.opens) latest.current.open(next.opens);
+    const { opens } = next;
+    // Drawn in one go with its terminal's focus, before the next key can come: the keys no longer rest. A microtask, as a step may run in an effect.
+    if (opens) queueMicrotask(() => flushSync(() => latest.current.open(opens)));
   }, []);
+  useEffect(() => restKeysWhile(() => keysRest(starts.current, pageNow())), []);
   // After every render of the page: a new town, or a pane opened or closed.
   useEffect(() => {
     if (starts.current.length > 0) step();

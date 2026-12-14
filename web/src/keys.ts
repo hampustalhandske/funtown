@@ -21,6 +21,8 @@ let walk: Walk | null = null;
 const keys = new Map<string, (() => void)[]>();
 /** How many layers have been opened, which numbers their ids. */
 let opened = 0;
+/** Whether the page keys rest now, as the page's starts say (`restKeysWhile`). */
+let resting = () => false;
 let listening = false;
 /** The last key press, as it was before anything acted on it. */
 let press: { at: number; name: string; elsewhere: boolean } | null = null;
@@ -96,6 +98,11 @@ function onKeyDown(event: KeyboardEvent) {
     close();
     return;
   }
+  // Words meant for a lead that is starting act on nothing; Enter still presses a focused button.
+  if ((event.key.length === 1 || (event.key === "Enter" && !presses(event.target))) && !typingPlace(event.target) && resting()) {
+    event.preventDefault();
+    return;
+  }
   if (event.key === " ") {
     // Space is Funtown's wherever it is not typing; it never scrolls or presses a focused button.
     if (typingPlace(event.target)) return;
@@ -112,10 +119,12 @@ function onKeyDown(event: KeyboardEvent) {
   run();
 }
 
+/** Whether the keyboard made this click: its `detail`, the mouse's click count, is then 0. */
+export const byKeyboard = (click: { detail: number }): boolean => click.detail === 0;
+
 /** A mouse click leaves no button focused, so a later Space or Enter never presses it again; Tab-focus and Enter work as usual. */
 function onClick(event: MouseEvent) {
-  // `detail` is 0 for a click the keyboard made.
-  if (event.detail === 0 || !(event.target instanceof Element)) return;
+  if (byKeyboard(event) || !(event.target instanceof Element)) return;
   const button = event.target.closest("button");
   if (button && document.activeElement === button) button.blur();
 }
@@ -133,6 +142,15 @@ function listen() {
   window.addEventListener("focusout", (event) => typingPlace(event.target) && restartArm(), true);
   window.addEventListener("focus", (event) => event.target === window && restartArm());
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && restartArm());
+}
+
+/**
+ * While `rest` says so, asked at each press, letters, digits, signs, Space and Enter do nothing on the page; Esc, the
+ * arrows, typing places and Enter on a focused button work as ever. Gives what ends the asking.
+ */
+export function restKeysWhile(rest: () => boolean): () => void {
+  resting = rest;
+  return () => void (resting = () => false);
 }
 
 /**

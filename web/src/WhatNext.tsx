@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
-import { paneOf, useKey, useLayer } from "./keys.ts";
+import { byKeyboard, paneOf, useKey, useLayer } from "./keys.ts";
 import type { Failure } from "./post.ts";
 import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type Place, type Row } from "./recipes.ts";
 import { Starting, type StartRequest } from "./Starts.tsx";
@@ -91,15 +91,15 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
   const own = ownStart(chosen, text, house.project);
   const wait = recipe ? startWait(recipe, text) : own.wait;
-  function start() {
+  function start(byKey: boolean) {
     if (wait !== undefined || pending) return;
     const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
     const where = recipe ? whereOf(row) : own.place;
     const kind = where === "house" ? "lead" : "run";
     onStart(
       !recipe && own.call === "sessions"
-        ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models } }
-        : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
+        ? { kind, byKey, path: "/sessions", body: { cwd: house.cwd, ...models } }
+        : { kind, byKey, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
     );
   }
   const choices = (
@@ -118,7 +118,7 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.metaKey) {
             e.preventDefault();
-            start();
+            start(true);
           }
         }}
       />
@@ -138,7 +138,7 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
       {recipe && choices}
       <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : RUN_LINE) : own.line}</p>
       <div className="act">
-        <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={start}>Start</button>
+        <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={(e) => start(byKeyboard(e))}>Start</button>
         <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} />{!pending && (wait ?? "Cmd+Enter in the prompt starts too")}</span>
       </div>
     </div>

@@ -205,6 +205,13 @@ I clicked New session may be replaced, as today, unless I'm typing in it. Closin
 arrows and going into a house are not moving on: the panel opens over the room or the town. It is judged once. A
 session that didn't open by itself then never does.
 
+**The page keys rest** from a lead's start by the keyboard (Enter on Start or New session, Cmd+Enter in the prompt)
+until its terminal opens: letters, digits, signs, Space, Shift+Space and Enter as a page key do nothing, so words typed
+too early neither flip the page nor open another pane. Esc, the arrows, the mouse, typing places, and Enter or Tab on a
+focused button work as ever. It ends at once when the start fails, when its note says ready or didn't appear, and while
+I have moved on, so the keys never rest for a start that won't take the keyboard: never for a run, nor for a start by
+mouse. The panel and its terminal's focus come in one go, so no key falls between them.
+
 **Which session is mine:** the listed lead whose `shortId` is the 201's id, whichever of the two comes first.
 Never "the newest in the house": a lead I start in a terminal, or another page's, may come at the same time. The
 memory is the page's: another open page opens nothing, and a reload, or L to the other page, forgets the start.
@@ -227,10 +234,9 @@ Every other way to a panel is unchanged: terminal hidden.
    answered the other rows are off (dimmed, `aria-disabled`) and a click, 1 to 9 and 0 pick nothing, so the row keeps its
    "Starting...", its choices and its text, also after a failure. Esc still closes the pane, and another start can go
    from a new one or from New session.
-2. From then until the terminal has the keyboard, keys are Funtown's as always. A word typed too early isn't
-   kept: N, M, L, Space and Enter would do what they do in the town. The note is there so that I wait. Beaten:
-   catching early keys and sending them later (a session could get half a word, or an Enter I meant for
-   something else).
+2. From then until the terminal has the keyboard, the page keys rest (section 3). A word typed too early isn't kept, and
+   the note is there so that I wait. Beaten: keys that stay Funtown's (L would flip the page and forget the start);
+   catching early keys and sending them later (a session could get half a word, or an Enter I meant for something else).
 3. The terminal takes the keyboard when it opens. Every key is Claude's, Esc and Space too. Cmd+Esc goes to the
    panel, and Esc there closes it; the session keeps running. All as today.
 4. The page only moves focus inside itself. It never brings a window to the front.

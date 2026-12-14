@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { closeNote, startsStep, type Note, type Opening, type Page, type Start } from "../web/src/starts.ts";
+import { closeNote, keysRest, startsStep, type Note, type Opening, type Page, type Start } from "../web/src/starts.ts";
 
 const T0 = 1_000_000;
 
@@ -16,9 +16,9 @@ function aPage() {
     page: { open: [], typing: null } as Page,
     /** Every panel the page was told to open, in order. */
     opened: [] as Opening[],
-    /** A click on Start (with `pane`, the What next pane it is in) or on New session; gives the start's key. */
-    click(kind: Start["kind"] = "lead", pane?: string) {
-      starts = [...starts, { key: ++keys, kind, project: "alpha", pane, openAtClick: p.page.open.map((o) => o.id) }];
+    /** A click on Start (with `pane`, the What next pane it is in) or on New session, `byKey` when the keyboard made it; gives the start's key. */
+    click(kind: Start["kind"] = "lead", pane?: string, byKey = false) {
+      starts = [...starts, { key: ++keys, kind, byKey, project: "alpha", pane, openAtClick: p.page.open.map((o) => o.id) }];
       return keys;
     },
     reply(key: number, reply: Start["reply"]) {
@@ -26,6 +26,8 @@ function aPage() {
     },
     /** The 201 of start `key`, with short id `id`, now. */
     created: (key: number, id: string) => p.reply(key, { id, at: p.now }),
+    /** Whether the page keys rest now. */
+    rests: () => keysRest(starts, p.page),
     close: (key: number) => void (starts = closeNote(starts, key)),
     show: (...ids: string[]) => void (p.page = { open: ids.map((id) => ({ id })), typing: null }),
     /** The sessions with these short ids are listed in alpha; a lead's own id is its short id with "session-" before it. */
@@ -343,4 +345,65 @@ it("a_closed_note_stays_closed_and_a_closed_starting_note_keeps_its_start", () =
   p.show();
   p.step();
   expect(p.opened).toEqual([]);
+});
+
+/** A page with a lead started by the keyboard from its What next pane, its 201 come and the pane closed; gives the start's key too. */
+function restingPage() {
+  const p = aPage();
+  p.show("next 1");
+  const key = p.click("lead", "next 1", true);
+  expect(p.rests()).toBe(true);
+  p.created(key, "aa");
+  p.step();
+  expect(p.rests()).toBe(true);
+  return { p, key };
+}
+
+it("the_page_keys_rest_from_a_keyboard_start_until_its_panel_opens", () => {
+  const { p } = restingPage();
+  p.list("aa");
+  p.step();
+  expect(p.opened).toHaveLength(1);
+  expect(p.rests()).toBe(false);
+});
+
+it.each([["a run", "run", true], ["a lead started by the mouse", "lead", false]] as const)("the_page_keys_never_rest_for_%s", (_what, kind, byKey) => {
+  const p = aPage();
+  p.click(kind, undefined, byKey);
+  expect(p.rests()).toBe(false);
+});
+
+it.each(["still open", "closed"])("the_page_keys_rest_no_more_after_a_failure_with_its_pane_%s", (pane) => {
+  const p = aPage();
+  p.show("next 1");
+  const key = p.click("lead", "next 1", true);
+  if (pane === "closed") p.show();
+  expect(p.rests()).toBe(true);
+  p.reply(key, { reason: "no trust" });
+  expect(p.rests()).toBe(false);
+  p.step();
+  expect(p.rests()).toBe(false);
+});
+
+it("the_page_keys_rest_no_more_once_the_note_says_ready_or_didnt_appear", () => {
+  const ready = restingPage().p;
+  ready.show("settings");
+  ready.list("aa");
+  expect(ready.words()).toEqual([READY]);
+  ready.show();
+  expect(ready.rests()).toBe(false);
+  const missing = restingPage().p;
+  missing.now += 30_000;
+  expect(missing.words()).toEqual([MISSING]);
+  expect(missing.rests()).toBe(false);
+});
+
+it("the_page_keys_rest_no_more_while_i_have_moved_on_and_closing_the_starting_note_ends_nothing", () => {
+  const { p, key } = restingPage();
+  p.close(key);
+  expect(p.rests()).toBe(true);
+  p.show("settings");
+  expect(p.rests()).toBe(false);
+  p.page = { open: [], typing: {} };
+  expect(p.rests()).toBe(false);
 });
