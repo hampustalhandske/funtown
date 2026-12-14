@@ -210,6 +210,11 @@ _Avoid_: building (the look's word for the model, not the idea)
 A background session started from Funtown with a prompt; it works in its own worktree. A recipe with
 `where: "house"` starts a lead, not a run.
 
+**Plain lead**:
+A lead started from Funtown in a house's own folder with no prompt or with the user's own, on the model
+the user picked. Its panel opens with its terminal shown, ready to type in.
+_Avoid_: empty session, blank lead
+
 **Recipe**:
 A named next step for a house: a label, a prompt with blanks, where it starts (the house's folder or
 a run's own worktree), the phases it fits and the agents it says it sends. Kept in
