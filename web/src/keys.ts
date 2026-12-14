@@ -9,7 +9,7 @@ export type LayerKind = "undo" | "text" | "sheet" | "pane" | "press" | "classroo
 const RANK: Record<LayerKind, number> = { undo: 0, text: 1, sheet: 2, pane: 3, press: 4, classroom: 5, mark: 6 };
 
 /** A layer a page registers; the text box layer is never registered, the module finds it in the focused element. */
-type Layer = { kind: Exclude<LayerKind, "text">; close: () => void };
+type Layer = { id: string; kind: Exclude<LayerKind, "text">; close: () => void; character?: string };
 /** The page's latest urgency walk, read when Space is pressed. */
 type Walk = { current: { list: { key: string }[]; current: string | null; open: (index: number) => void } };
 
@@ -19,6 +19,8 @@ const layers: Layer[] = [];
 let walk: Walk | null = null;
 /** The single-character keys pages registered: per lowercased key the handlers, the latest registered last (it runs). */
 const keys = new Map<string, (() => void)[]>();
+/** How many layers have been opened, which numbers their ids. */
+let opened = 0;
 let listening = false;
 /** The last key press, as it was before anything acted on it. */
 let press: { at: number; name: string; elsewhere: boolean } | null = null;
@@ -134,21 +136,32 @@ function listen() {
 }
 
 /**
+ * The open panes and the key sheet, oldest first. An `id` names one opening, so the same pane closed and opened again has a
+ * new one; `character` is whose panel it is.
+ */
+export const openPanes = (): { id: string; character?: string }[] =>
+  layers.filter(({ kind }) => kind === "pane" || kind === "sheet").map(({ id, character }) => ({ id, character }));
+
+/** Closes the pane with this `id` of `openPanes`, if it is still open. */
+export const closePane = (id: string): void => layers.find((l) => l.id === id)?.close();
+
+/**
  * Makes a layer of `kind` for as long as `open` is true: Esc closes the topmost layer with `close`, one per press.
  * The latest layer opened of a kind closes first, and a layer keeps its place when `close` changes.
+ * A character's panel gives its `character`'s id, which `openPanes` tells.
  */
-export function useLayer(kind: Layer["kind"], open: boolean, close: () => void): void {
+export function useLayer(kind: Layer["kind"], open: boolean, close: () => void, character?: string): void {
   const latest = useRef(close);
   latest.current = close;
   useEffect(() => {
     if (!open) return;
     listen();
-    const layer: Layer = { kind, close: () => latest.current() };
+    const layer: Layer = { id: String(++opened), kind, close: () => latest.current(), character };
     layers.push(layer);
     return () => {
       layers.splice(layers.indexOf(layer), 1);
     };
-  }, [kind, open]);
+  }, [kind, open, character]);
 }
 
 /**

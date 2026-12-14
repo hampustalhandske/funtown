@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Town } from "../../server/types.ts";
 import { inApp } from "./app-query.ts";
 import { useKey } from "./keys.ts";
@@ -163,16 +163,19 @@ export function NeedsList({ waiting, onOpen }: { waiting: Entry[]; onOpen: (w: E
   );
 }
 
-/** Toasts in the corner: buttons that open the panel on click and never take focus. */
-export function Toasts({ toasts, onOpen }: { toasts: Entry[]; onOpen: (w: Entry) => void }) {
+/** The corner, read out as it changes: toasts, which are buttons that open the panel on click and never take focus, and under them `children`. */
+export function Toasts({ toasts, onOpen, children }: { toasts: Entry[]; onOpen: (w: Entry) => void; children: ReactNode }) {
   return (
-    <div className="toasts" role="status" aria-live="polite">
-      {toasts.map((w) => (
-        <button key={w.key} type="button" className="toast" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => onOpen(w)}>
-          <strong>{wordsOf(w).title}</strong>
-          <span>{wordsOf(w).body}</span>
-        </button>
-      ))}
+    <div className="corner" role="status" aria-live="polite" aria-atomic="false">
+      <div className="toasts">
+        {toasts.map((w) => (
+          <button key={w.key} type="button" className="toast" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => onOpen(w)}>
+            <strong>{wordsOf(w).title}</strong>
+            <span>{wordsOf(w).body}</span>
+          </button>
+        ))}
+      </div>
+      {children}
     </div>
   );
 }

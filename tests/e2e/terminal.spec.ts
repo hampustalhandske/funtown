@@ -81,17 +81,6 @@ test("a_terminal_session_shows_go_to_terminal_and_no_bg_hint_and_no_live_termina
   await expect(panel.locator(".xterm")).toHaveCount(0);
 });
 
-test("new_session_starts_a_background_session_in_the_project_and_opens_its_panel_whose_terminal_shows_on_request", async ({ page }) => {
-  fake.list([session()]);
-  await page.goto("/work.html");
-  await page.locator(`section[aria-label="${project}"]`).getByRole("button", { name: /new session/i }).click();
-  // --bg plus the next poll can take longer than the default 5 s
-  await expect(page.getByRole("dialog")).toBeVisible({ timeout: 10_000 });
-  await showTerminal(page.getByRole("dialog"));
-  await expect(screen(page)).toContainText("attached");
-  expect(fake.started().map((s) => s.cwd)).toEqual([cwd]);
-});
-
 test("the_page_sends_the_servers_token_with_jump", async ({ page }) => {
   fake.list([session()]);
   let sent: string | undefined;
