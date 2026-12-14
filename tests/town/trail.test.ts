@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { House } from "../../server/types.ts";
-import { alpha as house, BOARD_NOW as NOW, DAY, parcel as pr, phased } from "./fixtures.ts";
+import type { Card, House } from "../../server/types.ts";
+import { alpha as house, BOARD_NOW as NOW, card, DAY, lead, needs, parcel as pr, phased } from "./fixtures.ts";
 
 const load = () => import("../../web/src/town/trail.ts");
 
@@ -199,6 +199,16 @@ describe("the cap and the crown", () => {
     const none = boardOf(house(), true, NOW);
     expect(none.crown).toEqual({ on: "flag", ...none.flag });
     expect(boardOf(filed({ phase: "Build", at: OLD }), true, NOW).crown).toMatchObject({ on: "stop" });
+  });
+
+  test("a_terminal_only_ask_has_no_card_so_it_puts_no_crown_on_the_board_and_a_card_of_the_house_does", async () => {
+    // Catches a crown for a character that merely waits: only a card gives it.
+    const { boardOf, hasCard } = await load();
+    const marked = filed({ phase: "Build" }, { leads: [lead("a1", { ...needs("question", 5), terminalOnly: true })] });
+    const crownOf = (cards: Card[]) => boardOf(marked, hasCard(cards, marked), NOW).crown;
+    expect(crownOf([])).toBeNull();
+    expect(crownOf([card("elsewhere")])).toBeNull();
+    expect(crownOf([card("a1")])).toMatchObject({ on: "stop" });
   });
 
   test("with_no_card_a_blocked_ticket_on_a_fresh_file_puts_the_crown_on_the_gate_and_otherwise_there_is_none", async () => {

@@ -1,5 +1,5 @@
 import { SplineCurve, Vector2 } from "three";
-import type { House } from "../../../server/types.ts";
+import type { Card, House } from "../../../server/types.ts";
 import { isOldPhase } from "../phase-words.ts";
 import { CHECKS } from "./colours.ts";
 import { openPrs, pressWords, type Words } from "./board-words.ts";
@@ -119,6 +119,12 @@ export function partOf(route: Point[], from: number, to: number): Point[] {
   const total = lens[lens.length - 1];
   return [pointAt(route, lens, from * total), ...route.filter((_, i) => lens[i] > from * total && lens[i] < to * total), pointAt(route, lens, to * total)];
 }
+
+/**
+ * Whether any lead of `house` has a card in `cards`: what `boardOf`'s `carded` is. Only a card gives the crown, so a
+ * character that waits with no card (a terminal-only session's ask) never does.
+ */
+export const hasCard = (cards: Card[], house: House): boolean => cards.some((card) => house.leads.some((l) => l.id === card.lead));
 
 /**
  * The board for `house` at the page's clock `now` (old is judged by it); `carded` is whether any of its characters has a

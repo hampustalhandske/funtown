@@ -51,6 +51,19 @@ describe("alertsOf", () => {
     expect(keys(alertsOf(gone.seen, listOf(["a", "permission", 10]), live))).toEqual(["a/a"]);
   });
 
+  test("marking_an_asking_session_drops_its_entry_without_an_alert_and_unmarking_alerts_once", () => {
+    // Catches an alert or a chime for the mark itself, and no alert when the ask is loud again.
+    const asking = (marked: boolean) => urgencyList(town([house("harbour", [lead("a", { ...needs("permission", 10), ...(marked ? { terminalOnly: true as const } : {}) })])]), NOW);
+    const heard = alertsOf(new Map(), asking(false), live).seen;
+    expect(heard!.get("a/a")).toBe(10);
+    const marking = alertsOf(heard, asking(true), live);
+    expect(marking.alert).toEqual([]);
+    expect(marking.seen!.size).toBe(0);
+    expect(keys(alertsOf(marking.seen, asking(false), live))).toEqual(["a/a"]);
+    // The same ask, still marked, stays quiet round after round.
+    expect(alertsOf(marking.seen, asking(true), live).alert).toEqual([]);
+  });
+
   test("while_lost_nothing_alerts_and_what_was_seen_stays_seen", () => {
     const seen: Heard = new Map([["a/a", 10]]);
     const r = alertsOf(seen, listOf(["b", "permission", 30]), false);

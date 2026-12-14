@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Character, House, Parcel, Town } from "../../server/types.ts";
-import { char, house, lead, parcel, town } from "./fixtures.ts";
+import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
+import { char, dist, house, lead, parcel, town } from "./fixtures.ts";
 import { characterEntries, urgencyList } from "../../web/src/urgency.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { doorOf } from "../../web/src/town/houses.ts";
@@ -119,6 +119,76 @@ describe("urgencyList", () => {
       "/work/gamma#8", // tier 3: one entry for gamma, its oldest red PR
       "limit-old", "limit-new", "/work/gamma#9", "/work/delta#4", "rest-old", "rest-g", "rest-d", // tier 4
     ]);
+  });
+
+  describe("a_terminal_only_session", () => {
+    const marked = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []) => lead(id, { terminalOnly: true, ...over }, subagents);
+    /** Every need of a marked session, a subagent's ask too, with a rate limit and a resting lead beside it, a waiting PR and a loud ask. */
+    const quiet = () =>
+      town([
+        withParcels(house("alpha", [lead("loud", needs("permission", 30)), lead("rest", needs("turn ended", 1)), lead("limit", needs("stuck", 9, { reason: "rate limit" }))]), [parcel(5, { checks: "none" })]),
+        house("beta", [
+          marked("m-perm", needs("permission", 40)),
+          marked("m-quest", needs("question", 20)),
+          marked("m-plan", needs("plan", 10)),
+          marked("m-input", needs("input needed", 25)),
+          marked("m-sub", {}, [char("sub-ask", needs("question", 15, { role: "Explore" }))]),
+          marked("m-rest", needs("turn ended", 2)),
+          marked("m-work", {}),
+          marked("m-stuck", needs("stuck", 12, { reason: "loop: Bash: npm test" })),
+          marked("m-limit", needs("stuck", 8, { reason: "rate limit" })),
+        ]),
+      ]);
+
+    test("has_every_ask_in_tier_4_after_the_waiting_prs_and_before_resting_leads_oldest_first_and_stuck_stays_tier_2", async () => {
+      // Catches a marked ask loud (tier 1), ahead of a waiting PR, behind a resting lead, or a marked stuck one made quiet.
+      const list = urgencyList(quiet(), NOW);
+      expect(list.map((w) => [w.kind === "pr" ? w.key : w.id, w.tier])).toEqual([
+        ["loud", 1], ["m-stuck", 2],
+        ["m-limit", 4], ["limit", 4], // a rate limit is as any (8, 9)
+        ["/work/alpha#5", 4], // the PR that waits for the user
+        ["m-plan", 4], ["sub-ask", 4], ["m-quest", 4], ["m-input", 4], ["m-perm", 4], // marked asks, oldest first (10, 15, 20, 25, 40)
+        ["rest", 4], ["m-rest", 4], // resting leads, as before
+      ]);
+    });
+
+    test("is_in_the_castle_queue_never_so_the_line_and_the_flag_read_nothing_of_it", async () => {
+      const t = quiet();
+      const all = layout(t, urgencyList(t, NOW), NOW, false);
+      const folk = Object.fromEntries(all.filter((p) => p.kind === "lead" || p.kind === "hat").map((p) => [p.id, p.pose]));
+      expect(folk).toMatchObject({ loud: "wait", "m-perm": "rest", "m-quest": "rest", "m-plan": "rest", "m-input": "rest", "m-rest": "rest", "m-work": "inside", "m-stuck": "stuck", "m-limit": "stuck", "sub-ask": "rest" });
+      const flying = Object.fromEntries(all.filter((p) => p.kind === "building").map((p) => [p.cwd, p.flag]));
+      expect(flying).toEqual({ "/work/alpha": true, "/work/beta": false });
+      expect(all.filter((p) => "line" in p && p.line).map((p) => (p as { id: string }).id)).toEqual(["loud"]);
+    });
+
+    test("stands_where_a_resting_lead_would_and_a_stuck_one_sits_on_the_step_with_its_sign", async () => {
+      // The same place as a lead whose turn ended in the same slot, so the doorway's own rules (by the door, clear of the rest) hold for it.
+      const spots = (t: Town) => layout(t, urgencyList(t, NOW), NOW, false).filter((p) => p.kind === "lead").map((p) => [p.id, p.at] as const);
+      const ended = town([house("alpha", [lead("ask", needs("turn ended", 5)), lead("rest", needs("turn ended", 6))])]);
+      const asking = town([house("alpha", [marked("ask", needs("permission", 5)), marked("rest", needs("turn ended", 6))])]);
+      expect(spots(asking)).toEqual(spots(ended));
+      const t = town([house("alpha", [marked("ask", needs("permission", 5)), marked("stuck", needs("stuck", 7, { reason: "loop" }))])]);
+      const all = layout(t, urgencyList(t, NOW), NOW, false);
+      const by = (id: string) => all.find((p) => p.kind === "lead" && p.id === id)!;
+      expect(by("stuck")).toMatchObject({ pose: "stuck", sign: "rocks" });
+      expect(by("ask")).toMatchObject({ pose: "rest", sign: null });
+      expect(dist(by("ask").at, doorOf(all.find((p) => p.kind === "building")!))).toBeLessThan(0.7);
+    });
+
+    test("marking_a_session_that_stands_in_the_line_sends_it_to_the_door_and_the_unmarked_one_stays", async () => {
+      const unmarked = town([house("alpha", [lead("a", needs("permission", 5)), lead("b", needs("permission", 6))])]);
+      const mixedUp = town([house("alpha", [marked("a", needs("permission", 5)), lead("b", needs("permission", 6))])]);
+      const pose = (t: Town) => Object.fromEntries(layout(t, urgencyList(t, NOW), NOW, false).filter((p) => p.kind === "lead").map((p) => [p.id, p.pose]));
+      expect(pose(unmarked)).toEqual({ a: "wait", b: "wait" });
+      expect(pose(mixedUp)).toEqual({ a: "rest", b: "wait" });
+    });
+
+    test("is_a_character_entry_as_before_so_morning_and_space_still_reach_it", async () => {
+      const t = quiet();
+      expect(characterEntries(urgencyList(t, NOW)).map((w) => w.id)).toContain("m-perm");
+      expect(characterEntries(urgencyList(t, NOW)).map((w) => w.id)).toContain("sub-ask");
+    });
   });
 
   test("burning_houses_go_oldest_failure_first_an_unknown_time_last_and_a_handled_fire_is_not_listed", async () => {

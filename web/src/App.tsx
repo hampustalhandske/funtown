@@ -102,18 +102,20 @@ function CharacterRow({
   onSelect: (id: string) => void;
 }) {
   const { name, stage, needs, letter, role, tags } = character;
+  // The session's kind in words: a marked terminal session says terminal-only, whose asks stay in its terminal.
+  const kind = !("kind" in character) ? null : character.kind === "background" ? "background" : (character as Lead).terminalOnly ? "terminal-only" : "terminal";
   return (
     <button
       type="button"
       className={`character ${stage}`}
       data-stage={stage}
-      aria-label={[name, "kind" in character ? character.kind : null, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
+      aria-label={[name, kind, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
       onClick={() => onSelect(character.id)}>
       <span className="avatar" aria-hidden="true">{avatar}</span>
       <span className="body">
         <span className="line">
           <span className="name">{name}</span>
-          {"kind" in character && <span className="kind">{character.kind === "background" ? "background" : "terminal"}</span>}
+          {kind && <span className="kind">{kind}</span>}
           <span className="stage"><StageLabel stage={stage} /></span>
           {worktree && <span className="badge worktree">{worktree}</span>}
           {role && <span className="badge role">{role}</span>}

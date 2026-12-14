@@ -14,7 +14,7 @@ import { interior, type InPlaced } from "./interior.ts";
 import { useLeads, useSeats, useShown } from "./room-memory.ts";
 import { placeWords } from "./lead-places.ts";
 import { linesOf } from "./board-words.ts";
-import { boardOf } from "./trail.ts";
+import { boardOf, hasCard } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
 import { useDeparted } from "./Folk.tsx";
 import { keyOf, layout, type Placed } from "./layout.ts";
@@ -113,11 +113,13 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
   const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
   const walking = walkWords(gait);
+  // A marked session's folk say so after their role: its asks are quiet, which the stage words alone don't explain.
+  const terminalOnly = house.leads.some((l) => l.terminalOnly && (l === character || l.subagents.includes(character))) ? ", terminal-only" : "";
   const station = "station" in p ? [STATION_WORDS[p.station], ...(p.standing ? ["standing"] : [])] : "place" in p && p.kind === "lead" ? [placeWords(p)] : [];
   // A folk inside its house is not on the screen; the list still keeps it, and says so unless it is walking out or in.
   const inside = "pose" in p && p.pose === "inside" && gait === undefined;
   const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : []), ...station].map((w) => `, ${w}`).join("");
-  return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
+  return `${queen}${character.name}, ${house.project}, ${role}${terminalOnly}, ${stageWords(character)}${doing}${where}`;
 }
 
 /** A round icon drawn in ink: `children` are the SVG strokes on a 24-unit grid. */
@@ -308,7 +310,7 @@ export function TownPage() {
   const leads = useLeads(classroom);
   // The board is judged again once a minute, for the file's age, and whenever the house or its cards change.
   const minute = useNow(60_000);
-  const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
+  const carded = classroom !== undefined && hasCard(town?.cards ?? [], classroom);
   const board = useMemo(() => (classroom ? boardOf(classroom, carded, minute) : undefined), [classroom, carded, minute]);
   // What the board shows of it: the old picture while a lead walks to it to draw, the new one inking on after.
   const boardShown = useShown(board, classroom, leads);

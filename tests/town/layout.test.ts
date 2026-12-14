@@ -81,6 +81,25 @@ describe("layout", () => {
     expect(of(all, "hat").find((h) => h.id === "q-sub")!.hat).toBe(hatFor("Plan"));
   });
 
+  test("a_terminal_only_leads_asks_rest_by_its_door_its_subagents_too_and_only_stuck_sits_on_the_step", async () => {
+    // Catches a marked ask left waiting in the line, and a marked stuck one that went quiet with it.
+    const all = place(town([
+      house("alpha", [
+        lead("marked", { ...needs(1), terminalOnly: true }, [
+          char("q-sub", { ...needs(2, { needs: "question" }), role: "Plan" }),
+          char("s-sub", { ...needs(3, { needs: "stuck", reason: "loop" }), role: "implementer" }),
+          char("w-sub", { role: "implementer" }),
+        ]),
+        lead("plain", needs(4)),
+      ], [parcel(7)]),
+    ]));
+    const pose = Object.fromEntries(all.flatMap((p) => (p.kind === "lead" || p.kind === "hat" ? [[p.id, p.pose]] : [])));
+    expect(pose).toEqual({ marked: "rest", "q-sub": "rest", "s-sub": "stuck", "w-sub": "inside", plain: "wait" });
+    expect(of(all, "building")[0].flag).toBe(true); // the plain lead's flag only
+    // Resting at its house, it can bring the finished PR up as any resting lead does.
+    expect(of(all, "parcel")[0].carrier).toBe("character:marked");
+  });
+
   test("the_queue_follows_the_urgency_order_so_swapping_it_swaps_the_spots", async () => {
     const t = town([house("alpha", [lead("old", needs(10))]), house("beta", [lead("new", needs(20))])]);
     const [first, second] = characterEntries(urgencyList(t, 1_000_000));

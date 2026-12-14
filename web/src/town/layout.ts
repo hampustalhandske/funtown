@@ -55,9 +55,13 @@ export const keyOf = (p: Placed | InPlaced): string =>
 export const poseOf = (c: Character): Pose =>
   c.stage === "done" || c.needs === "turn ended" ? "idle" : c.stage === "working" ? "work" : c.needs === "stuck" ? "stuck" : "queue";
 
-/** A character's pose in the town: working or done is inside, a turn ended rests, stuck sits stuck, any other ask waits. */
-const folkPose = (c: Character): FolkPose =>
-  c.stage === "working" || c.stage === "done" ? "inside" : c.needs === "turn ended" ? "rest" : c.needs === "stuck" ? "stuck" : "wait";
+/**
+ * A character's pose in the town: working or done is inside, a turn ended rests, stuck sits stuck, any other ask waits.
+ * `terminalOnly` (its lead is marked terminal-only) leaves its asks in its terminal: it rests by its door instead of waiting
+ * in the line, while a stuck one still sits on the step.
+ */
+const folkPose = (c: Character, terminalOnly = false): FolkPose =>
+  c.stage === "working" || c.stage === "done" ? "inside" : c.needs === "turn ended" ? "rest" : c.needs === "stuck" ? "stuck" : terminalOnly ? "rest" : "wait";
 
 /** A house's lot, the way it faces and its look. */
 type Lot = { at: Spot; facing: number; variant: Variant };
@@ -159,8 +163,8 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
       if (pose === "rest") return count.rest < DOORWAY.rest.room ? porch(lot, count.rest++) : inFront(lot, ...row());
       return doorOf(lot);
     };
-    const put = (kind: "lead" | "hat", c: Character, lead: string) => {
-      const worked = folkPose(c);
+    const put = (kind: "lead" | "hat", c: Character, lead: string, terminalOnly: boolean) => {
+      const worked = folkPose(c, terminalOnly);
       const throws = thrower && c.stage === "working" && kind === "lead";
       if (throws) thrower = false;
       // The yard's workers work in the open; a house's are inside.
@@ -173,8 +177,8 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
       else placed.push(make(spotOf(pose), facing));
     };
     for (const lead of leads) {
-      if (asLeads) put("lead", lead, lead.id);
-      for (const sub of lead.subagents) if (sub.stage !== "done") put("hat", sub, lead.id);
+      if (asLeads) put("lead", lead, lead.id, lead.terminalOnly === true);
+      for (const sub of lead.subagents) if (sub.stage !== "done") put("hat", sub, lead.id, lead.terminalOnly === true);
     }
   };
 
@@ -184,7 +188,8 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
   /** The key of the lead that carries a parcel of `house` up: its first lead (never the steward) unless that one waits in the line or sits stuck. */
   const carrierOf = (house: House): string | null => {
     const first = house.leads.find((l) => l.id !== steward);
-    return first !== undefined && folkPose(first) !== "wait" && folkPose(first) !== "stuck" ? `character:${first.id}` : null;
+    const pose = first && folkPose(first, first.terminalOnly === true);
+    return first !== undefined && pose !== "wait" && pose !== "stuck" ? `character:${first.id}` : null;
   };
 
   const lots: Lot[] = houses.map((h, i) => ({ at: lotOf(i), facing: facingOf(i), variant: variantOf(h.cwd) }));

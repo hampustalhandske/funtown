@@ -64,6 +64,13 @@ describe("iconStateOf", () => {
     expect(iconStateOf(town([resting], listed), null, NOW)).toBe("calm");
   });
 
+  test("a_terminal_only_ask_is_calm_and_a_terminal_only_stuck_one_is_stuck", () => {
+    const quiet = house("alpha", [lead("a", { ...needs("permission", 5), terminalOnly: true })]);
+    const lost = house("beta", [lead("b", { ...needs("stuck", 3, { reason: "loop: Bash: npm test" }), terminalOnly: true })]);
+    expect(iconStateOf(town([quiet], listed), null, NOW)).toBe("calm");
+    expect(iconStateOf(town([quiet, lost], listed), null, NOW)).toBe("stuck");
+  });
+
   test("a_failing_session_list_with_nothing_loud_is_fog", () => {
     expect(iconStateOf(town([house("alpha", [lead("a")])], { listedAt: NOW - 60_000 }), null, NOW)).toBe("fog");
   });
