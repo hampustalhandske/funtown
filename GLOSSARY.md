@@ -90,7 +90,20 @@ showing. It comes back after a server restart.
 _Avoid_: block
 
 **Unshown**:
-An ask of a listed session that never became a card, because no PermissionRequest came for it.
+An ask of a listed session that never became a card, because no PermissionRequest came for it, or that
+was left to its terminal because the session is terminal-only.
+
+**Terminal-only**:
+A terminal session the user keeps to its own terminal: its asks are never cards and never loud, though its
+character still lives in the town and is loud when stuck. Set by the Terminal-only button or by
+`FUNTOWN_TERMINAL_ONLY=1` when the session starts.
+_Avoid_: hidden, muted, ignored
+
+**The 90% count**:
+GOAL.md's test as `npm run count-answers` reads it: the answers given in Funtown, its own terminal for a
+lead included, over every ask of five working days, leaving out asks closed without an answer and
+terminal-only sessions' asks, which it prints beside the share.
+_Avoid_: score, rate
 
 **Answered in the terminal**:
 An answer typed in a dialog, the session's own terminal for a terminal session or Funtown's own for a

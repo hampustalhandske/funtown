@@ -16,3 +16,6 @@ loud.
 - The Desk builds tiers 1, 2 and 4; "What the town knows" adds tier 3, burning houses, to the same
   function.
 - A lead that only finished a turn is resting, last in the list and never loud.
+- A session the user marks terminal-only is the one exception to "asks first": its asks are quiet, in tier
+  4, because the user answers them in its own terminal. When it is stuck it stays in tier 2, since its
+  terminal doesn't call the user.
