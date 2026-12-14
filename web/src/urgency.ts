@@ -4,8 +4,8 @@ import { FIRE_UNDER_FOG, glanceOf, WAITS } from "./glance.ts";
 /** The urgency tier of an entry: 1 asks, 2 stuck, 3 burning houses, 4 quiet. Tiers 1 to 3 are loud; tier 4 never chimes, toasts or notifies. */
 export type Tier = 1 | 2 | 3 | 4;
 
-/** One character waiting for the user: where it is, what it needs, since when and how urgent it is. */
-export type Waiting = { kind: "character"; key: string; lead: string; id: string; project: string; cwd: string; name: string; need: string; since: number; tier: Tier };
+/** One character waiting for the user: where it is, what it needs, since when and how urgent it is; `terminalOnly` when it waits in its own terminal (see `leftToTerminal`). */
+export type Waiting = { kind: "character"; key: string; lead: string; id: string; project: string; cwd: string; name: string; need: string; since: number; tier: Tier; terminalOnly?: true };
 
 /**
  * One PR of a house on the urgency list: a burning house's oldest failed PR (tier 3, `since` the time it failed, or
@@ -29,35 +29,46 @@ export const needOf = (c: Character): string => (c.needs === "stuck" ? `stuck: $
 /** Whether a stuck character is stuck on a rate limit, which stops every session at once. */
 const rateLimited = (c: Character) => c.needs === "stuck" && c.reason === "rate limit";
 
-/** The tier of a needs_you character: a turn ended or a rate limit is quiet (4), other stuck is 2, everything else asks (1). */
-const tierOf = (c: Character): Tier => (c.needs === "turn ended" || rateLimited(c) ? 4 : c.needs === "stuck" ? 2 : 1);
+/**
+ * Whether `c`, whose lead is marked terminal-only or not (`terminalOnly`), waits in its own terminal and not for the user in
+ * Funtown: any wait but stuck, which its terminal won't come and tell.
+ */
+export const leftToTerminal = (c: Character, terminalOnly: boolean): boolean => terminalOnly && c.stage === "needs_you" && c.needs !== "stuck";
+
+/** The tier of a needs_you character: one left to its terminal, a turn ended or a rate limit is quiet (4), other stuck is 2, everything else asks (1). */
+const tierOf = (c: Character, terminalOnly: boolean): Tier =>
+  leftToTerminal(c, terminalOnly) || c.needs === "turn ended" || rateLimited(c) ? 4 : c.needs === "stuck" ? 2 : 1;
 
 /**
  * The place of each kind of entry inside its tier, lower first. Tier 1 puts a card before another ask; tier 4 puts
- * a fire under fog, then a rate limit, then a PR with the Queen's review ready, then another waiting PR, then a
- * resting lead. Tiers 2 and 3 have one place each.
+ * a fire under fog, then a rate limit, then a PR with the Queen's review ready, then another waiting PR, then an
+ * ask of a terminal-only session, then a resting lead. Tiers 2 and 3 have one place each.
  */
-const RANK = { card: 0, ask: 1, stuck: 0, burning: 0, fogFire: 0, rateLimit: 1, readyReview: 2, waitingPr: 3, resting: 4 } as const;
+const RANK = { card: 0, ask: 1, stuck: 0, burning: 0, fogFire: 0, rateLimit: 1, readyReview: 2, waitingPr: 3, terminalAsk: 4, resting: 5 } as const;
 
 /** The place inside its tier of a needs_you character. */
-const rankOf = (c: Character, tier: Tier): number =>
-  tier === 1 ? (c.needs !== undefined && c.needs in CARD_KINDS ? RANK.card : RANK.ask) : tier === 4 ? (rateLimited(c) ? RANK.rateLimit : RANK.resting) : RANK.stuck;
+const rankOf = (c: Character, tier: Tier): number => {
+  if (tier === 1) return c.needs !== undefined && c.needs in CARD_KINDS ? RANK.card : RANK.ask;
+  if (tier !== 4) return RANK.stuck;
+  return rateLimited(c) ? RANK.rateLimit : c.needs === "turn ended" ? RANK.resting : RANK.terminalAsk;
+};
 
-/** Every character (lead or subagent) of `town`, in the town's order, with its house and its lead's id. */
-export function* characters(town: Town | null): Generator<{ c: Character; house: House; lead: string }> {
-  for (const house of town?.houses ?? []) for (const lead of house.leads) for (const c of [lead, ...lead.subagents]) yield { c, house, lead: lead.id };
+/** Every character (lead or subagent) of `town`, in the town's order, with its house, its lead's id and whether that lead is terminal-only. */
+export function* characters(town: Town | null): Generator<{ c: Character; house: House; lead: string; terminalOnly: boolean }> {
+  for (const house of town?.houses ?? [])
+    for (const lead of house.leads) for (const c of [lead, ...lead.subagents]) yield { c, house, lead: lead.id, terminalOnly: lead.terminalOnly === true };
 }
 
 /**
  * Everything of `town` that needs the user, in strict tiers (ADR 0006): 1 asks, 2 stuck, 3 burning houses, 4 quiet
- * (a fire under fog, a rate limit, waiting PRs, resting leads), oldest first within a tier. `now` is the page's clock.
+ * (a fire under fog, a rate limit, waiting PRs, asks of terminal-only sessions, resting leads), oldest first within a tier. `now` is the page's clock.
  */
 export function urgencyList(town: Town | null, now: number): Entry[] {
   const list: { w: Entry; rank: number }[] = [];
-  for (const { c, house, lead } of characters(town)) {
+  for (const { c, house, lead, terminalOnly } of characters(town)) {
     if (c.stage !== "needs_you") continue;
-    const tier = tierOf(c);
-    const w: Waiting = { kind: "character", key: `${lead}/${c.id}`, lead, id: c.id, project: house.project, cwd: house.cwd, name: c.name, need: needOf(c), since: c.since ?? Infinity, tier };
+    const tier = tierOf(c, terminalOnly);
+    const w: Waiting = { kind: "character", key: `${lead}/${c.id}`, lead, id: c.id, project: house.project, cwd: house.cwd, name: c.name, need: needOf(c), since: c.since ?? Infinity, tier, ...(leftToTerminal(c, terminalOnly) ? { terminalOnly: true } : {}) };
     list.push({ w, rank: rankOf(c, tier) });
   }
   for (const house of town?.houses ?? []) {

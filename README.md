@@ -115,6 +115,30 @@ to `~/.funtown/answers.jsonl`: when it was asked and closed, where it was answer
 in a terminal, elsewhere, dropped when its hook ended unanswered, or never shown because Claude Code sent
 no permission request for it), with its kind, how serious it was and whether you asked the Queen for her word.
 
+## Terminal-only sessions
+
+A terminal session you answer in its own terminal can be marked terminal-only, so its asks stay there: no card, no
+chime, no alert. The "Terminal-only" button on a session's panel and cards sets the mark. To start a session marked,
+set `FUNTOWN_TERMINAL_ONLY=1` in its environment (only exactly `1` counts); an alias does it, and Funtown writes
+nothing into your shell setup:
+
+    alias claude-quiet='FUNTOWN_TERMINAL_ONLY=1 claude'
+
+The mark is set when the session starts or resumes with the variable, also over a button's off from before. Any other
+event with it marks a session that has neither a mark nor an off, so a button's off holds for the rest of that start.
+It does nothing on a background session (a lead, a run, the Queen).
+
+## The 90% count
+
+    npm run count-answers
+    npm run count-answers -- --from 2026-12-08
+
+Reads `~/.funtown/answers.jsonl` and prints how often an ask was answered in Funtown (its own terminal for a
+background session included) rather than in a terminal session or elsewhere, over the five latest days with an ask;
+`--from` starts the five days at that date. Asks closed without an answer and asks of terminal-only sessions are
+left out of the share and printed beside it, as are lines it can't read. It writes and sends nothing and needs no
+server.
+
 ## Development
 
     npm test

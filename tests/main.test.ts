@@ -245,3 +245,28 @@ it("the_recipes_file_is_under_funtown_in_the_home_it_runs_with_by_default", asyn
 it("FUNTOWN_RECIPES_names_the_recipes_file_instead", async () => {
   expect(await mainRecipes(() => join(realDir(), "mine.json"), true)).toEqual(["From file"]);
 }, 15_000);
+
+/** Starts main with HOME a temp folder holding the added project, lists terminal session s1 there, marks it through the route and returns the marks file `file(home)` names (named by FUNTOWN_TERMINAL_ONLY_MARKS when `named`). */
+async function mainMarks(file: (home: string) => string, named: boolean) {
+  const m = mainEnv();
+  const project = realDir();
+  mkdirSync(join(m.home, ".funtown"), { recursive: true });
+  writeFileSync(join(m.home, ".funtown", "projects.json"), JSON.stringify([project]));
+  m.fake.list([listed("s1", project)]);
+  const path = file(m.home);
+  const main = startMain(MAIN, named ? { ...m.env, FUNTOWN_TERMINAL_ONLY_MARKS: path } : m.env);
+  await main.running();
+  await townWhere(main.url(), (t) => houseAt(t, project)?.leads.length === 1);
+  expect((await postPage({ url: main.url() }, "/sessions/terminal-only", { session: "s1", on: true })).status).toBe(204);
+  return path;
+}
+
+it("the_terminal_only_marks_file_is_under_funtown_in_the_home_it_runs_with_by_default", async () => {
+  const path = await mainMarks((home) => join(home, ".funtown", "terminal-only-marks.json"), false);
+  expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).sessions)).toEqual(["s1"]);
+}, 15_000);
+
+it("FUNTOWN_TERMINAL_ONLY_MARKS_names_the_marks_file_instead", async () => {
+  const path = await mainMarks(() => join(realDir(), "mine.json"), true);
+  expect(Object.keys(JSON.parse(readFileSync(path, "utf8")).sessions)).toEqual(["s1"]);
+}, 15_000);

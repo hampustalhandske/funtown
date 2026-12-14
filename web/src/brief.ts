@@ -43,12 +43,14 @@ export const shownLabel = (label: string) => (label.endsWith(RECOMMENDED) ? labe
 /**
  * The foot of a card something else closed, from the State's `closed` entry: its words, whether the box is green (an
  * answer was given somewhere) or plain (nothing was answered), and, for a card of several questions, each one's answer
- * (undefined for one the entry has none for) to be listed under the words. `where` is the terminal session's app, or
+ * (undefined for one the entry has none for) to be listed under the words. A card the mark closed is plain too: it says the
+ * answer is given in the terminal, where the dialog still waits. `where` is the terminal session's app, or
  * "the terminal" for an app Funtown doesn't know; absent for a lead, a run or the Queen. With `unheard` (this page sent an
  * answer and got no reply) a close in Funtown isn't put on another page. Answers show without " (Recommended)".
  */
 export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["kind"], questions: { question: string }[], where?: string, unheard = false): { words: string; green: boolean; answers?: (string | undefined)[] } {
   const at = where ? ` in ${where}` : "";
+  if (closed.by === "terminal-only") return { words: `Left to ${where ?? "the terminal"}: its answer is given there.`, green: false };
   if (closed.by === "funtown") return { words: unheard ? "Answered in Funtown." : "Answered on another Funtown page.", green: true };
   if (closed.by === "dropped") {
     return { words: kind === "permission" ? `Closed${at}, not allowed (No, Esc, or the session ended).` : `Closed${at} without an answer (Esc, or the session ended).`, green: false };
@@ -60,8 +62,9 @@ export function closedFoot(closed: Pick<Closed, "by" | "answers">, kind: Card["k
   return questions.length === 1 ? { words: `${head}: ${given[0]}`, green: true } : { words: `${head}:`, green: true, answers };
 }
 
-/** The closed foot's added line when the user's own answer was on its way: that it was not sent, and what came first; `by` and `where` as for `closedFoot`. */
+/** The closed foot's added line when the user's own answer was on its way: that it was not sent, and why (what came first, or the terminal-only mark); `by` and `where` as for `closedFoot`. */
 export function unsentWords(by: Closed["by"], where?: string): string {
+  if (by === "terminal-only") return "Your answer here was not sent: the session is terminal-only now.";
   const first = by === "dropped" ? "the dialog closed first" : by === "terminal" && where ? "the terminal's came first" : "another came first";
   return `Your answer here was not sent: ${first}.`;
 }

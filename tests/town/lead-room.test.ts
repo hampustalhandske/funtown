@@ -5,7 +5,7 @@ import { BOARD_EDGE } from "../../web/src/town/lead-draw.ts";
 import { leadPlaceAt, leadsAfter, placeWords, sitsAt } from "../../web/src/town/lead-places.ts";
 import { DESK_BEHIND, SEAT, deskSpots, roomParts, stoolSpots } from "../../web/src/town/room.ts";
 import { colourFor } from "../../web/src/town/kit/palette.ts";
-import { house, lead } from "./fixtures.ts";
+import { char, house, lead } from "./fixtures.ts";
 
 const RESTING = { stage: "needs_you", needs: "turn ended", since: 5 } as const;
 const STUCK = { stage: "needs_you", needs: "stuck", reason: "rate limit", since: 5 } as const;
@@ -32,6 +32,20 @@ describe("interior, for leads", () => {
     const [a1, a2] = leadsOf(room(lead("a1", { ...STUCK, plan: true }), lead("a2", { ...RESTING })));
     expect([a1.pose, a2.pose]).toEqual(["stuck", "idle"]);
     expect(a1.colour).toBe(colourFor("alpha"));
+  });
+});
+
+describe("interior, for a terminal-only lead", () => {
+  test("its_places_and_its_subagents_are_the_same_as_an_unmarked_one_when_it_asks_or_is_stuck", () => {
+    // The room does not change for a marked session: only the town's quiet and the list's words do.
+    const kinds = [{ stage: "needs_you", needs: "question", since: 5 }, STUCK, RESTING, { stage: "working" }] as const;
+    for (const over of kinds) {
+      const sub = char("s1", { stage: "needs_you", needs: "plan", since: 6, role: "Plan" });
+      const plain = house("alpha", [lead("a1", { ...over }, [sub]), lead("a2")]);
+      const marked = house("alpha", [lead("a1", { ...over, terminalOnly: true }, [sub]), lead("a2")]);
+      const places = (h: typeof plain) => interior(h, new Map(), leadsAfter(new Map(), h, 0));
+      expect(places(marked)).toEqual(places(plain));
+    }
   });
 });
 

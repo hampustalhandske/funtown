@@ -261,3 +261,63 @@ test("a_resting_lead_stays_at_its_house_in_the_town_and_raises_no_toast_while_an
   await expect(page.getByRole("status").getByText("rester needs you")).toHaveCount(0);
   expect(await popups(page)).toEqual([{ title: "asker needs you", body: "alpha: permission" }]);
 });
+
+test("a_terminal_only_ask_is_a_grey_row_that_says_terminal_only_with_its_need_and_the_town_list_says_it_after_the_role_and_space_opens_it", async ({ page }) => {
+  // Catches a marked ask drawn as loud, the word "terminal" on its row, and the town's list missing the word.
+  const asking = (over: Record<string, unknown> = {}) => waiting("s1", "lead-1", NOW - 60_000, { needs: "question", terminalOnly: true, ...over });
+  const stream = await open(page, town([house("alpha", [lead({ terminalOnly: true })]), house("beta", [lead({ id: "s2", name: "lead-2" })])]));
+  await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  // Only a change alerts: both ask once the page is up.
+  stream.send(town([house("alpha", [asking()]), house("beta", [waiting("s2", "lead-2", NOW + 10, { needs: "permission" })])]));
+  await expect(rows(page)).toHaveCount(2);
+  // The loud ask comes first and the marked one after it, in grey with its need.
+  const style = (row: number) =>
+    rows(page).nth(row).evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el.querySelector(".need")!).color }));
+  const [loud, quiet] = [await style(0), await style(1)];
+  expect(await rows(page).nth(0).innerText()).toMatch(/lead-2/);
+  expect(await rows(page).nth(1).innerText()).toMatch(/lead-1[\s\S]*question/);
+  expect(quiet.size).toBeLessThan(loud.size);
+  expect(quiet.colour).not.toBe(loud.colour);
+  expect(await rows(page).nth(1).innerText()).toMatch(/terminal-only/);
+  expect(await rows(page).nth(0).innerText()).not.toMatch(/terminal-only/);
+  // The house's own row says terminal-only where it says terminal, and keeps the need.
+  const row = page.getByRole("button", { name: /^lead-1, terminal-only, / });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("terminal-only");
+  await expect(row).toContainText("waiting in its terminal: question");
+  await expect(page.getByRole("button", { name: /^lead-2, terminal, / })).toBeVisible();
+  // Only the loud ask's house and row are marked as needing me.
+  const section = (project: string) => page.locator(`section.house[aria-label="${project}"]`);
+  await expect(section("alpha")).not.toHaveClass(/needs_you/);
+  await expect(section("beta")).toHaveClass(/needs_you/);
+  await expect(row).not.toHaveClass(/needs_you/);
+  // Only the loud ask chimed and toasted.
+  await expect(page.getByRole("status").getByText("lead-2 needs you")).toBeVisible();
+  await expect(page.getByRole("status").getByText("lead-1 needs you")).toHaveCount(0);
+  expect(await popups(page)).toEqual([{ title: "lead-2 needs you", body: "beta: permission" }]);
+
+  // With only the marked ask left, Space reaches it.
+  stream.send(town([house("alpha", [asking()])]));
+  await page.reload();
+  await expect(rows(page)).toHaveCount(1);
+  await page.keyboard.press("Space");
+  await expect(panel(page, "lead-1")).toContainText("waiting in its terminal: question");
+  await expect(panel(page, "lead-1").locator(".dot").first()).toHaveClass(/quiet/);
+
+  // Stuck is as loud as any, and an unmarked resting lead looks as it always did.
+  stream.send(town([
+    house("alpha", [asking({ needs: "stuck", reason: "loop" })]),
+    house("beta", [waiting("s2", "lead-2", NOW, { needs: "turn ended" })]),
+  ]));
+  await expect(panel(page, "lead-1")).toContainText("waiting for you: stuck");
+  for (const [project, name] of [["alpha", "lead-1"], ["beta", "lead-2"]]) {
+    await expect(section(project)).toHaveClass(/needs_you/);
+    await expect(section(project).locator(".character").filter({ hasText: name })).toHaveClass(/needs_you/);
+  }
+
+  // The town's hidden list adds the word after the role and keeps the need.
+  stream.send(town([house("alpha", [asking()])]));
+  await page.goto("/");
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "Town" }).getByRole("button", { name: /^lead-1, alpha, lead, terminal-only, needs you: question/ })).toBeVisible();
+});

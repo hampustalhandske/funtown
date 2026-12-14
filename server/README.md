@@ -39,11 +39,37 @@ every 2 s, and the card comes back with its first time (and, while the server st
 event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
 started by an older hold script doesn't re-post, so install with no card up.
 
+An open ask, with a card or not, gives its character one need and one `since` in every State, and `town.ts` keeps it: the
+first of the ask's two PermissionRequest posts (`/events` and `/hold`, in either order, each with its own time a few ms
+apart) opens it, and `since` stays that post's time. While it is open, the Notification `permission_prompt` that Claude
+Code sends about 6 s into any dialog, the list's `waiting`, a late PreToolUse of the same call and another call's
+PostToolUse change nothing a State shows; they set the need only when no ask is open. It ends by the same rule as a card
+(`endsAsk` in `tool-calls.ts`), in the frame its card is answered, or when the list says `idle` or, for the lead's own ask,
+`busy`, which it never says while a lead's dialog shows. A hook that ended and an ask left to its terminal end nothing: the
+dialog may still be open. The same call asked again after its end, or over 2 s later, is a new ask with a new `since`. The
+asks are laid over the characters when the State is built (`withAsks`), so a lead's own stage goes on underneath: a
+subagent's ask, carded or not, shows on the subagent alone, and on its lead only while no hook has named the subagent.
+
+The list can see a dialog some ms before its hook's post. So when it says `waiting` and no ask is known, the lead shows it
+(`input needed`, or the list's own words) only at the next poll that still says so, with `since` the first one's time.
+
+A terminal-only session's asks stay in its terminal: its `/hold` gets 204 at once, for every kind and for its subagents,
+and never shows as a card. The order is the listing, the mark, the cards: a poll lists the sessions, then settles the
+holds that waited for it (a terminal-only session's gets its 204, any other becomes a card), then sends the State. Turning
+the mark on (`setTerminalOnly` in `app.ts`, the one way to do it whoever marks) sets the mark first and then closes the
+session's open cards with 204 in one frame (`leaveToTerminal`), so no State has the ask loud with no card. Their dialogs
+stay. Turning it off cards the next ask. `tool-calls.ts` remembers each let-go ask until its session leaves the list, so
+a PreToolUse that comes after it, or a re-post of its hold, adds no second line and no card, also once the mark is off.
+A call is forgotten with its hold, so an ask left by Esc, whose call gets no PostToolUse, never takes the card of the same
+ask made again; the waiting line keeps the call's id for a re-post.
+It remembers a card closed with no PreToolUse seen in the same way, for a PreToolUse that comes late; a re-post of that one
+is a card.
+
 The State's `closed` lists the shown cards that closed in the last 60 s, oldest first, so a pane that showed a card can say
 what became of it: `card` (its id), `by`, `at` (the closing event's own time, or with no event when the server closed it;
 the next ask's hook can start before the server handles the event, and the page tells by `at` which came later) and, for
 a question closed by its own PostToolUse, `answers` (the string answers whose key is one of the card's question texts). It is written where the card leaves: `/answer` (`funtown`), the
-session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`) and a
+session's PostToolUse or a moved-on event (`terminal` or `elsewhere`), the session leaving the list (`elsewhere`), its session being marked (`terminal-only`, no `answers`) and a
 hook whose request ended (`dropped`). The entry and the card's leaving share one State frame; an entry ends after 60 s
 with a frame of its own, or at once when a hold takes the card's id over (a re-post). A hook that ended is `dropped`
 here at once and stays so, because Esc is not yet known to be Esc: the answers log waits up to 60 s for the session's
@@ -55,7 +81,35 @@ nothing in `answers.jsonl` changes.
 `session` (`terminal` or `background`), `by` and `reason`. `by` is `funtown`, `terminal` (also `esc then prompt`: the
 hook ended unanswered and the session's next prompt came within 60 s after it ended), `elsewhere`, `dropped` (`time limit` after 24 h)
 or `unshown`, an ask whose PermissionRequest never came before its PostToolUse or a moved-on event, so a gap stays
-visible. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
+visible. An ask left to the terminal of a terminal-only session is `unshown` with the `reason` `terminal-only`, the card's
+severity and whether the Queen's word was asked, `at` when it was let go; so is one whose session was terminal-only at any
+time since its PreToolUse and whose PermissionRequest never came. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
+
+## The count
+
+`npm run count-answers` (`count-answers.ts`) reads the answers log (`FUNTOWN_ANSWERS`, default `~/.funtown/answers.jsonl`)
+and prints how GOAL.md's 90% test stands; it writes nothing, sends nothing and needs no server. Funtown's answers (`funtown`,
+and `terminal` on a background session or a line with no `session`) over Funtown's plus the misses (`terminal` on a terminal
+session, `elsewhere`, `unshown` with a reason other than `terminal-only`), cut to one decimal and never rounded up, over the
+five latest local days with an ask, or with `--from <yyyy-mm-dd>` the first five from that day on. `dropped` and `unshown`
+with `terminal-only` are left out and printed beside, and so are lines it can't read or whose `by` it doesn't know. Its tests
+(`tests/count-answers.test.ts`) call `count`, `report` and `run` directly.
+
+## Terminal-only marks
+
+`marks.ts` keeps which terminal sessions the user marked terminal-only, and which they turned off, in
+`~/.funtown/terminal-only-marks.json` (`FUNTOWN_TERMINAL_ONLY_MARKS`). `app.ts` reads it once at start, hands the
+poll's list of sessions to `marks.listed` (a session with an entry that left the list gets its time moved to then, and a listed one whose time is over a day
+old to now), and sets a mark through `POST /sessions/terminal-only { session, on }` (page token and Origin; 404 unless the session is a
+listed terminal session, 500 with the reason when the file can't be written). The State carries `terminalOnly: true` on a
+marked terminal lead. Each write replaces the whole file and drops entries over 30 days old whose session isn't listed.
+
+`createVariable` (also in `marks.ts`) is the rule for `FUNTOWN_TERMINAL_ONLY=1`. `app.ts` calls `variable.see` on every
+`/events` and `/hold` body, before the town, the holds and the tool calls see it, so the mark counts for that event; it
+marks a listed terminal session on a SessionStart of source `startup` or `resume` (over an off too) or when the session has
+neither a mark nor an off. A field from a session not listed yet is kept until `unlistedMs` after the last one, with whether a start came with it,
+and `variable.listed` decides it at the poll, after `marks.listed` and before `holds.refresh`; a background session's is
+forgotten.
 
 ## Jump
 

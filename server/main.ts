@@ -48,6 +48,7 @@ try {
     avatar: process.env.FUNTOWN_AVATAR ?? join(homedir(), ".funtown", "avatar.json"),
     recorder: process.env.FUNTOWN_RECORDER ?? join(homedir(), ".funtown", "recorder.jsonl"),
     recipes: process.env.FUNTOWN_RECIPES ?? join(homedir(), ".funtown", "recipes.json"),
+    terminalOnlyMarks: process.env.FUNTOWN_TERMINAL_ONLY_MARKS ?? join(homedir(), ".funtown", "terminal-only-marks.json"),
     shell: process.env.SHELL || "/bin/zsh",
     statusLine: process.env.FUNTOWN_STATUSLINE,
   });

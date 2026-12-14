@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Character, House, Station, Town } from "../../../server/types.ts";
-import { AddProject, checkWords, houseState, Panel, post, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
+import { AddProject, checkWords, houseState, Panel, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
 import { keepApp } from "../app-query.ts";
 import { fogLabel, glanceOf } from "../glance.ts";
 import { KeySheet } from "../KeySheet.tsx";
@@ -9,6 +9,7 @@ import { MorningButton } from "../Morning.tsx";
 import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { WhatNext } from "../WhatNext.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
+import { post } from "../post.ts";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
 import { useLeads, useSeats, useShown } from "./room-memory.ts";
@@ -113,11 +114,13 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
   const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
   const walking = walkWords(gait);
+  // A marked session's folk say so after their role: its asks are quiet, which the stage words alone don't explain.
+  const terminalOnly = house.leads.some((l) => l.terminalOnly && (l === character || l.subagents.includes(character))) ? ", terminal-only" : "";
   const station = "station" in p ? [STATION_WORDS[p.station], ...(p.standing ? ["standing"] : [])] : "place" in p && p.kind === "lead" ? [placeWords(p)] : [];
   // A folk inside its house is not on the screen; the list still keeps it, and says so unless it is walking out or in.
   const inside = "pose" in p && p.pose === "inside" && gait === undefined;
   const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : []), ...station].map((w) => `, ${w}`).join("");
-  return `${queen}${character.name}, ${house.project}, ${role}, ${stageWords(character)}${doing}${where}`;
+  return `${queen}${character.name}, ${house.project}, ${role}${terminalOnly}, ${stageWords(character)}${doing}${where}`;
 }
 
 /** A round icon drawn in ink: `children` are the SVG strokes on a 24-unit grid. */

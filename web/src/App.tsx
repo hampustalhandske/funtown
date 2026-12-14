@@ -7,12 +7,14 @@ import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
-import { urgencyList, type Entry } from "./urgency.ts";
+import { leftToTerminal, urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
+import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
+import { post, type Failure } from "./post.ts";
 import { funtownToken } from "./token.ts";
 import { useJump } from "./jump.ts";
 import { SwitchButton } from "./Switch.tsx";
@@ -30,15 +32,18 @@ const STAGE_LABEL: Record<Stage, string> = {
   done: "done",
 };
 
-/** A coloured dot (CSS) followed by the stage's word; the colour never carries the meaning alone. */
-function StageLabel({ stage }: { stage: Stage }) {
+/** A coloured dot (CSS), grey when `quiet`, followed by the stage's word; the colour never carries the meaning alone. */
+function StageLabel({ stage, quiet }: { stage: Stage; quiet: boolean }) {
   return (
     <>
-      <span className="dot" data-stage={stage} aria-hidden="true" />
+      <span className={`dot${quiet ? " quiet" : ""}`} data-stage={stage} aria-hidden="true" />
       {STAGE_LABEL[stage]}
     </>
   );
 }
+
+/** What a needs_you character waits for, and where: for you, or with `quiet` (see `leftToTerminal`) in its own terminal. */
+const waitWords = (needs: string, quiet: boolean) => `${quiet ? "waiting in its terminal" : "waiting for you"}: ${needs}`;
 
 const OPENING_TIMEOUT_MS = 30_000;
 
@@ -93,34 +98,40 @@ function CharacterRow({
   character,
   avatar,
   worktree,
+  terminalOnly,
   onSelect,
 }: {
   character: Character;
   avatar: string;
+  /** Whether its lead is marked terminal-only: its asks are then grey, as the quiet things are. */
+  terminalOnly: boolean;
   /** The last part of the folder a run works in, when that is not its house's folder. */
   worktree?: string;
   onSelect: (id: string) => void;
 }) {
   const { name, stage, needs, letter, role, tags } = character;
+  // The session's kind in words: a marked terminal session says terminal-only, whose asks stay in its terminal.
+  const kind = !("kind" in character) ? null : character.kind === "background" ? "background" : terminalOnly ? "terminal-only" : "terminal";
+  const quiet = leftToTerminal(character, terminalOnly);
   return (
     <button
       type="button"
-      className={`character ${stage}`}
+      className={`character ${quiet ? "quiet" : stage}`}
       data-stage={stage}
-      aria-label={[name, "kind" in character ? character.kind : null, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
+      aria-label={[name, kind, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
       onClick={() => onSelect(character.id)}>
       <span className="avatar" aria-hidden="true">{avatar}</span>
       <span className="body">
         <span className="line">
           <span className="name">{name}</span>
-          {"kind" in character && <span className="kind">{character.kind === "background" ? "background" : "terminal"}</span>}
-          <span className="stage"><StageLabel stage={stage} /></span>
+          {kind && <span className="kind">{kind}</span>}
+          <span className="stage"><StageLabel stage={stage} quiet={quiet} /></span>
           {worktree && <span className="badge worktree">{worktree}</span>}
           {role && <span className="badge role">{role}</span>}
           {tags?.map((tag) => <span key={tag} className="badge tag">{tag}</span>)}
           {letter !== undefined && <span className="mail" role="img" aria-label="has a letter">✉</span>}
         </span>
-        {stage === "needs_you" && needs && <span className="activity">waiting for you: {needs}</span>}
+        {stage === "needs_you" && needs && <span className="activity">{waitWords(needs, quiet)}</span>}
         <Overlaps overlaps={(character as Partial<Lead>).overlaps} />
       </span>
     </button>
@@ -256,11 +267,11 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
 }) {
   const subagentOf = (card: Card) => lead.subagents.find((s) => s.id === card.agent);
   const mine = cards.filter((card) => card.lead === lead.id && (only === undefined || (subagentOf(card)?.id ?? lead.id) === only));
-  // Ids of cards this list sent an answer for, whose note shows once the card is no longer in `mine`.
-  const [sent, setSent] = useState<string[]>([]);
-  const [kept, drop] = useKeptCards(mine, pane ? closed : undefined, sent);
-  const dropNote = useCallback((id: string) => setSent((ids) => ids.filter((x) => x !== id)), []);
-  const notes = sent.filter((id) => !mine.some((card) => card.id === id));
+  // Cards this list sent an answer for, whose note shows once the card is no longer in `mine`.
+  const [sent, setSent] = useState<Card[]>([]);
+  const [kept, drop] = useKeptCards(mine, pane ? closed : undefined, sent.map((card) => card.id));
+  const dropNote = useCallback((id: string) => setSent((cards) => cards.filter((card) => card.id !== id)), []);
+  const notes = sent.filter(({ id }) => !mine.some((card) => card.id === id));
   // Open cards count for the keys: a closed card stays dimmed in its place and takes none but D, when it is alone.
   const several = pane && mine.length > 1;
   const keyLine = useKeyLine();
@@ -282,17 +293,17 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
     }
     const facts = {
       asker, under: asker === lead ? undefined : lead.name, project: house.project, phase: house.phase,
-      alsoIn: lead.terminal === undefined ? undefined : { terminal: lead.terminal, folder: lead.cwd.slice(lead.cwd.lastIndexOf("/") + 1) },
+      alsoIn: lead.terminal === undefined ? undefined : { terminal: lead.terminal, folder: lead.cwd.slice(lead.cwd.lastIndexOf("/") + 1), terminalOnly: lead.terminalOnly === true },
     };
     const alone = entry ? mine.length === 0 && kept.length === 1 : mine.length === 1;
     return (
       <AnswerCard
         key={card.id} card={card} facts={facts} closed={entry} keys={pane && alone} steward={steward} onLetter={() => onLetter(asker.id)}
-        onSent={(sentCard) => { setSent((ids) => [...ids, sentCard.id]); drop(sentCard.id); }} onNext={onNext} onClose={onClose}
+        onSent={(sentCard) => { setSent((cards) => [...cards, sentCard]); drop(sentCard.id); }} onNext={onNext} onClose={onClose}
       />
     );
   });
-  const afterwards = notes.map((id) => <SentNote key={id} terminal={lead.terminal} onDone={() => dropNote(id)} />);
+  const afterwards = notes.map(({ id, agent }) => <SentNote key={id} terminal={agent === null ? lead.terminal : undefined} onDone={() => dropNote(id)} />);
   // The key line's slot is there with no line in it, so the cards keep their place, and with it their state, as it comes and goes.
   return <>{several && <KeyLine text={keyLine.text} />}{list}{afterwards}</>;
 }
@@ -303,12 +314,12 @@ type Open = { lead: string; id: string } | null;
 function LeadItem({ lead, house, cards, steward, open, onSelect }: { lead: Lead; house: House; cards: Card[]; steward?: Lead; open: Open; onSelect: Select }) {
   return (
     <li className="lead">
-      <CharacterRow character={lead} avatar="🧑‍💻" worktree={lead.cwd !== house.cwd ? lead.cwd.split("/").pop() : undefined} onSelect={(id) => onSelect(lead.id, id)} />
+      <CharacterRow character={lead} avatar="🧑‍💻" worktree={lead.cwd !== house.cwd ? lead.cwd.split("/").pop() : undefined} terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
       {lead.subagents.length > 0 && (
         <ul className="subagents" aria-label={`${lead.name} subagents`}>
           {lead.subagents.map((sub) => (
             <li key={sub.id}>
-              <CharacterRow character={sub} avatar="🤖" onSelect={(id) => onSelect(lead.id, id)} />
+              <CharacterRow character={sub} avatar="🤖" terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
             </li>
           ))}
         </ul>
@@ -316,25 +327,6 @@ function LeadItem({ lead, house, cards, steward, open, onSelect }: { lead: Lead;
       <Cards lead={lead} house={house} cards={cards} steward={steward} inPane={open?.lead === lead.id ? open.id : undefined} onLetter={(id) => onSelect(lead.id, id)} />
     </li>
   );
-}
-
-/** Why a request failed: the text to show, and the HTTP status (0 when the server was not reached). */
-type Failure = { message: string; status: number };
-
-/** POSTs JSON with the page token; gives null on one of `ok`, else the failure. */
-export async function post(path: string, body: unknown, ok: number[]): Promise<Failure | null> {
-  try {
-    const reply = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-funtown-token": funtownToken() },
-      body: JSON.stringify(body),
-    });
-    return ok.includes(reply.status)
-      ? null
-      : { message: (await reply.text()) || `Request failed (${reply.status}).`, status: reply.status };
-  } catch {
-    return { message: "Couldn't reach Funtown.", status: 0 };
-  }
 }
 
 /** Asks the user, then removes `house` from Funtown; gives the failure, or null once removed or when the user says no. */
@@ -414,7 +406,7 @@ function HouseCard({
     setFailed(false);
     setError((await removeProject(house))?.message ?? null);
   }
-  const needsYou = house.leads.some((lead) => lead.stage === "needs_you");
+  const needsYou = house.leads.some((lead) => [lead, ...lead.subagents].some((c) => c.stage === "needs_you" && !leftToTerminal(c, lead.terminalOnly === true)));
   const glance = glanceOf(house, now);
   const fire = fireWord(glance);
   const { phase } = house;
@@ -558,6 +550,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
     else onClose();
   }
 
+  const marked = lead.terminalOnly === true;
+  const quiet = leftToTerminal(character, marked);
   // A shown terminal opens the terminal sheet: the panel's lines in a column on the left, the terminal beside it.
   const sheet = background && terminal;
   // A terminal lead's one act here is the jump, a background lead's is Close session.
@@ -571,8 +565,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
         {/* the lines scroll above the buttons, which stay at the column's bottom */}
         <div className="lines">
           <h2>{character.name}</h2>
-          <p><StageLabel stage={character.stage} /></p>
-          {character.stage === "needs_you" && character.needs && <p>waiting for you: {character.needs}</p>}
+          <p><StageLabel stage={character.stage} quiet={quiet} /></p>
+          {character.stage === "needs_you" && character.needs && <p>{waitWords(character.needs, quiet)}</p>}
           {(character.role || character.tags?.length) && (
             <p>
               {character.role && <span className="badge role">{character.role}</span>}
@@ -586,7 +580,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
             <ul aria-label="Subagents">
               {lead.subagents.map((sub) => (
                 <li key={sub.id}>
-                  {sub.name} <StageLabel stage={sub.stage} />
+                  {sub.name} <StageLabel stage={sub.stage} quiet={leftToTerminal(sub, marked)} />
                 </li>
               ))}
             </ul>
@@ -613,9 +607,12 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
             <p className="hint">press ← or type /bg in its terminal to open it here</p>
           )}
           {lead.kind === "terminal" && (
-            <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
-              Go to terminal
-            </button>
+            <div className="go-row">
+              <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
+                Go to terminal
+              </button>
+              <TerminalOnlyButton session={lead.id} on={marked} />
+            </div>
           )}
         </div>
         {/* Close session stops the session, so the client's exit after it says nothing */}

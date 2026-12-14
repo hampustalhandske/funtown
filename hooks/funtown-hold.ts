@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 import { parseObject } from "../server/json.ts";
+import { terminalOnly } from "./terminal-only.ts";
 
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
@@ -45,7 +46,8 @@ function post(body: string): Promise<{ status: number; text: string }> {
 let step = "read event";
 try {
   const event = parseObject(readFileSync(0, "utf8"));
-  event.funtown = { at: Date.now() };
+  // The event hook can lose its post, so the variable travels with the hold too.
+  event.funtown = { at: Date.now(), ...terminalOnly() };
   step = "post /hold";
   const body = JSON.stringify(event);
   let reached = false;

@@ -448,6 +448,21 @@ describe("the answer log: an ask that was never carded", () => {
     expect(s.lines().map((l) => l.by)).toEqual(["funtown", "funtown"]);
   });
 
+  it.each(["esc", "answer"])("a_pretooluse_that_comes_after_its_card_closed_by_%s_adds_no_second_line", async (how) => {
+    const s = await room({ promptMs: 150 });
+    const now = Date.now();
+    const a = await held(s, question(now));
+    if (how === "esc") a.abort();
+    else expect((await answer(s, { card: a.card.id, decision: "allow", answers: { "Which db?": "SQLite" } })).status).toBe(204);
+    await cardsWhere(s.url, (c) => c.length === 0);
+    const { tool_name, tool_input } = question(now) as Json;
+    await post(s.url, ev("PreToolUse", now + 5, { tool_name, tool_input, tool_use_id: "late" }, BG));
+    await post(s.url, ev("PostToolUse", now + 50, { tool_name, tool_input, tool_use_id: "late" }, BG));
+    await post(s.url, ev("Stop", now + 60, {}, BG));
+    await sleep(400);
+    expect(s.lines()).toEqual([expect.objectContaining({ asked: now, by: how === "esc" ? "dropped" : "funtown" })]);
+  });
+
   it("a_bash_pretooluse_logs_nothing", async () => {
     const s = await room();
     await post(s.url, pre(100, "a", "Bash", { command: "ls" }));

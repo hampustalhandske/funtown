@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach } from "vitest";
 import WebSocket from "ws";
+import { readFrames } from "../app/stream.ts";
 import { startServer } from "../server/app.ts";
 import { FakeClaude } from "./fake-claude.ts";
 import { freePort } from "./ports.ts";
@@ -212,6 +213,24 @@ export function connectPage(url: string): void {
   fetch(`${url}/stream`, { signal: ctl.signal }).then((r) => r.body!.pipeTo(new WritableStream())).catch(() => {});
 }
 
+/** Every State frame the server sends from now on, as a list that grows until the test ends. */
+export function frames(s: { url: string }): Town[] {
+  const seen: Town[] = [];
+  const ctl = new AbortController();
+  holds.push(ctl);
+  void fetch(`${s.url}/stream`, { signal: ctl.signal })
+    .then(async (res) => {
+      let rest = "";
+      for await (const chunk of res.body!.pipeThrough(new TextDecoderStream())) {
+        const read = readFrames(rest, chunk);
+        rest = read.rest;
+        seen.push(...read.states);
+      }
+    })
+    .catch(() => {});
+  return seen;
+}
+
 /** The open cards of the first Town state in which `ok(cards)` holds. */
 export const cardsWhere = async (url: string, ok: (c: Card[]) => boolean) => (await townWhere(url, (t) => ok(t.cards))).cards;
 
@@ -270,7 +289,8 @@ function fakePs(): string {
  */
 export async function runScript(script: string, url: string, input: string, extra: NodeJS.ProcessEnv = {}) {
   const log = join(realDir(), "errors.log");
-  const env = { ...process.env, PATH: `${fakePs()}:${process.env.PATH}`, ...extra, FUNTOWN_URL: url, FUNTOWN_LOG: log };
+  // Never inherits the variable, so the suite gives the same result when it is run from a terminal-only session.
+  const env = { ...process.env, FUNTOWN_TERMINAL_ONLY: undefined, PATH: `${fakePs()}:${process.env.PATH}`, ...extra, FUNTOWN_URL: url, FUNTOWN_LOG: log };
   const t0 = Date.now();
   // Asynchronous, as spawnSync would block a test server's event loop.
   const child = spawn(process.execPath, [script], { env });

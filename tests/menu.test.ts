@@ -42,6 +42,14 @@ describe("menuOf", () => {
     expect(labels(menu(t))).toEqual(["Open Funtown", "-", "Nothing needs you", ...TAIL]);
   });
 
+  test("a_terminal_only_ask_has_no_line_and_a_terminal_only_stuck_one_has_its_stuck_line", () => {
+    // Catches a marked ask listed as loud, and a marked stuck one that went quiet with it.
+    const asking = house("harbour", [lead("a", { ...needs("permission", 50, { name: "fix-keys" }), terminalOnly: true }, [])]);
+    expect(labels(menu(town([asking])))).toEqual(["Open Funtown", "-", "Nothing needs you", ...TAIL]);
+    const stuck = house("ledger", [lead("b", { ...needs("stuck", 20, { name: "builder", reason: "loop: Bash" }), terminalOnly: true })]);
+    expect(labels(menu(town([asking, stuck])))).toEqual(["Open Funtown", "-", "builder is stuck in ledger", ...TAIL]);
+  });
+
   test("eleven_loud_entries_give_ten_lines_and_a_disabled_and_1_more", () => {
     const leads = Array.from({ length: 11 }, (_, i) => lead(`l${i}`, needs("permission", i + 1, { name: `n${i}` })));
     const lines = menu(town([house("alpha", leads)]));

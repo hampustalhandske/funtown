@@ -13,7 +13,8 @@ it("the_page_shows_exactly_the_listed_sessions_grouped_by_cwd_with_name_kind_and
     listedBg("cccc3333-x", "/work/b", { name: "waiter", status: "waiting", waitingFor: "permission prompt" }),
     listed("dddd4444-x", "/work/c", { name: undefined }),
   ]);
-  const town = await townWhere(url, (t) => leadsOf(t).length === 4);
+  // A lead that waits with no ask known shows so from the second poll that says it.
+  const town = await townWhere(url, (t) => leadsOf(t).length === 4 && leadsOf(t).some((l) => l.needs === "permission prompt"));
   expect(town.houses.map((h) => [h.cwd, h.project, h.leads.length])).toEqual([
     ["/work/a", "a", 2], ["/work/b", "b", 1], ["/work/c", "c", 1],
   ]);
@@ -29,7 +30,7 @@ it("a_session_that_leaves_the_list_leaves_the_page_within_5_seconds_and_a_status
   fake.list([listed("s1", "/work/a", { status: "busy" }), listed("s2", "/work/a")]);
   await townWhere(url, (t) => leadsOf(t).length === 2);
   fake.list([listed("s1", "/work/a", { status: "waiting", waitingFor: "permission prompt" })]);
-  const town = await townWhere(url, (t) => leadsOf(t).length === 1, 5000);
+  const town = await townWhere(url, (t) => leadsOf(t).length === 1 && leadsOf(t)[0].stage === "needs_you", 5000);
   expect(leadsOf(town)[0]).toMatchObject({ id: "s1", stage: "needs_you", needs: "permission prompt" });
   fake.list([]);
   expect(leadsOf(await townWhere(url, (t) => leadsOf(t).length === 0, 5000))).toEqual([]);

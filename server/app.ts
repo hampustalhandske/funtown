@@ -18,6 +18,7 @@ import { listPrs, parsePhase, type PhaseFile, type Pr } from "./workflow.ts";
 import { createMerged } from "./merged.ts";
 import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
+import { createMarks, createVariable, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
@@ -133,7 +134,10 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * opt-in recorder's file: while it exists, each `/events` post from a session in an added
  * project (not a `StatusLine`) appends one line of names to it (see `createRecorder`); the
  * server never creates it. `recipes` (a path) is the recipes file `GET /recipes` (page token)
- * reads on every call; the server never writes it.
+ * reads on every call; the server never writes it. `terminalOnlyMarks` (a path) holds the terminal sessions marked
+ * terminal-only and those turned off, which `POST /sessions/terminal-only { session, on }` (page Origin and token; 204,
+ * 400 for a body of the wrong shape, 404 for a session that isn't a listed terminal session, 500 without a path or when
+ * the file can't be written) sets, and which the State carries as `terminalOnly: true` on the marked leads (see `createMarks`).
  */
 export async function startServer(opts: {
   port: number;
@@ -163,6 +167,7 @@ export async function startServer(opts: {
   avatar?: string;
   recorder?: string;
   recipes?: string;
+  terminalOnlyMarks?: string;
   shell?: string;
   statusLine?: string;
 }): Promise<{ url: string; claude: Town["claude"]; close(): Promise<void> }> {
@@ -187,6 +192,7 @@ export async function startServer(opts: {
       const state = steward?.word(card)?.state;
       return state !== undefined && state !== "idle";
     },
+    terminalOnly: (session) => isTerminalOnly(session),
     logError,
     changed: () => broadcast(),
   });
@@ -208,6 +214,19 @@ export async function startServer(opts: {
   } catch (err) {
     logError("avatar", err, opts.avatar);
   }
+  const marks = createMarks(opts.terminalOnlyMarks, logError);
+  /** True for a listed terminal session that is marked; a mark does nothing on a background one. */
+  const isTerminalOnly = (session: string) => town.lead(session)?.kind === "terminal" && marks.isOn(session);
+  /**
+   * Marks the listed terminal `session` terminal-only, which leaves its open cards to its terminal, or turns the mark off.
+   * Throws when the button's mark can't be saved, and then nothing changes. The caller broadcasts.
+   */
+  const setTerminalOnly = (session: string, on: boolean, by: MarkBy) => {
+    marks.set(session, on, by);
+    if (on) holds.leaveToTerminal(session);
+  };
+  // `FUNTOWN_TERMINAL_ONLY=1`: what a hook's `funtown.terminal_only` marks, and when.
+  const variable = createVariable({ marks, unlistedMs, kindOf: (session) => town.lead(session)?.kind, turnOn: (session) => setTerminalOnly(session, true, "variable") });
   const gh = opts.gh ?? "gh";
   const prMs = opts.prMs ?? 60_000;
   const ghMs = opts.ghMs ?? 30_000;
@@ -265,7 +284,7 @@ export async function startServer(opts: {
       ...town.snapshot(holds.cards().map((card) => {
         const word = steward?.word(card);
         return word ? { ...card, word } : card;
-      })),
+      }), holds.sinces()),
       stats: { prs: mergedPrs.prs(Date.now()), usage: usage.windows() },
     };
     const closed = holds.closed();
@@ -273,7 +292,10 @@ export async function startServer(opts: {
     const stewardId = steward?.lead()?.id;
     if (avatar !== undefined) state.avatar = avatar;
     for (const house of state.houses) {
-      for (const lead of house.leads) if (lead.id === stewardId) lead.steward = true;
+      for (const lead of house.leads) {
+        if (lead.id === stewardId) lead.steward = true;
+        if (isTerminalOnly(lead.id)) lead.terminalOnly = true;
+      }
       const prs = prLists.get(house.cwd);
       const parcelsAt = prAt.get(house.cwd);
       if (parcelsAt !== undefined) house.parcelsAt = parcelsAt;
@@ -410,6 +432,9 @@ export async function startServer(opts: {
       if (list) {
         lastReason = "";
         town.sync(list.filter(seen), askedAt);
+        marks.listed(town.cwds().keys());
+        // Before the holds settle, so a waiting hold of a marked session is let go in the step that lists it.
+        variable.listed();
         holds.refresh();
       } else {
         town.expire();
@@ -561,7 +586,10 @@ export async function startServer(opts: {
         res.writeHead(204).end();
         return;
       }
+      // Before the holds and the tool calls see the event, so the mark counts for this very one.
+      const marked = variable.see(event);
       if (path === "/hold") {
+        if (marked) broadcast();
         holds.hold(event, res);
         return;
       }
@@ -717,6 +745,30 @@ export async function startServer(opts: {
       } catch (err) {
         logError("avatar", err, id);
         res.writeHead(500, text).end(`Couldn't save the avatar: ${(err as Error).message}`);
+        return;
+      }
+      broadcast();
+      res.writeHead(204).end();
+      return;
+    }
+
+    if (req.method === "POST" && path === "/sessions/terminal-only") {
+      const body = await pageBody(req, res);
+      if (body === null) return;
+      const { session, on } = body;
+      if (typeof session !== "string" || typeof on !== "boolean") {
+        res.writeHead(400).end();
+        return;
+      }
+      if (town.lead(session)?.kind !== "terminal") {
+        res.writeHead(404).end();
+        return;
+      }
+      try {
+        setTerminalOnly(session, on, "button");
+      } catch (err) {
+        logError("terminal-only", err, session);
+        res.writeHead(500, text).end(`Couldn't save the terminal-only mark: ${(err as Error).message}`);
         return;
       }
       broadcast();

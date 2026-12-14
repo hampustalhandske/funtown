@@ -85,6 +85,8 @@ export type Lead = Character & {
   shortId: string | null;
   /** Files this run and another listed run both touched; absent when none. */
   overlaps?: { file: string; with: string; withName: string }[];
+  /** True on a terminal lead the user marked terminal-only; absent otherwise and on every background lead. */
+  terminalOnly?: true;
   /** True on the listed session the steward module tracks as the steward; absent on every other lead. */
   steward?: true;
   /**
@@ -210,9 +212,10 @@ export type Stats = {
  * A shown card that closed in the last 60 s. `by` is who closed it, as the answers log has it, except that a hook
  * that ended is `dropped` at once and stays so. `answers` are the string answers of a question closed by its own
  * PostToolUse, for the card's own question texts; absent when none. `at` is the closing event's own time, as its hook
- * gave it, or with no event (an answer in Funtown, a hook that ended, a session that left) when the server closed it.
+ * gave it, or with no event (an answer in Funtown, a hook that ended, a session that left or was marked) when the server
+ * closed it. `terminal-only`: its session was marked, and the ask still waits in its terminal.
  */
-export type Closed = { card: string; by: "funtown" | "terminal" | "elsewhere" | "dropped"; answers?: Record<string, string>; at: number };
+export type Closed = { card: string; by: "funtown" | "terminal" | "elsewhere" | "dropped" | "terminal-only"; answers?: Record<string, string>; at: number };
 export type Town = {
   houses: House[];
   /** The open cards of listed leads, oldest first. */
