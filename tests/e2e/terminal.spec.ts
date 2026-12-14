@@ -515,7 +515,7 @@ test.describe("the terminal sheet at 390 px", () => {
 });
 
 for (const width of [390, 860]) {
-  test(`at_${width}_px_a_shown_terminal_keeps_its_row_count_and_its_bottom_inside_the_window`, async ({ page }) => {
+  test(`at_${width}_px_a_shown_terminal_keeps_its_row_count_its_last_column_whole_and_its_bottom_inside_the_window`, async ({ page }) => {
     // Catches a terminal box that grows with its own rows: each fit adds one, so it runs off the window and resizes the session's client without end.
     await page.setViewportSize({ width, height: 800 });
     await openSheet(page);

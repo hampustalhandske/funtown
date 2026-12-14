@@ -150,7 +150,10 @@
       .error { color: var(--error); }
       .badge { margin-left: 0.4rem; padding: 0 0.45rem; border-radius: 0.6rem; border: 1.5px solid var(--ink); font-size: 0.75rem; background: var(--stone); }
       .overlap { display: block; font-size: 0.8rem; color: #8a5a00; }
-      .terminal { box-sizing: border-box; height: 24rem; margin-top: 0.5rem; padding: 0.5rem; background: #000; border-radius: 0.5rem; overflow: hidden; }
+      .terminal { box-sizing: border-box; height: 24rem; margin-top: 0.5rem; background: #000; border-radius: 0.5rem; overflow: hidden; }
+      /* The space around the screen, on xterm's element alone: that has the class terminal too, so a padding in the rule above stands twice, and
+         the fit takes off only xterm's, which draws the last column and row outside the box. */
+      .terminal .xterm { padding: 0.5rem; }
       /* A panel's lines scroll above its buttons, which stay at the bottom, so a card never pushes them out of the window. */
       .panel { display: flex; flex-direction: column; overflow: hidden; }
       .panel .column { min-height: 0; display: flex; flex-direction: column; }

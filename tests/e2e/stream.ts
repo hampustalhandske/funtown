@@ -187,7 +187,7 @@ export async function sizeShown(screen: Locator) {
   return last ? { cols: Number(last[1]), rows: Number(last[2]), count: all.length } : null;
 }
 
-/** Passes when the shown terminal in the sheet keeps its row count for a second and ends inside the window. */
+/** Passes when the shown terminal in the sheet keeps its row count for a second, ends inside the window and draws its last column and row inside its box's padding. */
 export async function keepsItsRows(page: Page) {
   const rows = page.locator(".sheet .xterm-rows > div");
   const before = await rows.count();
@@ -196,6 +196,9 @@ export async function keepsItsRows(page: Page) {
   expect(await rows.count()).toBe(before);
   const box = (await page.locator(".sheet .screen > .terminal").boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  const drawn = (await page.locator(".sheet .xterm-screen").boundingBox())!;
+  expect(drawn.x + drawn.width).toBeLessThanOrEqual(box.x + box.width - 8);
+  expect(drawn.y + drawn.height).toBeLessThanOrEqual(box.y + box.height - 8);
 }
 
 /** An init script that counts what the page asks of Web Audio (`window.__starts`, one per note) and of the Notification API (`window.__notes`, permission granted). */

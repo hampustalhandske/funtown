@@ -82,7 +82,10 @@
       kbd { display: inline-block; min-width: 1.6em; padding: 0 0.4rem; border: 1px solid #c8a97e; border-bottom-width: 2px; border-radius: 0.3rem;
         background: #f6f1e7; font: 600 0.85rem/1.5 ui-monospace, Menlo, monospace; text-align: center; white-space: nowrap; }
       .kind { margin-left: 0.4rem; font-size: 0.8rem; color: #666; }
-      .terminal { box-sizing: border-box; height: 24rem; background: #000; margin-top: 0.5rem; padding: 0.5rem; }
+      .terminal { box-sizing: border-box; height: 24rem; background: #000; margin-top: 0.5rem; }
+      /* The space around the screen, on xterm's element alone: that has the class terminal too, so a padding in the rule above stands twice, and
+         the fit takes off only xterm's, which draws the last column and row outside the box. */
+      .terminal .xterm { padding: 0.5rem; }
       /* A panel's lines scroll above its buttons, which stay at the bottom, so a card never pushes them out of the window. */
       .panel { display: flex; flex-direction: column; max-height: calc(100vh - 2rem); box-sizing: border-box; overflow: hidden; }
       .panel .column { min-height: 0; display: flex; flex-direction: column; }
