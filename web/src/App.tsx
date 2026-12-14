@@ -267,11 +267,11 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
 }) {
   const subagentOf = (card: Card) => lead.subagents.find((s) => s.id === card.agent);
   const mine = cards.filter((card) => card.lead === lead.id && (only === undefined || (subagentOf(card)?.id ?? lead.id) === only));
-  // Ids of cards this list sent an answer for, whose note shows once the card is no longer in `mine`.
-  const [sent, setSent] = useState<string[]>([]);
-  const [kept, drop] = useKeptCards(mine, pane ? closed : undefined, sent);
-  const dropNote = useCallback((id: string) => setSent((ids) => ids.filter((x) => x !== id)), []);
-  const notes = sent.filter((id) => !mine.some((card) => card.id === id));
+  // Cards this list sent an answer for, whose note shows once the card is no longer in `mine`.
+  const [sent, setSent] = useState<Card[]>([]);
+  const [kept, drop] = useKeptCards(mine, pane ? closed : undefined, sent.map((card) => card.id));
+  const dropNote = useCallback((id: string) => setSent((cards) => cards.filter((card) => card.id !== id)), []);
+  const notes = sent.filter(({ id }) => !mine.some((card) => card.id === id));
   // Open cards count for the keys: a closed card stays dimmed in its place and takes none but D, when it is alone.
   const several = pane && mine.length > 1;
   const keyLine = useKeyLine();
@@ -299,11 +299,11 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
     return (
       <AnswerCard
         key={card.id} card={card} facts={facts} closed={entry} keys={pane && alone} steward={steward} onLetter={() => onLetter(asker.id)}
-        onSent={(sentCard) => { setSent((ids) => [...ids, sentCard.id]); drop(sentCard.id); }} onNext={onNext} onClose={onClose}
+        onSent={(sentCard) => { setSent((cards) => [...cards, sentCard]); drop(sentCard.id); }} onNext={onNext} onClose={onClose}
       />
     );
   });
-  const afterwards = notes.map((id) => <SentNote key={id} terminal={lead.terminal} onDone={() => dropNote(id)} />);
+  const afterwards = notes.map(({ id, agent }) => <SentNote key={id} terminal={agent === null ? lead.terminal : undefined} onDone={() => dropNote(id)} />);
   // The key line's slot is there with no line in it, so the cards keep their place, and with it their state, as it comes and goes.
   return <>{several && <KeyLine text={keyLine.text} />}{list}{afterwards}</>;
 }

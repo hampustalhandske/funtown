@@ -85,6 +85,18 @@ test("the_button_posts_the_leads_id_and_is_disabled_while_the_request_is_out", a
   expect(jumps).toEqual([{ lead: "s1" }]);
 });
 
+test("an_answer_to_a_subagents_card_names_no_dialog_in_the_terminal", async ({ page }) => {
+  // Catches words about a dialog that never showed there, on the card and in the note that takes its place.
+  const lead = asker({ ...inTerminal({ app: "Terminal", tab: true }), subagents: [implementer] });
+  const { send } = await open(page, ledger([lead], [permission({ command: "git push origin main" }, LOW_CARD.severity)]), "");
+  const brief = list(page).getByRole("group", { name: /request$/ });
+  await brief.getByRole("button", { name: /^Allow/ }).click();
+  await expect(brief.getByRole("status")).toHaveText("Sent. The agent goes on.");
+  send(ledger([lead], []));
+  await expect(brief).toHaveCount(0);
+  await expect(list(page).getByRole("status").filter({ hasText: "Sent." })).toHaveText("Sent. The agent goes on.");
+});
+
 test("a_subagents_card_posts_its_leads_id", async ({ page }) => {
   const lead = asker({ ...inTerminal({ app: "iTerm", tab: false }), subagents: [implementer] });
   const { jumps } = await openList(page, ledger([lead], [permission({ command: "ls" }, PERMISSION.severity)]));

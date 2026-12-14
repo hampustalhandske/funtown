@@ -225,7 +225,7 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, off = fals
 /** How long "Sent. The agent goes on." stays where a card was, once the server's state has taken the card away. */
 export const SENT_NOTE_MS = 3000;
 
-/** What a card says once its answer was taken; for a terminal session (`terminal`, null for an app Funtown doesn't know) also that the dialog there closes by itself. */
+/** What a card says once its answer was taken; for a terminal session's own ask (`terminal`, null for an app Funtown doesn't know; absent for a subagent's, whose dialog never showed there) also that the dialog there closes by itself. */
 function SentWords({ terminal }: { terminal?: Terminal }) {
   const where = terminalName(terminal);
   return <p className="sent" role="status">Sent. The agent goes on.{where && <> <small>Its dialog in {where} closes by itself; nothing to do there.</small></>}</p>;
@@ -499,7 +499,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
           Sending {waiting.words}... <small><kbd>Esc</kbd> to undo</small>
         </div>
       ) : sent ? (
-        <SentWords terminal={facts.alsoIn?.terminal} />
+        <SentWords terminal={card.agent === null ? facts.alsoIn?.terminal : undefined} />
       ) : (
         <>
           {questions.length > 1 && (
