@@ -184,7 +184,7 @@ ask still waits in its terminal:
 |---|---|---|
 | The box | who answered, or that nobody did | plain: "Left to Terminal: its answer is given there." |
 | The line under it | "Nothing to do." | "Nothing to do here." |
-| The terminal line | dimmed, its Jump hidden | as on an open card: not dimmed, its Jump works |
+| The terminal line | dimmed, its Jump hidden | not dimmed, its Jump works; it says "Waiting in", without "Also" |
 | The Terminal-only button on it | hidden | shown and pressed; it still turns the mark off |
 
 - "Terminal" is the session's app, "the terminal" when Funtown doesn't know it, as in every other foot.
@@ -203,13 +203,13 @@ variable and another page can mark it too, and the way to the dialog would go wi
 
 ### 7. The Terminal-only button
 
-- A plain button reading "Terminal-only", pressed or not, like Mute, with small words beside it: "its asks
-  stay in its terminal". No icon and no new key. The specs and code call it a button, never a switch: in
+- A plain button reading "Terminal-only", pressed or not, like Mute, with small words beside it: not pressed,
+  "keep its asks in its terminal"; pressed, "its asks stay in its terminal". No icon and no new key. The specs and code call it a button, never a switch: in
   Funtown a switch is me leaving for a terminal.
 - **On the panel** of a terminal session, and of its subagents, beside "Go to terminal". **On each card** of
   one, at the end of the terminal line, also when Funtown doesn't know the app.
-- It shows what the State says, not what was clicked. A click while one is posting does nothing; it isn't
-  disabled then, which would drop the focus. A failure shows its reason beside it.
+- It shows what the State says, not what was clicked. A click while one is posting does nothing; the button is
+  faded and says it is busy then, but isn't disabled, which would drop the focus. A failure shows its reason beside it.
 - It is a button and not a checkbox because Space walks the urgency list everywhere on the page, so a
   checkbox could not be ticked from the keyboard.
 
@@ -230,6 +230,10 @@ variable and another page can mark it too, and the way to the dialog would go wi
 - The plain list's row says "terminal-only" where it says "terminal"; the town's hidden list adds the word
   after the role. Both keep the need ("question"). The room, the letters, the Morning view and the PRs
   don't change, except that the board has no crown for it, which only a card gives.
+- The work view is as quiet: whatever a terminal-only session waits for but stuck, a turn that ended too, its row is grey,
+  with no pink, pulse or red "needs you", and its house has no red border unless something else there needs me. The row and
+  the panel say "waiting in its terminal: question", and its grey row in "Needs you" says terminal-only. An unmarked
+  resting lead looks as before.
 - This is W2, the user's answer: asks quiet, stuck loud. ADR 0006 gains one Consequences line.
 
 ### 9. The count

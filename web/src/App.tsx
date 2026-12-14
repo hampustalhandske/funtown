@@ -7,13 +7,14 @@ import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
-import { urgencyList, type Entry } from "./urgency.ts";
+import { leftToTerminal, urgencyList, type Entry } from "./urgency.ts";
 import { useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
 import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
+import { post, type Failure } from "./post.ts";
 import { funtownToken } from "./token.ts";
 import { useJump } from "./jump.ts";
 import { SwitchButton } from "./Switch.tsx";
@@ -31,15 +32,18 @@ const STAGE_LABEL: Record<Stage, string> = {
   done: "done",
 };
 
-/** A coloured dot (CSS) followed by the stage's word; the colour never carries the meaning alone. */
-function StageLabel({ stage }: { stage: Stage }) {
+/** A coloured dot (CSS), grey when `quiet`, followed by the stage's word; the colour never carries the meaning alone. */
+function StageLabel({ stage, quiet }: { stage: Stage; quiet: boolean }) {
   return (
     <>
-      <span className="dot" data-stage={stage} aria-hidden="true" />
+      <span className={`dot${quiet ? " quiet" : ""}`} data-stage={stage} aria-hidden="true" />
       {STAGE_LABEL[stage]}
     </>
   );
 }
+
+/** What a needs_you character waits for, and where: for you, or with `quiet` (see `leftToTerminal`) in its own terminal. */
+const waitWords = (needs: string, quiet: boolean) => `${quiet ? "waiting in its terminal" : "waiting for you"}: ${needs}`;
 
 const OPENING_TIMEOUT_MS = 30_000;
 
@@ -94,21 +98,25 @@ function CharacterRow({
   character,
   avatar,
   worktree,
+  terminalOnly,
   onSelect,
 }: {
   character: Character;
   avatar: string;
+  /** Whether its lead is marked terminal-only: its asks are then grey, as the quiet things are. */
+  terminalOnly: boolean;
   /** The last part of the folder a run works in, when that is not its house's folder. */
   worktree?: string;
   onSelect: (id: string) => void;
 }) {
   const { name, stage, needs, letter, role, tags } = character;
   // The session's kind in words: a marked terminal session says terminal-only, whose asks stay in its terminal.
-  const kind = !("kind" in character) ? null : character.kind === "background" ? "background" : (character as Lead).terminalOnly ? "terminal-only" : "terminal";
+  const kind = !("kind" in character) ? null : character.kind === "background" ? "background" : terminalOnly ? "terminal-only" : "terminal";
+  const quiet = leftToTerminal(character, terminalOnly);
   return (
     <button
       type="button"
-      className={`character ${stage}`}
+      className={`character ${quiet ? "quiet" : stage}`}
       data-stage={stage}
       aria-label={[name, kind, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
       onClick={() => onSelect(character.id)}>
@@ -117,13 +125,13 @@ function CharacterRow({
         <span className="line">
           <span className="name">{name}</span>
           {kind && <span className="kind">{kind}</span>}
-          <span className="stage"><StageLabel stage={stage} /></span>
+          <span className="stage"><StageLabel stage={stage} quiet={quiet} /></span>
           {worktree && <span className="badge worktree">{worktree}</span>}
           {role && <span className="badge role">{role}</span>}
           {tags?.map((tag) => <span key={tag} className="badge tag">{tag}</span>)}
           {letter !== undefined && <span className="mail" role="img" aria-label="has a letter">✉</span>}
         </span>
-        {stage === "needs_you" && needs && <span className="activity">waiting for you: {needs}</span>}
+        {stage === "needs_you" && needs && <span className="activity">{waitWords(needs, quiet)}</span>}
         <Overlaps overlaps={(character as Partial<Lead>).overlaps} />
       </span>
     </button>
@@ -306,12 +314,12 @@ type Open = { lead: string; id: string } | null;
 function LeadItem({ lead, house, cards, steward, open, onSelect }: { lead: Lead; house: House; cards: Card[]; steward?: Lead; open: Open; onSelect: Select }) {
   return (
     <li className="lead">
-      <CharacterRow character={lead} avatar="🧑‍💻" worktree={lead.cwd !== house.cwd ? lead.cwd.split("/").pop() : undefined} onSelect={(id) => onSelect(lead.id, id)} />
+      <CharacterRow character={lead} avatar="🧑‍💻" worktree={lead.cwd !== house.cwd ? lead.cwd.split("/").pop() : undefined} terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
       {lead.subagents.length > 0 && (
         <ul className="subagents" aria-label={`${lead.name} subagents`}>
           {lead.subagents.map((sub) => (
             <li key={sub.id}>
-              <CharacterRow character={sub} avatar="🤖" onSelect={(id) => onSelect(lead.id, id)} />
+              <CharacterRow character={sub} avatar="🤖" terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
             </li>
           ))}
         </ul>
@@ -319,25 +327,6 @@ function LeadItem({ lead, house, cards, steward, open, onSelect }: { lead: Lead;
       <Cards lead={lead} house={house} cards={cards} steward={steward} inPane={open?.lead === lead.id ? open.id : undefined} onLetter={(id) => onSelect(lead.id, id)} />
     </li>
   );
-}
-
-/** Why a request failed: the text to show, and the HTTP status (0 when the server was not reached). */
-type Failure = { message: string; status: number };
-
-/** POSTs JSON with the page token; gives null on one of `ok`, else the failure. */
-export async function post(path: string, body: unknown, ok: number[]): Promise<Failure | null> {
-  try {
-    const reply = await fetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-funtown-token": funtownToken() },
-      body: JSON.stringify(body),
-    });
-    return ok.includes(reply.status)
-      ? null
-      : { message: (await reply.text()) || `Request failed (${reply.status}).`, status: reply.status };
-  } catch {
-    return { message: "Couldn't reach Funtown.", status: 0 };
-  }
 }
 
 /** Asks the user, then removes `house` from Funtown; gives the failure, or null once removed or when the user says no. */
@@ -417,7 +406,7 @@ function HouseCard({
     setFailed(false);
     setError((await removeProject(house))?.message ?? null);
   }
-  const needsYou = house.leads.some((lead) => lead.stage === "needs_you");
+  const needsYou = house.leads.some((lead) => lead.stage === "needs_you" && !leftToTerminal(lead, lead.terminalOnly === true));
   const glance = glanceOf(house, now);
   const fire = fireWord(glance);
   const { phase } = house;
@@ -561,6 +550,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
     else onClose();
   }
 
+  const marked = lead.terminalOnly === true;
+  const quiet = leftToTerminal(character, marked);
   // A shown terminal opens the terminal sheet: the panel's lines in a column on the left, the terminal beside it.
   const sheet = background && terminal;
   // A terminal lead's one act here is the jump, a background lead's is Close session.
@@ -574,8 +565,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
         {/* the lines scroll above the buttons, which stay at the column's bottom */}
         <div className="lines">
           <h2>{character.name}</h2>
-          <p><StageLabel stage={character.stage} /></p>
-          {character.stage === "needs_you" && character.needs && <p>waiting for you: {character.needs}</p>}
+          <p><StageLabel stage={character.stage} quiet={quiet} /></p>
+          {character.stage === "needs_you" && character.needs && <p>{waitWords(character.needs, quiet)}</p>}
           {(character.role || character.tags?.length) && (
             <p>
               {character.role && <span className="badge role">{character.role}</span>}
@@ -589,7 +580,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
             <ul aria-label="Subagents">
               {lead.subagents.map((sub) => (
                 <li key={sub.id}>
-                  {sub.name} <StageLabel stage={sub.stage} />
+                  {sub.name} <StageLabel stage={sub.stage} quiet={leftToTerminal(sub, marked)} />
                 </li>
               ))}
             </ul>
@@ -620,7 +611,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
               <button type="button" onClick={() => void jump.go()} disabled={jump.pending}>
                 Go to terminal
               </button>
-              <TerminalOnlyButton session={lead.id} on={lead.terminalOnly === true} />
+              <TerminalOnlyButton session={lead.id} on={marked} />
             </div>
           )}
         </div>

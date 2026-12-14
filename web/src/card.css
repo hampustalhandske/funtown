@@ -14,19 +14,29 @@
 .answer-card .term-line { margin-top: 0.2rem; font-size: 0.82rem; color: var(--muted); }
 .answer-card .term-mark { display: inline-block; padding: 0 0.28rem; border-radius: 0.25rem; background: var(--ink); color: #f4efe4;
   font: 700 0.68rem/1.4 "Recursive Variable", monospace; font-variation-settings: "MONO" 1; vertical-align: 0.08em; }
+/* The line's words, its button and the Terminal-only button, each on a row of its own, from the left edge, when they don't fit. */
+.answer-card .term-line > p:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.4rem; }
 /* The quiet small buttons: the terminal line's and the closed foot's. */
 .answer-card :is(.term-jump, .term-only button, .closed-next button) { padding: 0.05rem 0.5rem; border: 1.5px solid var(--ink); border-radius: 0.45rem; background: #f7f4ee; color: var(--ink);
   font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
-.answer-card .term-jump { margin-left: 0.25rem; }
 .answer-card .term-jump:disabled { opacity: 0.5; cursor: default; }
 .answer-card .term-line .gone { visibility: hidden; }
-/* The Terminal-only button and its small words (on a card, at the end of the terminal line, and on the panel beside "Go to terminal"): it wraps below the line's words when they don't fit, and a pressed one is filled dark, on both pages. */
-.term-only { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.4rem; margin-left: 0.25rem; font-size: 0.78rem; }
-.answer-card .term-only { margin-left: 0.35rem; }
+/* The Terminal-only button and its small words (on a card, at the end of the terminal line, and on the panel beside "Go to terminal"), on both pages:
+   a pressed one is filled dark, one that is posting is faded. */
+.term-only { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.4rem; }
 .term-only small { font-size: 0.75rem; color: var(--muted, #6d6270); }
 .term-only .error { flex-basis: 100%; }
-.panel .term-only button[aria-pressed="true"], .answer-card .term-only button[aria-pressed="true"] { background: #2b2230; color: #f4efe4; }
-.go-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
+.term-only button[aria-busy="true"] { opacity: 0.6; }
+.panel .term-only button[aria-pressed="true"], .answer-card .term-only button[aria-pressed="true"] { background: #2b2230; border-color: #2b2230; border-style: solid; color: #f4efe4; }
+/* A ring of its own, as the browser's lies against the dark pressed button whatever its offset. */
+:is(.go-row, .term-only) button:focus-visible { outline: 2px solid -webkit-focus-ring-color; outline-offset: 2px; }
+/* The panel's row: the two buttons side by side and the small words after them, on the next row when they don't fit. The padding under it and
+   left of the lines keeps the buttons' shadow and focus ring whole, as the lines clip at their edge. */
+.go-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; padding-block: 0.3rem; }
+.panel .lines:has(> .go-row) { margin-left: -0.3rem; padding-left: 0.3rem; }
+.go-row .term-only { display: contents; }
+/* The dot of a character whose ask is left to its terminal: grey, as the quiet things are. */
+.dot.quiet[data-stage] { background: #8a8a8a; }
 .answer-card .term-line .error { margin-top: 0.2rem; color: #a02c2c; font-size: 0.8rem; }
 .answer-card .weigh { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.45rem; margin-top: 0.3rem; font-size: 0.78rem; color: var(--muted); }
 .answer-card .weigh > b { color: var(--sev); font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.72rem; }

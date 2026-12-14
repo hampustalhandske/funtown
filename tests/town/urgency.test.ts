@@ -150,6 +150,8 @@ describe("urgencyList", () => {
         ["m-plan", 4], ["sub-ask", 4], ["m-quest", 4], ["m-input", 4], ["m-perm", 4], // marked asks, oldest first (10, 15, 20, 25, 40)
         ["rest", 4], ["m-rest", 4], // resting leads, as before
       ]);
+      // What waits in its own terminal says so; a marked stuck one waits for the user.
+      expect(list.filter((w) => w.kind === "character" && w.terminalOnly).map((w) => (w.kind === "character" ? w.id : ""))).toEqual(["m-plan", "sub-ask", "m-quest", "m-input", "m-perm", "m-rest"]);
     });
 
     test("is_in_the_castle_queue_never_so_the_line_and_the_flag_read_nothing_of_it", async () => {

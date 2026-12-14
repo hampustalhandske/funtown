@@ -21,6 +21,7 @@
         display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
       .needs-list .project { color: #666; }
       .needs-list .need { font-family: ui-monospace, monospace; color: #d32f2f; }
+      .needs-list .kind { margin-left: 0; }
       .needs-list .waited { order: -1; min-width: 3.5rem; color: #666; }
       .needs-list .quiet button { font-size: 0.85em; color: #666; }
       .needs-list .quiet .need { color: #666; }
@@ -46,6 +47,8 @@
       .needs_you.character { background: #ffebee; outline: 2px solid #d32f2f; }
       .character.needs_you .avatar { border-color: #d32f2f; animation: pulse 1.2s ease-in-out infinite; }
       .character.needs_you .stage { color: #d32f2f; font-weight: 700; }
+      /* An ask left to its session's own terminal: grey, as the quiet rows of the Needs you list. */
+      .character.quiet :is(.stage, .activity) { color: #666; }
       @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(211, 47, 47, 0.35); } }
       .name { font-weight: 600; }
       .stage { margin-left: 0.4rem; font-size: 0.9rem; }

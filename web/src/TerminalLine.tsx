@@ -9,7 +9,7 @@ export type Terminal = NonNullable<Lead["terminal"]> | null;
 export const terminalName = (terminal: Terminal | undefined) => (terminal === undefined ? undefined : (terminal?.app ?? "the terminal"));
 
 /**
- * The three forms of the line, by what `terminal` says: the words after "Also waiting in" and the button's label (none
+ * The three forms of the line, by what `terminal` says: the words after "Also waiting in" ("Waiting in" once the ask is left there) and the button's label (none
  * when Jump can't go anywhere). This is the one place the page words them.
  */
 function wordsOf(terminal: Terminal, folder: string): { where: string; button?: string } {
@@ -22,15 +22,17 @@ function wordsOf(terminal: Terminal, folder: string): { where: string; button?: 
  * The quiet line under a card's "who" for a terminal session: its ask also waits in a terminal, with the app and the
  * session's `folder`, a button that jumps to it (`lead` is the session's id, a subagent's card posts its lead's) and, at
  * its end, the Terminal-only button, pressed when the State has the session `terminalOnly`, also when the app is unknown.
- * A refusal of the jump shows under the line. `hideButton` takes both buttons away in place, so the line keeps its height.
+ * With `left` the mark closed the card, so its ask waits in the terminal alone. A refusal of the jump shows under the line. `hideButton` takes both buttons away in place, so the line keeps its height.
  */
-export function TerminalLine({ terminal, folder, lead, terminalOnly, hideButton = false }: { terminal: Terminal; folder: string; lead: string; terminalOnly: boolean; hideButton?: boolean }) {
+export function TerminalLine({ terminal, folder, lead, terminalOnly, left = false, hideButton = false }: { terminal: Terminal; folder: string; lead: string; terminalOnly: boolean; left?: boolean; hideButton?: boolean }) {
   const { error, pending, go } = useJump(lead);
   const { where, button } = wordsOf(terminal, folder);
   return (
     <div className="term-line">
       <p>
-        <span className="term-mark" aria-hidden="true">{">_"}</span> <span className="term-words">Also waiting in {where}</span>
+        <span>
+          <span className="term-mark" aria-hidden="true">{">_"}</span> <span className="term-words">{left ? "Waiting" : "Also waiting"} in {where}</span>
+        </span>
         {button && (
           <button type="button" className={`term-jump${hideButton ? " gone" : ""}`} disabled={pending} onClick={() => void go()}>{button}</button>
         )}

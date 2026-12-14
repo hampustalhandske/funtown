@@ -60,7 +60,7 @@ export const poseOf = (c: Character): Pose =>
  * `terminalOnly` (its lead is marked terminal-only) leaves its asks in its terminal: it rests by its door instead of waiting
  * in the line, while a stuck one still sits on the step.
  */
-const folkPose = (c: Character, terminalOnly = false): FolkPose =>
+const folkPose = (c: Character, terminalOnly: boolean): FolkPose =>
   c.stage === "working" || c.stage === "done" ? "inside" : c.needs === "turn ended" ? "rest" : c.needs === "stuck" ? "stuck" : terminalOnly ? "rest" : "wait";
 
 /** A house's lot, the way it faces and its look. */

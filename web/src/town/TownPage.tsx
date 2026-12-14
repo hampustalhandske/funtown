@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Character, House, Station, Town } from "../../../server/types.ts";
-import { AddProject, checkWords, houseState, Panel, post, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
+import { AddProject, checkWords, houseState, Panel, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
 import { keepApp } from "../app-query.ts";
 import { fogLabel, glanceOf } from "../glance.ts";
 import { KeySheet } from "../KeySheet.tsx";
@@ -9,12 +9,13 @@ import { MorningButton } from "../Morning.tsx";
 import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { WhatNext } from "../WhatNext.tsx";
 import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
+import { post } from "../post.ts";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
 import { useLeads, useSeats, useShown } from "./room-memory.ts";
 import { placeWords } from "./lead-places.ts";
 import { linesOf } from "./board-words.ts";
-import { boardOf, hasCard } from "./trail.ts";
+import { boardOf } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
 import { useDeparted } from "./Folk.tsx";
 import { keyOf, layout, type Placed } from "./layout.ts";
@@ -310,7 +311,7 @@ export function TownPage() {
   const leads = useLeads(classroom);
   // The board is judged again once a minute, for the file's age, and whenever the house or its cards change.
   const minute = useNow(60_000);
-  const carded = classroom !== undefined && hasCard(town?.cards ?? [], classroom);
+  const carded = classroom !== undefined && (town?.cards ?? []).some((card) => classroom.leads.some((l) => l.id === card.lead));
   const board = useMemo(() => (classroom ? boardOf(classroom, carded, minute) : undefined), [classroom, carded, minute]);
   // What the board shows of it: the old picture while a lead walks to it to draw, the new one inking on after.
   const boardShown = useShown(board, classroom, leads);

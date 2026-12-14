@@ -141,7 +141,7 @@ function wordsOf(w: Entry): { title: string; body: string } {
   return { title: w.tier === 3 ? `${w.project} is burning: #${w.number} checks failed` : `${w.project}: #${w.number} ${w.need}`, body: w.title };
 }
 
-/** The "Needs you" list: one row per entry, in urgency order; quiet rows (tier 4) are drawn quieter. A PR row has the project, "#<n>" and its words. */
+/** The "Needs you" list: one row per entry, in urgency order; quiet rows (tier 4) are drawn quieter, and one left to its terminal says terminal-only. A PR row has the project, "#<n>" and its words. */
 export function NeedsList({ waiting, onOpen }: { waiting: Entry[]; onOpen: (w: Entry) => void }) {
   const now = useNow(5000);
   if (waiting.length === 0) return null;
@@ -153,6 +153,7 @@ export function NeedsList({ waiting, onOpen }: { waiting: Entry[]; onOpen: (w: E
           <li key={w.key} className={w.tier === 4 ? "quiet" : undefined}>
             <button type="button" onClick={() => onOpen(w)}>
               <span className="project">{w.project}</span> <span className="name">{w.kind === "pr" ? `#${w.number}` : w.name}</span>{" "}
+              {w.kind === "character" && w.terminalOnly && <><span className="kind">terminal-only</span>{" "}</>}
               <span className="need">{w.need}</span> <span className="waited">{waited(w.since, now)}</span>
             </button>
           </li>

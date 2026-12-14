@@ -4,8 +4,8 @@ import { FIRE_UNDER_FOG, glanceOf, WAITS } from "./glance.ts";
 /** The urgency tier of an entry: 1 asks, 2 stuck, 3 burning houses, 4 quiet. Tiers 1 to 3 are loud; tier 4 never chimes, toasts or notifies. */
 export type Tier = 1 | 2 | 3 | 4;
 
-/** One character waiting for the user: where it is, what it needs, since when and how urgent it is. */
-export type Waiting = { kind: "character"; key: string; lead: string; id: string; project: string; cwd: string; name: string; need: string; since: number; tier: Tier };
+/** One character waiting for the user: where it is, what it needs, since when and how urgent it is; `terminalOnly` when it waits in its own terminal (see `leftToTerminal`). */
+export type Waiting = { kind: "character"; key: string; lead: string; id: string; project: string; cwd: string; name: string; need: string; since: number; tier: Tier; terminalOnly?: true };
 
 /**
  * One PR of a house on the urgency list: a burning house's oldest failed PR (tier 3, `since` the time it failed, or
@@ -30,11 +30,14 @@ export const needOf = (c: Character): string => (c.needs === "stuck" ? `stuck: $
 const rateLimited = (c: Character) => c.needs === "stuck" && c.reason === "rate limit";
 
 /**
- * The tier of a needs_you character: a turn ended or a rate limit is quiet (4), other stuck is 2, everything else asks (1),
- * unless `terminalOnly` (its lead is marked terminal-only): its asks stay in its terminal and are quiet (4) too.
+ * Whether `c`, whose lead is marked terminal-only or not (`terminalOnly`), waits in its own terminal and not for the user in
+ * Funtown: any wait but stuck, which its terminal won't come and tell.
  */
+export const leftToTerminal = (c: Character, terminalOnly: boolean): boolean => terminalOnly && c.stage === "needs_you" && c.needs !== "stuck";
+
+/** The tier of a needs_you character: one left to its terminal, a turn ended or a rate limit is quiet (4), other stuck is 2, everything else asks (1). */
 const tierOf = (c: Character, terminalOnly: boolean): Tier =>
-  c.needs === "turn ended" || rateLimited(c) ? 4 : c.needs === "stuck" ? 2 : terminalOnly ? 4 : 1;
+  leftToTerminal(c, terminalOnly) || c.needs === "turn ended" || rateLimited(c) ? 4 : c.needs === "stuck" ? 2 : 1;
 
 /**
  * The place of each kind of entry inside its tier, lower first. Tier 1 puts a card before another ask; tier 4 puts
@@ -65,7 +68,7 @@ export function urgencyList(town: Town | null, now: number): Entry[] {
   for (const { c, house, lead, terminalOnly } of characters(town)) {
     if (c.stage !== "needs_you") continue;
     const tier = tierOf(c, terminalOnly);
-    const w: Waiting = { kind: "character", key: `${lead}/${c.id}`, lead, id: c.id, project: house.project, cwd: house.cwd, name: c.name, need: needOf(c), since: c.since ?? Infinity, tier };
+    const w: Waiting = { kind: "character", key: `${lead}/${c.id}`, lead, id: c.id, project: house.project, cwd: house.cwd, name: c.name, need: needOf(c), since: c.since ?? Infinity, tier, ...(leftToTerminal(c, terminalOnly) ? { terminalOnly: true } : {}) };
     list.push({ w, rank: rankOf(c, tier) });
   }
   for (const house of town?.houses ?? []) {

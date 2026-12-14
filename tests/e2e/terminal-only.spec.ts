@@ -9,8 +9,8 @@ import { waiting } from "./stream.ts";
 /** The mark's own button: its name is the whole word, so "Open Terminal" is not it. */
 const button = (where: Locator | Page) => where.getByRole("button", { name: "Terminal-only", exact: true });
 
-/** The marks route's reply, one per request in order; the last repeats. */
-type Reply = { status: number; body?: string; delayMs?: number };
+/** The marks route's reply, one per request in order, each sent once `after` resolves; the last repeats. */
+type Reply = { status: number; body?: string; after?: Promise<void> };
 
 /** Opens the page as `open` does, and records each POST /sessions/terminal-only (its body and whether it carried the page token). */
 async function openMarked(page: Page, initial: unknown, name = "", replies: Reply[] = [{ status: 204 }]) {
@@ -20,7 +20,7 @@ async function openMarked(page: Page, initial: unknown, name = "", replies: Repl
   await page.route("**/sessions/terminal-only", async (r) => {
     const reply = replies[Math.min(posts.length, replies.length - 1)];
     posts.push({ body: r.request().postDataJSON(), token: !!(await r.request().headerValue("x-funtown-token")) });
-    if (reply.delayMs) await new Promise((done) => setTimeout(done, reply.delayMs));
+    await reply.after;
     return r.fulfill({ status: reply.status, contentType: "text/plain", body: reply.body ?? "" });
   });
   await page.route("**/jump", (r) => {
@@ -40,7 +40,7 @@ test("the_button_on_a_card_posts_on_for_an_unmarked_session_and_off_for_a_marked
   const { posts, send } = await openMarked(page, ledger([asker(TERMINAL)], [LOW_CARD]));
   const card = list(page).getByRole("group", { name: /request$/ });
   await expect(button(card)).toHaveAttribute("aria-pressed", "false");
-  await expect(card.getByText("its asks stay in its terminal")).toBeVisible();
+  await expect(button(card)).toHaveAccessibleDescription("keep its asks in its terminal");
   await button(card).click();
   await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }]);
   expect(posts[0].token).toBe(true);
@@ -48,6 +48,7 @@ test("the_button_on_a_card_posts_on_for_an_unmarked_session_and_off_for_a_marked
   await expect(button(card)).toHaveAttribute("aria-pressed", "false");
   send(ledger([asker(MARKED)], [LOW_CARD]));
   await expect(button(card)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(card)).toHaveAccessibleDescription("its asks stay in its terminal");
   await button(card).click();
   await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }, { session: "s1", on: false }]);
 });
@@ -58,8 +59,9 @@ test("the_button_on_the_panel_sits_beside_go_to_terminal_and_a_subagents_panel_p
   const panel = dialog(page, "implementer-1");
   await expect(panel.getByRole("button", { name: "Go to terminal" })).toBeVisible();
   await expect(button(panel)).toHaveAttribute("aria-pressed", "false");
-  const [goY, markY] = await Promise.all([panel.getByRole("button", { name: "Go to terminal" }).boundingBox(), button(panel).boundingBox()]);
-  expect(Math.abs(goY!.y - markY!.y)).toBeLessThan(40);
+  // On one row, though the button's small words don't fit beside them.
+  const [go, mark] = await Promise.all([panel.getByRole("button", { name: "Go to terminal" }).boundingBox(), button(panel).boundingBox()]);
+  expect(Math.abs(go!.y - mark!.y)).toBeLessThan(5);
   await button(panel).click();
   await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }]);
 });
@@ -96,17 +98,21 @@ test("a_mark_that_cannot_reach_the_server_says_so", async ({ page }) => {
 
 test("a_second_click_while_one_is_posting_posts_nothing_and_enter_presses_the_focused_button", async ({ page }) => {
   // Catches a double post, and a disabled button that drops the keyboard's place.
-  const { posts } = await openMarked(page, ledger([asker(TERMINAL)], [LOW_CARD]), "", [{ status: 204, delayMs: 600 }]);
+  let reply = () => {};
+  const held = new Promise<void>((done) => (reply = done));
+  const { posts } = await openMarked(page, ledger([asker(TERMINAL)], [LOW_CARD]), "", [{ status: 204, after: held }]);
   const card = list(page).getByRole("group", { name: /request$/ });
   await button(card).focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => posts.length).toBe(1);
+  await expect(button(card)).toHaveAttribute("aria-busy", "true");
   await page.keyboard.press("Enter");
   await expect(button(card)).toBeEnabled();
   await expect(button(card)).toBeFocused();
   // A mouse click takes the focus off a button (keys.ts), so it comes last.
   await button(card).click();
-  await page.waitForTimeout(900);
+  reply();
+  await expect(button(card)).toHaveAttribute("aria-busy", "false");
   expect(bodies(posts)).toEqual([{ session: "s1", on: true }]);
 });
 
@@ -121,6 +127,7 @@ test("a_card_closed_by_the_mark_stays_plain_with_its_jump_and_the_pressed_button
   await expect(brief.getByRole("button", { name: /^Send/ })).toHaveCount(0);
   await expect(brief.locator(".ask")).toHaveCSS("opacity", /^0\.\d+$/);
   await expect(brief.locator(".term-line")).toHaveCSS("opacity", "1");
+  await expect(brief.locator(".term-words")).toHaveText("Waiting in Terminal, the tab in funtown");
   await brief.getByRole("button", { name: "Go to its tab" }).click();
   await expect.poll(() => jumps).toEqual([{ lead: "s1" }]);
   await expect(button(brief)).toHaveAttribute("aria-pressed", "true");
