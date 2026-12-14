@@ -115,6 +115,17 @@ to `~/.funtown/answers.jsonl`: when it was asked and closed, where it was answer
 in a terminal, elsewhere, dropped when its hook ended unanswered, or never shown because Claude Code sent
 no permission request for it), with its kind, how serious it was and whether you asked the Queen for her word.
 
+## The 90% count
+
+    npm run count-answers
+    npm run count-answers -- --from 2026-12-08
+
+Reads `~/.funtown/answers.jsonl` and prints how often an ask was answered in Funtown (its own terminal for a
+background session included) rather than in a terminal session or elsewhere, over the five latest days with an ask;
+`--from` starts the five days at that date. Asks closed without an answer and asks of terminal-only sessions are
+left out of the share and printed beside it, as are lines it can't read. It writes and sends nothing and needs no
+server.
+
 ## Development
 
     npm test

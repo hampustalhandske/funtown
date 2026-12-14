@@ -57,6 +57,16 @@ hook ended unanswered and the session's next prompt came within 60 s after it en
 or `unshown`, an ask whose PermissionRequest never came before its PostToolUse or a moved-on event, so a gap stays
 visible. The open calls of a session not listed yet are kept for `unlistedMs`, so its first ask pairs once it is.
 
+## The count
+
+`npm run count-answers` (`count-answers.ts`) reads the answers log (`FUNTOWN_ANSWERS`, default `~/.funtown/answers.jsonl`)
+and prints how GOAL.md's 90% test stands; it writes nothing, sends nothing and needs no server. Funtown's answers (`funtown`,
+and `terminal` on a background session or a line with no `session`) over Funtown's plus the misses (`terminal` on a terminal
+session, `elsewhere`, `unshown` with a reason other than `terminal-only`), cut to one decimal and never rounded up, over the
+five latest local days with an ask, or with `--from <yyyy-mm-dd>` the first five from that day on. `dropped` and `unshown`
+with `terminal-only` are left out and printed beside, and so are lines it can't read or whose `by` it doesn't know. Its tests
+(`tests/count-answers.test.ts`) call `count`, `report` and `run` directly.
+
 ## Jump
 
 `POST /jump { lead }` brings a terminal lead's app to the front. One table, `terminal-apps.ts`, gives each known app
