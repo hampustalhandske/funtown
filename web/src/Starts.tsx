@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Town } from "../../server/types.ts";
 import { closePane, openPanes, paneOf, typingPlace } from "./keys.ts";
-import { ask, type Failure } from "./post.ts";
+import { postFor, type Failure } from "./post.ts";
 import { closeNote, startsStep, type Note, type Opening, type Start } from "./starts.ts";
 import "./starts.css";
 
@@ -9,7 +9,7 @@ import "./starts.css";
 const TICK_MS = 1000;
 
 /** What to start: the server's route and its body, and how the notes name it. `pane` is the id of the What next pane it starts from (`paneOf`), if any. */
-export type What = Pick<Start, "kind" | "project" | "pane"> & { path: "/sessions" | "/runs"; body: object };
+export type StartRequest = Pick<Start, "kind" | "project" | "pane"> & { path: "/sessions" | "/runs"; body: object };
 
 /**
  * Every start of a session from this page, kept with the page and not with the pane it came from: `start` posts one and
@@ -40,10 +40,10 @@ export function useStarts(town: Town | null, open: (opening: Opening) => void) {
     const timer = setInterval(() => starts.current.length > 0 && step(), TICK_MS);
     return () => clearInterval(timer);
   }, [step]);
-  const start = useCallback(async ({ path, body, ...what }: What): Promise<Failure | null> => {
+  const start = useCallback(async ({ path, body, ...what }: StartRequest): Promise<Failure | null> => {
     const key = ++clicks.current;
     starts.current = [...starts.current, { ...what, key, openAtClick: openPanes().map(({ id }) => id) }];
-    const answer = await ask(path, body, [201], "Start");
+    const answer = await postFor(path, body, [201], "Start");
     const failure = typeof answer === "string" ? null : answer;
     const reply = typeof answer === "string" ? { id: (JSON.parse(answer) as { id: string }).id, at: Date.now() } : { reason: answer.message };
     starts.current = starts.current.map((s) => (s.key === key ? { ...s, reply } : s));

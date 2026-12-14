@@ -4,8 +4,8 @@ import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
 import { paneOf, useKey, useLayer } from "./keys.ts";
 import type { Failure } from "./post.ts";
-import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, startWait, type Place, type Row } from "./recipes.ts";
-import { Starting, type What } from "./Starts.tsx";
+import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type Place, type Row } from "./recipes.ts";
+import { Starting, type StartRequest } from "./Starts.tsx";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
 
@@ -68,7 +68,7 @@ function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => 
     <div className="where-choice" role="group" aria-label="Where">
       <span>Where</span>
       {(["house", "run"] as const).map((p) => (
-        <button key={p} type="button" className="place" aria-pressed={place === p} onClick={() => onChoose(p)}>{p === "house" ? "in the house" : "own worktree"}</button>
+        <button key={p} type="button" className="place" aria-pressed={place === p} onClick={() => onChoose(p)}>{WHERE_WORDS[p]}</button>
       ))}
     </div>
   );
@@ -81,7 +81,7 @@ function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => 
  * A new pick mounts this again, so everything starts afresh. Start hands `onStart` what to post; while that is `pending` Start keeps the focus,
  * says "Starting..." and takes no second press, and after a failure everything is kept.
  */
-function Picked({ row, house, pending, onStart }: { row: Row; house: House; pending: boolean; onStart: (what: Omit<What, "project" | "pane">) => void }) {
+function Picked({ row, house, pending, onStart }: { row: Row; house: House; pending: boolean; onStart: (what: Omit<StartRequest, "project" | "pane">) => void }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [edited, setEdited] = useState<string | null>(null);
@@ -90,7 +90,7 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
   const [agentsModel, setAgentsModel] = useState("");
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
   const own = ownStart(chosen, text, house.project);
-  const wait = startWait(row, text, chosen);
+  const wait = recipe ? startWait(recipe, text) : own.wait;
   function start() {
     if (wait !== undefined || pending) return;
     const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
@@ -136,7 +136,7 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
       {!recipe && choices}
       {prompt}
       {recipe && choices}
-      <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : "Starts a run in its own worktree.") : own.line}</p>
+      <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : RUN_LINE) : own.line}</p>
       <div className="act">
         <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={start}>Start</button>
         <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} />{!pending && (wait ?? "Cmd+Enter in the prompt starts too")}</span>
@@ -154,7 +154,7 @@ function Picked({ row, house, pending, onStart }: { row: Row; house: House; pend
  * page's one place for them, which closes this pane once it worked, if it is still open. While one is on its way no other
  * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick.
  */
-export function WhatNext({ house, now, start, onClose }: { house: House; now: number; start: (what: What) => Promise<Failure | null>; onClose: () => void }) {
+export function WhatNext({ house, now, start, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; onClose: () => void }) {
   const box = useLayer("pane", true, onClose);
   const [loaded, setLoaded] = useState<Loaded>({ rows: keyed([{ kind: "own" }]) });
   const [picked, setPicked] = useState<string | null>(null);
@@ -178,7 +178,7 @@ export function WhatNext({ house, now, start, onClose }: { house: House; now: nu
     setPicked(key);
     setFailed(null);
   };
-  const startFrom = async (what: Omit<What, "project" | "pane">) => {
+  const startFrom = async (what: Omit<StartRequest, "project" | "pane">) => {
     setFailed(null);
     setStarting(true);
     setFailed(await start({ ...what, project: house.project, pane: paneOf(box.current) }));

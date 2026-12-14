@@ -3,7 +3,7 @@ import { readIfExists } from "./files.ts";
 /** The command name the attach line uses when the file gives none. */
 export const DEFAULT_ATTACH_NAME = "claude";
 
-/** One word of letters, digits, `_`, `.` and `-`, not starting with `-`, at most 64: safe to paste in a shell. */
+/** One word of letters, digits, `_`, `.` and `-`, not starting with `-`, at most 64: safe to paste in a shell, and as it is in an HTML attribute. */
 const ATTACH_NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$/;
 
 /**
@@ -26,7 +26,3 @@ export function readAttachName(path?: string): { name: string; problem?: string 
   }
   return { name: word };
 }
-
-/** `text` as the value of a double- or single-quoted HTML attribute. */
-export const attributeText = (text: string): string =>
-  text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("'", "&#39;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");

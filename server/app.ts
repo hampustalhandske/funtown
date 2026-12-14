@@ -22,7 +22,7 @@ import { createMarks, createVariable, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
-import { attributeText, readAttachName } from "./attach-name.ts";
+import { readAttachName } from "./attach-name.ts";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../web/dist/", import.meta.url));
 const DEFAULT_STEWARD_PROMPT = fileURLToPath(new URL("./steward.md", import.meta.url));
@@ -896,7 +896,7 @@ export async function startServer(opts: {
           const { name, problem } = readAttachName(opts.attachName);
           if (problem) logError("attach-name", problem, opts.attachName);
           res.writeHead(200, { "content-type": type, "content-security-policy": csp() });
-          res.end(`${html.slice(0, at)}<meta name="funtown-token" content="${token}"><meta name="funtown-attach-name" content="${attributeText(name)}">${html.slice(at)}`);
+          res.end(`${html.slice(0, at)}<meta name="funtown-token" content="${token}"><meta name="funtown-attach-name" content="${name}">${html.slice(at)}`);
           return;
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== "ENOENT") {

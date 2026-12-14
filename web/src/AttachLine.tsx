@@ -7,7 +7,7 @@ const COPIED_MS = 2000;
 /** What the line says when the clipboard didn't take the command: the command is selected, so the keyboard can copy it. */
 const COPY_FAILED = "Couldn't copy. It's selected: press Cmd+C.";
 
-/** The width rule, always shown at the end of the hint (measured on Claude Code 2.1.346). */
+/** The width rule, always shown at the end of the hint. */
 const WIDTH_RULE = "The session takes the size of the terminal that opened or was resized last. If yours gets too narrow, resize it. If the one here looks wrong, close this panel and open it again.";
 
 /** The command's name the server put in the page as `<meta name="funtown-attach-name">`: the word the user gave it, else `claude`. */
@@ -29,23 +29,13 @@ export function AttachLine({ shortId }: { shortId: string }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  /** Selects the command's text, so Cmd+C copies it. */
-  function select() {
-    const selection = window.getSelection();
-    if (!selection || !code.current) return;
-    const range = document.createRange();
-    range.selectNodeContents(code.current);
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }
-
   async function copy() {
     clearTimeout(timer.current);
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
       await navigator.clipboard.writeText(command);
     } catch {
-      select();
+      // No clipboard at all fails here too. Selected, the command is there for Cmd+C.
+      if (code.current) window.getSelection()?.selectAllChildren(code.current);
       setSaid("failed");
       return;
     }

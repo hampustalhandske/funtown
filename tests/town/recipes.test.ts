@@ -70,7 +70,7 @@ describe("fillPrompt", () => {
 });
 
 describe("startWait", () => {
-  const [picked, own] = orderRows([recipe("r", { prompt: "{one} and {two}" })], undefined, NOW);
+  const picked = recipe("r", { prompt: "{one} and {two}" });
 
   test("names the first of the recipe's blanks still in the text", () => {
     expect(startWait(picked, "x {two} y {one}")).toBe("Fill one first");
@@ -85,17 +85,8 @@ describe("startWait", () => {
     expect(startWait(picked, "x y {other}")).toBeUndefined();
   });
 
-  test("an empty prompt waits on a recipe, not on the own row, which starts a plain lead", () => {
+  test("an empty prompt waits", () => {
     expect(startWait(picked, "  \n")).toBe("Write a prompt first");
-    expect(startWait(own, "")).toBeUndefined();
-  });
-
-  test("the own prompt waits on nothing but a prompt in its own worktree", () => {
-    expect(startWait(own, "use {anything}")).toBeUndefined();
-    expect(startWait(own, "")).toBeUndefined(); // not chosen: the place is the house
-    expect(startWait(own, "  ", "house")).toBeUndefined();
-    expect(startWait(own, " \n", "run")).toBe("Write a prompt first, or pick in the house");
-    expect(startWait(own, "x", "run")).toBeUndefined();
   });
 });
 
