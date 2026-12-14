@@ -71,6 +71,30 @@ test("a_background_session_opens_a_live_terminal_that_echoes_typed_text_and_send
   expect(violations).toEqual([]);
 });
 
+test("what_i_type_while_the_terminal_connects_is_sent_in_order_shift_enter_too", async ({ page }) => {
+  // Catches a Shift+Enter dropped, or sent before the words typed ahead of it.
+  const sent: string[] = [];
+  let connect = () => {};
+  await page.routeWebSocket(/\/term/, async (ws) => {
+    ws.onMessage((m) => {
+      const frame = JSON.parse(String(m)) as { t: string; d?: string };
+      if (frame.t === "in") sent.push(frame.d!);
+    });
+    await new Promise<void>((go) => (connect = go));
+  });
+  fake.list([bg()]);
+  await page.goto("/work.html");
+  await row(page, "beta").click({ position: { x: 5, y: 5 } });
+  await showTerminal(page.getByRole("dialog"));
+  await expect(page.locator(".terminal textarea")).toBeFocused();
+  await page.keyboard.type("one");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two");
+  expect(sent).toEqual([]);
+  connect();
+  await expect.poll(() => sent.join("")).toBe("one\x1b\rtwo");
+});
+
 test("a_terminal_session_shows_go_to_terminal_and_no_bg_hint_and_no_live_terminal", async ({ page }) => {
   fake.list([session()]);
   await page.goto("/work.html");

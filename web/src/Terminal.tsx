@@ -136,6 +136,11 @@ export function SessionTerminal({
     };
     // What is typed while the socket connects, which a terminal that opens with the keyboard in it may get.
     let early = "";
+    /** Types `d` into the session, or keeps it until the socket is open. */
+    const type = (d: string) => {
+      if (socket.readyState === WebSocket.CONNECTING) early += d;
+      else send({ t: "in", d });
+    };
     socket.onopen = () => {
       // A resize while the socket was connecting was dropped, so send the size it has now.
       send({ t: "resize", c: term.cols, r: term.rows });
@@ -148,13 +153,10 @@ export function SessionTerminal({
         return false;
       }
       if (event.key !== "Enter" || !event.shiftKey) return true;
-      if (event.type === "keydown") send({ t: "in", d: "\x1b\r" });
+      if (event.type === "keydown") type("\x1b\r");
       return false;
     });
-    term.onData((d) => {
-      if (socket.readyState === WebSocket.CONNECTING) early += d;
-      else send({ t: "in", d });
-    });
+    term.onData(type);
     term.onResize(({ cols, rows }) => send({ t: "resize", c: cols, r: rows }));
     const observer = new ResizeObserver(() => fit.fit());
     observer.observe(host.current!);
