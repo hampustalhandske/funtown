@@ -1,9 +1,9 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { E2E_FAKE_DIR, FakeClaude } from "../fake-claude.ts";
-import { addProjectFolder, pr, removeProjectFolder, stubStream, town } from "./stream.ts";
+import { addProjectFolder, house, lead, pr, removeProjectFolder, stubStream, town } from "./stream.ts";
 
 const fake = FakeClaude.at(E2E_FAKE_DIR);
 /** The recipes file the e2e server reads (`FUNTOWN_RECIPES` in playwright.config.ts). */
@@ -390,17 +390,18 @@ test("one_pane_on_the_right_at_a_time_a_characters_panel_and_what_next_replace_e
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
-/** The town with house "alpha" in the temp folder: a resting lead and a green PR #13, its phase `build`. */
+/** The town with house "alpha" in the temp folder: a resting lead and a green PR #13, its phase `build`. Gives its stream. */
 async function openTown(page: Page, path = "/") {
   recipes([PLAIN]);
   await addProjectFolder(cwd);
   const resting = { id: "r1", name: "rester", stage: "done", activity: null, step: null, tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [] };
-  await stubStream(page, town([{ project: "alpha", cwd, leads: [resting], phase: phase(), parcels: [pr(13)], parcelsAt: Date.now() }]));
+  const stream = await stubStream(page, town([{ project: "alpha", cwd, leads: [resting], phase: phase(), parcels: [pr(13)], parcelsAt: Date.now() }]));
   await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.goto(path);
   await expect(page.locator("ul.town-list button").first()).toBeAttached();
   await expect(page.locator("canvas")).toHaveCount(1);
   await page.waitForTimeout(1200); // the camera settles on the scene the arrows read
+  return stream;
 }
 const plate = (page: Page) => page.locator(".plate");
 const townButton = (page: Page, name: RegExp) => page.getByRole("list", { name: "Town" }).getByRole("button", { name });
@@ -506,4 +507,173 @@ test("a_start_from_the_town_posts_the_run_and_closes_the_pane", async ({ page })
   await row(page, "Plain step").getByRole("button", { name: "Start" }).click();
   await expect(pane(page)).toHaveCount(0);
   await expect.poll(() => fake.started().map((s) => ({ cwd: s.cwd, argv: s.argv }))).toEqual([{ cwd, argv: ["--bg", "Do the plain thing"] }]);
+});
+
+/** Holds every start's request: `count` says how many wait, `answer` answers the oldest. */
+async function holdStarts(page: Page) {
+  const held: Route[] = [];
+  await page.route(/\/(runs|sessions)$/, (r) => void held.push(r));
+  return {
+    count: () => held.length,
+    answer: async (status: number, body: string) => {
+      await expect.poll(() => held.length).toBeGreaterThan(0);
+      await held.shift()!.fulfill({ status, body });
+    },
+  };
+}
+const CREATED = JSON.stringify({ id: "abcd1234" });
+/** The session that `CREATED` names, as the town lists it. */
+const fresh = (over = {}) => lead({ id: "s2", name: "fresh", kind: "background", shortId: "abcd1234", tty: null, ...over });
+const note = (page: Page, words: string) => page.getByRole("status").getByRole("group").filter({ hasText: words });
+
+/** The work view with the houses alpha and beta and one recipe, a run. */
+async function openTwo(page: Page) {
+  recipes([PLAIN]);
+  await addProjectFolder(cwd);
+  const stream = await stubStream(page, town([house("alpha", []), house("beta", [])]));
+  await page.goto("/work.html");
+  await expect(page.locator("section.house")).toHaveCount(2);
+  return stream;
+}
+/** Opens What next of `project` and picks the plain recipe; gives its row. */
+async function pickPlain(page: Page, project: string) {
+  await page.locator(`section[aria-label="${project}"]`).getByRole("button", { name: "Next step..." }).click();
+  await page.getByRole("button", { name: "Plain step" }).click();
+  return row(page, "Plain step");
+}
+
+for (const other of ["beta", "alpha"]) {
+  for (const [what, status, body, words] of [
+    ["201", 201, CREATED, "Starting a run in alpha..."],
+    ["failure", 500, "no login", "Couldn't start a run in alpha: no login"],
+  ] as const) {
+    test(`a_${what}_after_esc_leaves_what_next_on_${other}_and_its_text_alone_and_says_so_in_a_note`, async ({ page }) => {
+      // Catches a late answer closing a pane opened since, and a failure nobody hears of.
+      const starts = await holdStarts(page);
+      await openTwo(page);
+      await (await pickPlain(page, "alpha")).getByRole("button", { name: "Start" }).click();
+      await page.keyboard.press("Escape");
+      await expect(note(page, "Starting a run in alpha...")).toBeVisible();
+      const prompt = (await pickPlain(page, other)).getByRole("textbox", { name: "Prompt" });
+      await prompt.fill("my words");
+      const answered = page.waitForResponse("**/runs");
+      await starts.answer(status, body);
+      await answered;
+      await expect(note(page, words)).toBeVisible();
+      await expect(prompt).toBeFocused();
+      await expect(prompt).toHaveValue("my words");
+      await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText(`What next in ${other}`);
+      if (status === 201) return;
+      await expect(pane(page).getByRole("alert")).toHaveCount(0);
+      await note(page, words).getByRole("button", { name: "Close note" }).click();
+      await expect(note(page, words)).toHaveCount(0);
+      await expect(prompt).toBeFocused();
+    });
+  }
+}
+
+test("start_keeps_the_focus_while_it_starts_takes_no_second_press_and_enter_tries_again_after_a_failure", async ({ page }) => {
+  // Catches a disabled Start, which drops the keyboard focus, and a start posted twice.
+  const starts = await holdStarts(page);
+  await openTwo(page);
+  const picked = await pickPlain(page, "alpha");
+  await picked.getByRole("textbox", { name: "Prompt" }).fill("my words");
+  const start = picked.getByRole("button", { name: "Start" });
+  await start.focus();
+  await page.keyboard.press("Enter");
+  await expect(picked.getByText("Starting...")).toBeVisible();
+  await expect(start).toHaveAttribute("aria-disabled", "true");
+  await expect(start).not.toHaveAttribute("disabled");
+  await page.keyboard.press("Enter");
+  await start.dispatchEvent("click");
+  await starts.answer(500, "no login");
+  await expect(picked.getByRole("alert")).toHaveText("no login");
+  expect(starts.count()).toBe(0);
+  await expect(page.getByRole("status").getByRole("group")).toHaveCount(0);
+  await expect(picked.getByRole("textbox", { name: "Prompt" })).toHaveValue("my words");
+  await expect(start).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(picked.getByRole("alert")).toHaveCount(0);
+  await starts.answer(201, CREATED);
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("a_failure_after_another_row_was_picked_stands_in_the_row_that_started_it", async ({ page }) => {
+  // Catches a failure lost with the row's fields while the pane, still open, keeps the note away.
+  const starts = await holdStarts(page);
+  await openTwo(page);
+  const picked = await pickPlain(page, "alpha");
+  await picked.getByRole("button", { name: "Start" }).click();
+  await page.getByRole("button", { name: "Your own prompt" }).click();
+  await starts.answer(500, "no login");
+  await expect(picked.getByRole("alert")).toHaveText("no login");
+  await expect(row(page, "Your own prompt").getByRole("textbox", { name: "Prompt" })).toBeVisible();
+});
+
+test("a_run_listed_before_its_201_opens_without_its_terminal_though_i_started_it_from_the_prompt", async ({ page }) => {
+  // Catches the focus left in the starting pane's own prompt taken for moving on, and a run that takes the keyboard.
+  const starts = await holdStarts(page);
+  const stream = await openTwo(page);
+  const picked = await pickPlain(page, "alpha");
+  await picked.getByRole("textbox", { name: "Prompt" }).press("Meta+Enter");
+  await expect(picked.getByText("Starting...")).toBeVisible();
+  stream.send(town([house("alpha", [fresh()]), house("beta", [])]));
+  await expect(page.locator("section.house .character").filter({ hasText: "fresh" })).toBeVisible();
+  await expect(pane(page)).toBeVisible();
+  await starts.answer(201, CREATED);
+  const panel = page.getByRole("dialog", { name: "fresh details" });
+  await expect(panel.getByRole("button", { name: "Show terminal" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.locator(":focus")).toHaveCount(0);
+  await expect(page.getByRole("status").getByRole("group")).toHaveCount(0);
+});
+
+test("a_house_recipes_lead_opens_with_its_terminal_shown_and_the_keyboard_in_it", async ({ page }) => {
+  recipes([{ label: "Plan it", prompt: "Plan the thing", where: "house" }]);
+  await addProjectFolder(cwd);
+  await page.goto("/work.html");
+  await page.locator(`section.house[title="${cwd}"]`).getByRole("button", { name: "Next step..." }).click();
+  await page.getByRole("button", { name: "Plan it" }).click();
+  await row(page, "Plan it").getByRole("button", { name: "Start" }).click();
+  // the next poll can take longer than the default 5 s on a busy Mac
+  await expect(page.getByRole("dialog", { name: /^fresh-/ }).locator(".terminal textarea")).toBeFocused({ timeout: 10_000 });
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("on_the_town_a_start_closes_the_pane_at_its_201_and_the_panel_opens_at_the_listing_or_by_the_notes_open", async ({ page }) => {
+  // Catches a town page whose starts go round the shared place, and a note that takes the keyboard.
+  const starts = await holdStarts(page);
+  const stream = await openTown(page);
+  const listing = (...leads: unknown[]) => town([{ project: "alpha", cwd, leads, phase: phase() }]);
+  /** N on the marked house, the recipe, Start and its 201, all by keys. */
+  const startOne = async (id: string) => {
+    await page.keyboard.press("n");
+    await expect(row(page, "Plain step")).toBeVisible(); // the rows come with the recipes file
+    await page.keyboard.press("1");
+    await row(page, "Plain step").getByRole("button", { name: "Start" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(pane(page).getByText("Starting...")).toBeVisible();
+    await starts.answer(201, JSON.stringify({ id }));
+    await expect(pane(page)).toHaveCount(0);
+    await expect(note(page, "Starting a run in alpha...")).toBeVisible();
+    await expect(page.locator(":focus")).toHaveCount(0);
+  };
+  await page.keyboard.press("ArrowLeft");
+  await startOne("abcd1234");
+  stream.send(listing(fresh()));
+  await expect(page.getByRole("dialog", { name: "fresh details" })).toBeVisible();
+  await expect(note(page, "alpha")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await startOne("beef5678");
+  await page.keyboard.press("?");
+  stream.send(listing(fresh(), fresh({ id: "s3", name: "later", shortId: "beef5678" })));
+  const ready = note(page, "The new run in alpha is ready");
+  await expect(ready).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("Key sheet");
+  await expect(page.locator(":focus")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await ready.getByRole("button", { name: "Open" }).click();
+  await expect(page.getByRole("dialog", { name: "later details" }).getByRole("button", { name: "Show terminal" })).toBeVisible();
+  await expect(ready).toHaveCount(0);
 });

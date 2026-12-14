@@ -368,7 +368,7 @@ export function TownPage() {
       {sheet && <KeySheet onClose={hideSheet} />}
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
-      {next && <WhatNext key={next.cwd} house={next} now={now} onClose={closeNext} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} onClose={closeNext} />}
       {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} onClose={onClose} />}
       <Toasts
         toasts={toasts}

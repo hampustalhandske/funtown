@@ -29,6 +29,7 @@
 .what-next .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.4rem; }
 .what-next .start { padding: 0.15rem 1rem; font: inherit; font-weight: 700; color: var(--ink); background: var(--amber); border: 2px solid var(--ink); border-radius: 0.5rem; cursor: pointer; }
 .what-next .start:disabled { color: #888; background: #ddd; border-color: #aaa; cursor: default; }
+.what-next .start[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
 .what-next .wait { font-size: 0.8rem; color: #b0363b; }
 .what-next .wait.ok { color: var(--muted); }
 .what-next .error, .what-next .problem { margin: 0.4rem 0 0; font-size: 0.85rem; color: #b0363b; overflow-wrap: anywhere; }

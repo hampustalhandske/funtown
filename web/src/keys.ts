@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * The layers Esc closes, topmost first: the undo window, a text box (made by the module itself, from the
@@ -9,7 +9,7 @@ export type LayerKind = "undo" | "text" | "sheet" | "pane" | "press" | "classroo
 const RANK: Record<LayerKind, number> = { undo: 0, text: 1, sheet: 2, pane: 3, press: 4, classroom: 5, mark: 6 };
 
 /** A layer a page registers; the text box layer is never registered, the module finds it in the focused element. */
-type Layer = { id: string; kind: Exclude<LayerKind, "text">; close: () => void; character?: string };
+type Layer = { id: string; kind: Exclude<LayerKind, "text">; close: () => void; character?: string; box: RefObject<HTMLElement | null> };
 /** The page's latest urgency walk, read when Space is pressed. */
 type Walk = { current: { list: { key: string }[]; current: string | null; open: (index: number) => void } };
 
@@ -142,26 +142,32 @@ function listen() {
 export const openPanes = (): { id: string; character?: string }[] =>
   layers.filter(({ kind }) => kind === "pane" || kind === "sheet").map(({ id, character }) => ({ id, character }));
 
+/** The id, as `openPanes` gives it, of the open pane that `element` is in; undefined for none, or for a pane that gave `useLayer`'s ref to no element. */
+export const paneOf = (element: Element | null): string | undefined => layers.find(({ box }) => element !== null && box.current?.contains(element))?.id;
+
 /** Closes the pane with this `id` of `openPanes`, if it is still open. */
 export const closePane = (id: string): void => layers.find((l) => l.id === id)?.close();
 
 /**
  * Makes a layer of `kind` for as long as `open` is true: Esc closes the topmost layer with `close`, one per press.
  * The latest layer opened of a kind closes first, and a layer keeps its place when `close` changes.
- * A character's panel gives its `character`'s id, which `openPanes` tells.
+ * A character's panel gives its `character`'s id, which `openPanes` tells. Gives a ref for the layer's element, which
+ * `paneOf` finds the layer by.
  */
-export function useLayer(kind: Layer["kind"], open: boolean, close: () => void, character?: string): void {
+export function useLayer(kind: Layer["kind"], open: boolean, close: () => void, character?: string): RefObject<HTMLElement | null> {
   const latest = useRef(close);
   latest.current = close;
+  const box = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open) return;
     listen();
-    const layer: Layer = { id: String(++opened), kind, close: () => latest.current(), character };
+    const layer: Layer = { id: String(++opened), kind, close: () => latest.current(), character, box };
     layers.push(layer);
     return () => {
       layers.splice(layers.indexOf(layer), 1);
     };
   }, [kind, open, character]);
+  return box;
 }
 
 /**

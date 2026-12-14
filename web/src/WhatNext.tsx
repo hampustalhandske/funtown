@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
-import { useKey, useLayer } from "./keys.ts";
+import { paneOf, useKey, useLayer } from "./keys.ts";
+import type { Failure } from "./post.ts";
 import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, startWait, type Place, type Row } from "./recipes.ts";
+import type { What } from "./Starts.tsx";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
 
@@ -70,9 +72,10 @@ function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => 
  * The open row's body. A recipe: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
  * Run on and Agents on, where it starts, and Start. The own prompt: Where, Run on, Agents on, the prompt, the line that says what Start does, and Start;
  * an empty prompt starts a plain lead in the house (`/sessions`), a typed one a run or, in the house, a lead with the prompt (`/runs`).
- * A new pick mounts this again, so everything starts afresh. `onStarted` runs once the start answered 201; a failure shows its reason (with the setup hint after a 500) and keeps everything.
+ * A new pick mounts this again, so everything starts afresh. Start hands `onStart` what to post; until that settles Start keeps the focus,
+ * says "Starting..." and takes no second press, and after a failure everything is kept.
  */
-function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: () => void }) {
+function Picked({ row, house, onStart }: { row: Row; house: House; onStart: (what: Omit<What, "project" | "pane">) => Promise<void> }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [edited, setEdited] = useState<string | null>(null);
@@ -80,25 +83,20 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
   const [model, setModel] = useState("");
   const [agentsModel, setAgentsModel] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ message: string; setup: boolean } | null>(null);
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
   const own = ownStart(chosen, text, house.project);
   const wait = startWait(row, text, chosen);
   async function start() {
     if (wait !== undefined || pending) return;
     setPending(true);
-    setError(null);
     const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
-    const [path, body] = recipe
-      ? ["/runs", { cwd: house.cwd, prompt: text, where: whereOf(row), ...models, recipe: recipe.label }]
-      : own.call === "sessions" ? ["/sessions", { cwd: house.cwd, ...models }] : ["/runs", { cwd: house.cwd, prompt: text, where: own.place, ...models }];
-    try {
-      const reply = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-funtown-token": funtownToken() }, body: JSON.stringify(body) });
-      if (reply.status === 201) return onStarted();
-      setError({ message: (await reply.text()) || `Request failed (${reply.status}).`, setup: reply.status === 500 });
-    } catch {
-      setError({ message: "Couldn't reach Funtown.", setup: false });
-    }
+    const where = recipe ? whereOf(row) : own.place;
+    const kind = where === "house" ? "lead" : "run";
+    await onStart(
+      !recipe && own.call === "sessions"
+        ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models } }
+        : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
+    );
     setPending(false);
   }
   const choices = (
@@ -137,11 +135,9 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
       {recipe && choices}
       <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : "Starts a run in its own worktree.") : own.line}</p>
       <div className="act">
-        <button type="button" className="start" disabled={pending || wait !== undefined} onClick={() => void start()}>Start</button>
-        <span className={`wait${wait === undefined ? " ok" : ""}`}>{wait ?? "Cmd+Enter in the prompt starts too"}</span>
+        <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={() => void start()}>Start</button>
+        <span className={`wait${pending || wait === undefined ? " ok" : ""}`}>{pending ? "Starting..." : (wait ?? "Cmd+Enter in the prompt starts too")}</span>
       </div>
-      {error && <p role="alert" className="error">{error.message}</p>}
-      {error?.setup && <p className="hint">{SETUP_HINT}</p>}
     </div>
   );
 }
@@ -150,12 +146,15 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
  * The What next pane of `house`, shared by both pages (a `pane` layer: Esc closes it): the rows of the recipes file
  * (read each time the pane opens) with the house's phase put first, then "Your own prompt". Keys 1 to 9 pick a row
  * outside typing places while it is open. `now` is the page's clock, which judges the phase file's age; the rows keep the
- * order they were opened in. A start that worked calls `onClose`.
+ * order they were opened in. A start goes to `start`, the page's one place for them, which closes this pane once it
+ * worked, if it is still open; a failure shows its reason under the row that started it, with the setup hint after a 500,
+ * until the next start or pick.
  */
-export function WhatNext({ house, now, onClose }: { house: House; now: number; onClose: () => void }) {
-  useLayer("pane", true, onClose);
+export function WhatNext({ house, now, start, onClose }: { house: House; now: number; start: (what: What) => Promise<Failure | null>; onClose: () => void }) {
+  const box = useLayer("pane", true, onClose);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
+  const [failed, setFailed] = useState<{ row: number; why: Failure } | null>(null);
   useEffect(() => {
     let current = true;
     void load(house, now).then((l) => current && setLoaded(l));
@@ -165,7 +164,16 @@ export function WhatNext({ house, now, onClose }: { house: House; now: number; o
     // Read once, when the pane opens; the order then holds while the town changes under it.
   }, []);
   const rows = loaded?.rows ?? [];
-  const pick = (i: number) => setPicked((open) => (open === i ? open : i));
+  const pick = (i: number) => {
+    if (picked === i) return;
+    setPicked(i);
+    setFailed(null);
+  };
+  const startFrom = async (i: number, what: Omit<What, "project" | "pane">) => {
+    setFailed(null);
+    const why = await start({ ...what, project: house.project, pane: paneOf(box.current) });
+    if (why) setFailed({ row: i, why });
+  };
   DIGITS.forEach((key, i) => useKey(key, () => pick(i), i < rows.length));
   const fitting = rows.filter((r) => r.kind === "recipe" && r.fits).length;
   const item = (row: Row, i: number) => {
@@ -179,12 +187,18 @@ export function WhatNext({ house, now, onClose }: { house: House; now: number; o
             {sends && <> {sends}</>}
           </span>
         </button>
-        {picked === i && <Picked row={row} house={house} onStarted={onClose} />}
+        {picked === i && <Picked row={row} house={house} onStart={(what) => startFrom(i, what)} />}
+        {failed?.row === i && (
+          <div className="detail">
+            <p role="alert" className="error">{failed.why.message}</p>
+            {failed.why.status === 500 && <p className="hint">{SETUP_HINT}</p>}
+          </div>
+        )}
       </li>
     );
   };
   return (
-    <aside className="panel what-next" role="dialog" aria-label={`What next in ${house.project}`}>
+    <aside ref={box} className="panel what-next" role="dialog" aria-label={`What next in ${house.project}`}>
       <button type="button" className="close" aria-label="Close" onClick={onClose}>✕</button>
       <h2>What next in {house.project}</h2>
       {loaded && fitting > 0 ? (
