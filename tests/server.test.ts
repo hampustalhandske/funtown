@@ -189,8 +189,9 @@ describe("GET / with an unreadable index.html", () => {
 describe("hook data for a session that is never listed", () => {
   it("is_forgotten_after_unlistedMs_so_a_later_listing_does_not_inherit_its_tty", async () => {
     const { url, fake } = await start({ unlistedMs: 200 });
-    const heardAt = Date.now();
     await post(url, ev("SessionStart", {}, "s9"));
+    // Read after the reply, so it is never earlier than the server's own time for the event, however slow the post.
+    const heardAt = Date.now();
     // A list the town applied after the expiry has run the expiry; a fixed sleep can end before any poll finishes under load.
     await townWhere(url, (t) => (t.listedAt ?? 0) > heardAt + 200, 10_000);
     fake.list([listed("s9", "/work/demo-app")]);
