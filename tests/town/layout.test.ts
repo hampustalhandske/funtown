@@ -96,6 +96,7 @@ describe("layout", () => {
     const pose = Object.fromEntries(all.flatMap((p) => (p.kind === "lead" || p.kind === "hat" ? [[p.id, p.pose]] : [])));
     expect(pose).toEqual({ marked: "rest", "q-sub": "rest", "s-sub": "stuck", "w-sub": "inside", plain: "wait" });
     expect(of(all, "building")[0].flag).toBe(true); // the plain lead's flag only
+    expect(all.filter((p) => "line" in p && p.line).map((p) => (p as { id: string }).id)).toEqual(["plain"]);
     // Resting at its house, it can bring the finished PR up as any resting lead does.
     expect(of(all, "parcel")[0].carrier).toBe("character:marked");
   });

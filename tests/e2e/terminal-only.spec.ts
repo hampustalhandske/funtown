@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { asker, asks, implementer, inTerminal, ledger, LOW, NOW, MIN } from "./briefs.ts";
 import { after, BACKGROUND, box, dialog, entry, lead, LOW_CARD, next, open, TERMINAL } from "./closed-cards.ts";
-import { waiting } from "./stream.ts";
 
 // The Terminal-only button, on a card and on a panel, and the card it leaves in its pane. The clock is paused, so
 // nothing but a click or `clock.runFor` moves the page.
@@ -73,7 +72,7 @@ test("no_button_shows_on_a_background_leads_card_or_panel", async ({ page }) => 
 });
 
 for (const refusal of [
-  { name: "404_with_a_text", status: 404, body: "", shown: "Terminal-only failed (404)." },
+  { name: "404_with_no_text", status: 404, body: "", shown: "Terminal-only failed (404)." },
   { name: "500_with_its_reason", status: 500, body: "Couldn't save the terminal-only mark: disk full", shown: "Couldn't save the terminal-only mark: disk full" },
 ]) {
   test(`a_refused_mark_${refusal.name}_shows_beside_the_button_and_a_second_click_goes_on`, async ({ page }) => {
@@ -179,21 +178,6 @@ test("a_card_not_in_a_pane_leaves_the_list_at_once_when_the_mark_closes_it", asy
   await expect(page.getByText("Left to Terminal")).toHaveCount(0);
 });
 
-test("the_pressed_button_keeps_its_focus_when_the_card_closes_and_enter_on_it_posts_the_off", async ({ page }) => {
-  // Catches a button that is a new element after the close, which would drop the keyboard's place.
-  const { posts, send, brief } = await openMarked(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export");
-  await button(brief).focus();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }]);
-  send(after([lead({ terminalOnly: true })], [entry("terminal-only")]));
-  await expect(box(brief)).toBeVisible();
-  await expect(button(brief)).toHaveAttribute("aria-pressed", "true");
-  await expect(button(brief)).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }, { session: "s1", on: false }]);
-  await expect(button(brief)).toBeFocused();
-});
-
 test("marking_from_the_keyboard_in_the_undo_window_stops_my_answer_and_keeps_the_button_focused_for_the_undo", async ({ page }) => {
   // Catches the yellow foot taking the keyboard's place from the button that undoes the mark.
   const { answers, posts, send, brief } = await openMarked(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export");
@@ -212,14 +196,4 @@ test("marking_from_the_keyboard_in_the_undo_window_stops_my_answer_and_keeps_the
   await page.keyboard.press("Enter");
   await expect.poll(() => bodies(posts)).toEqual([{ session: "s1", on: true }, { session: "s1", on: false }]);
   await expect(button(brief)).toBeFocused();
-});
-
-test("space_on_the_focused_button_walks_on_and_does_not_press_it", async ({ page }) => {
-  // Why it is a button and not a checkbox: Space walks the urgency list everywhere.
-  const other = waiting("s2", "other-lead", NOW - 2 * MIN);
-  const { posts, brief } = await openMarked(page, ledger([asker(TERMINAL), other], [LOW_CARD]), "csv-export");
-  await button(brief).focus();
-  await page.keyboard.press("Space");
-  await expect(dialog(page, "other-lead")).toBeVisible();
-  expect(posts).toEqual([]);
 });

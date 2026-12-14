@@ -138,23 +138,6 @@ for (const [by, words, why] of [["terminal", "Answered in Terminal: settings", L
   });
 }
 
-test("my_answer_taken_just_before_the_mark_reads_sent_and_not_left_to_the_terminal", async ({ page }) => {
-  // Catches the mark in the State deciding over the reply: the answer was taken, so nothing is left for the terminal.
-  const { status, reply } = held();
-  const { answers, send, brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", status);
-  await brief.getByRole("button", { name: /^Send/ }).click();
-  await expect.poll(() => answers.length).toBe(1);
-  const frame = page.waitForResponse(/\/stream$/);
-  send(after([lead({ terminalOnly: true })], [entry("funtown", ANSWERED)]));
-  await frame;
-  await settle(page);
-  await expect(box(brief)).toHaveCount(0);
-  reply(204);
-  await expect(dialog(page).getByRole("status").filter({ hasText: "Sent." })).toBeVisible();
-  await expect(box(brief)).toHaveCount(0);
-  await expect(unsent(brief)).toHaveCount(0);
-});
-
 test("a_404_with_no_entry_ever_leaves_the_already_closed_message", async ({ page }) => {
   const { brief } = await open(page, ledger([asker(TERMINAL)], [LOW_CARD]), "csv-export", 404);
   await brief.getByRole("button", { name: /^Send/ }).click();

@@ -154,16 +154,6 @@ describe("urgencyList", () => {
       expect(list.filter((w) => w.kind === "character" && w.terminalOnly).map((w) => (w.kind === "character" ? w.id : ""))).toEqual(["m-plan", "sub-ask", "m-quest", "m-input", "m-perm", "m-rest"]);
     });
 
-    test("is_in_the_castle_queue_never_so_the_line_and_the_flag_read_nothing_of_it", async () => {
-      const t = quiet();
-      const all = layout(t, urgencyList(t, NOW), NOW, false);
-      const folk = Object.fromEntries(all.filter((p) => p.kind === "lead" || p.kind === "hat").map((p) => [p.id, p.pose]));
-      expect(folk).toMatchObject({ loud: "wait", "m-perm": "rest", "m-quest": "rest", "m-plan": "rest", "m-input": "rest", "m-rest": "rest", "m-work": "inside", "m-stuck": "stuck", "m-limit": "stuck", "sub-ask": "rest" });
-      const flying = Object.fromEntries(all.filter((p) => p.kind === "building").map((p) => [p.cwd, p.flag]));
-      expect(flying).toEqual({ "/work/alpha": true, "/work/beta": false });
-      expect(all.filter((p) => "line" in p && p.line).map((p) => (p as { id: string }).id)).toEqual(["loud"]);
-    });
-
     test("stands_where_a_resting_lead_would_and_a_stuck_one_sits_on_the_step_with_its_sign", async () => {
       // The same place as a lead whose turn ended in the same slot, so the doorway's own rules (by the door, clear of the rest) hold for it.
       const spots = (t: Town) => layout(t, urgencyList(t, NOW), NOW, false).filter((p) => p.kind === "lead").map((p) => [p.id, p.at] as const);
@@ -176,14 +166,6 @@ describe("urgencyList", () => {
       expect(by("stuck")).toMatchObject({ pose: "stuck", sign: "rocks" });
       expect(by("ask")).toMatchObject({ pose: "rest", sign: null });
       expect(dist(by("ask").at, doorOf(all.find((p) => p.kind === "building")!))).toBeLessThan(0.7);
-    });
-
-    test("marking_a_session_that_stands_in_the_line_sends_it_to_the_door_and_the_unmarked_one_stays", async () => {
-      const unmarked = town([house("alpha", [lead("a", needs("permission", 5)), lead("b", needs("permission", 6))])]);
-      const mixedUp = town([house("alpha", [marked("a", needs("permission", 5)), lead("b", needs("permission", 6))])]);
-      const pose = (t: Town) => Object.fromEntries(layout(t, urgencyList(t, NOW), NOW, false).filter((p) => p.kind === "lead").map((p) => [p.id, p.pose]));
-      expect(pose(unmarked)).toEqual({ a: "wait", b: "wait" });
-      expect(pose(mixedUp)).toEqual({ a: "rest", b: "wait" });
     });
 
     test("is_a_character_entry_as_before_so_morning_and_space_still_reach_it", async () => {

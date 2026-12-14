@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { count, report, run } from "../server/count-answers.ts";
+import { realDir } from "./helpers.ts";
 
 /**
  * The 90% count (`npm run count-answers`), at its pure seam: the log's text in, the numbers out.
@@ -158,7 +158,7 @@ describe("the script", () => {
     spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, FUNTOWN_ANSWERS: file } });
 
   it("prints the count of the log FUNTOWN_ANSWERS names and exits 0", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "funtown-count-")), "answers.jsonl");
+    const file = join(realDir(), "answers.jsonl");
     writeFileSync(file, log(...dayOfAsks(1, 1, 1)));
     const r = runScript(file);
     expect(r.status).toBe(0);
@@ -166,7 +166,7 @@ describe("the script", () => {
   });
 
   it("writes one error line to stderr and exits 1 with no log", () => {
-    const r = runScript(join(mkdtempSync(join(tmpdir(), "funtown-count-")), "none.jsonl"));
+    const r = runScript(join(realDir(), "none.jsonl"));
     expect([r.status, r.stdout, r.stderr.trim().split("\n").length]).toEqual([1, "", 1]);
   });
 });
