@@ -179,28 +179,28 @@ it("a_server_with_no_marks_path_answers_500_and_the_state_has_no_mark", async ()
   expect(await s.terminalOnly()).toEqual([]);
 });
 
-it("an_unreadable_or_misshapen_file_is_logged_once_as_terminal_only_and_means_no_marks_and_the_server_keeps_saving", async () => {
-  const contents = [
-    "not json {",
-    "[]",
-    "null",
-    JSON.stringify({ sessions: { s1: "x" }, off: {} }),
-    JSON.stringify({ sessions: [], off: {} }),
-    JSON.stringify({ sessions: { s1: 1 } }),
-    JSON.stringify({ sessions: { s1: 1 }, off: { s1: 2 } }),
-    "",
-  ];
-  for (const content of contents) {
-    const dir = realDir();
-    const path = join(dir, "marks.json");
-    const log = join(dir, "errors.log");
-    writeFileSync(path, content);
-    const s = await marksServer(path, [T1, T2, BG], { errorLog: log });
-    expect(await s.terminalOnly(), JSON.stringify(content)).toEqual([]);
-    expect(errorLines(log).filter((l) => l.step === "terminal-only"), JSON.stringify(content)).toEqual([expect.objectContaining({ source: "server" })]);
-    expect(await s.mark("s2", true), JSON.stringify(content)).toBe(204);
-    expect(await s.terminalOnly()).toEqual(["s2"]);
-  }
+it.each([
+  "not json {",
+  "[]",
+  "null",
+  JSON.stringify({ sessions: { s1: "x" }, off: {} }),
+  JSON.stringify({ sessions: [], off: {} }),
+  JSON.stringify({ sessions: { s1: 1 } }),
+  JSON.stringify({ sessions: { s1: 1 }, off: { s1: 2 } }),
+  "",
+])("a_misshapen_file_is_logged_once_as_terminal_only_and_means_no_marks_and_the_server_keeps_saving: %j", async (content) => {
+  const dir = realDir();
+  const path = join(dir, "marks.json");
+  const log = join(dir, "errors.log");
+  writeFileSync(path, content);
+  const s = await marksServer(path, [T1, T2, BG], { errorLog: log });
+  expect(await s.terminalOnly()).toEqual([]);
+  expect(errorLines(log).filter((l) => l.step === "terminal-only")).toEqual([expect.objectContaining({ source: "server" })]);
+  expect(await s.mark("s2", true)).toBe(204);
+  expect(await s.terminalOnly()).toEqual(["s2"]);
+});
+
+it("a_marks_path_that_is_a_folder_means_no_marks", async () => {
   const folder = join(realDir(), "marks.json");
   mkdirSync(folder);
   const s = await marksServer(folder);
