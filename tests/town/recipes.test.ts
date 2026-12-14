@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { OLD_PHASE_MS } from "../../web/src/phase-words.ts";
 import type { Recipe } from "../../server/recipes.ts";
-import { blanksOf, fillPrompt, orderRows, startWait } from "../../web/src/recipes.ts";
+import { blanksOf, fillPrompt, orderRows, ownStart, startWait } from "../../web/src/recipes.ts";
 
 const NOW = 10 * OLD_PHASE_MS;
 const fresh = (phase: string, over: { at?: number } = {}) => ({ phase, at: NOW - 1000, ...over });
@@ -85,12 +85,35 @@ describe("startWait", () => {
     expect(startWait(picked, "x y {other}")).toBeUndefined();
   });
 
-  test("an empty prompt waits", () => {
+  test("an empty prompt waits on a recipe, not on the own row, which starts a plain lead", () => {
     expect(startWait(picked, "  \n")).toBe("Write a prompt first");
-    expect(startWait(own, "")).toBe("Write a prompt first");
+    expect(startWait(own, "")).toBeUndefined();
   });
 
-  test("the own prompt waits on nothing but emptiness", () => {
+  test("the own prompt waits on nothing but a prompt in its own worktree", () => {
     expect(startWait(own, "use {anything}")).toBeUndefined();
+    expect(startWait(own, "")).toBeUndefined(); // not chosen: the place is the house
+    expect(startWait(own, "  ", "house")).toBeUndefined();
+    expect(startWait(own, " \n", "run")).toBe("Write a prompt first, or pick in the house");
+    expect(startWait(own, "x", "run")).toBeUndefined();
+  });
+});
+
+describe("ownStart: the own row's table, each row by place, line and call", () => {
+  const PLAIN_FOLDER = "Starts a plain lead in alpha's own folder.";
+  const WORKTREE = "Starts a run in its own worktree.";
+  const cases: [string, Parameters<typeof ownStart>[0], string, ReturnType<typeof ownStart>][] = [
+    ["empty, not chosen", undefined, "", { place: "house", call: "sessions", line: `${PLAIN_FOLDER} With a prompt it starts a run in its own worktree, unless you pick where.` }],
+    ["spaces, not chosen", undefined, "  \n ", { place: "house", call: "sessions", line: `${PLAIN_FOLDER} With a prompt it starts a run in its own worktree, unless you pick where.` }],
+    ["empty, house", "house", "", { place: "house", call: "sessions", line: PLAIN_FOLDER }],
+    ["spaces, house", "house", "   ", { place: "house", call: "sessions", line: PLAIN_FOLDER }],
+    ["empty, own worktree", "run", "", { place: "run", call: "runs", line: WORKTREE, wait: "Write a prompt first, or pick in the house" }],
+    ["spaces, own worktree", "run", "  ", { place: "run", call: "runs", line: WORKTREE, wait: "Write a prompt first, or pick in the house" }],
+    ["typed, not chosen", undefined, "fix it", { place: "run", call: "runs", line: WORKTREE }],
+    ["typed, house", "house", "fix it", { place: "house", call: "runs", line: "Starts a plain lead in alpha's own folder, with this prompt as its first message." }],
+    ["typed, own worktree", "run", "fix it", { place: "run", call: "runs", line: WORKTREE }],
+  ];
+  test.each(cases)("%s", (_name, chosen, text, expected) => {
+    expect(ownStart(chosen, text, "alpha")).toEqual(expected);
   });
 });

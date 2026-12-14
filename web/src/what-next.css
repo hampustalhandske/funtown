@@ -13,6 +13,7 @@
 .what-next .where { margin-right: 0.3rem; padding: 0 0.4rem; border-radius: 0.6rem; font-size: 0.72rem; color: var(--ink); }
 .what-next .where.house { background: #e3efdf; }
 .what-next .where.run { background: #dbe7ff; }
+.what-next .where.either { background: linear-gradient(90deg, #e3efdf, #dbe7ff); }
 .what-next .detail { padding: 0 0.55rem 0.5rem 2rem; }
 .what-next .blank { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0; font-size: 0.8rem; color: var(--muted); }
 .what-next .blank input { flex: 1; min-width: 0; box-sizing: border-box; padding: 0.15rem 0.4rem; font: inherit; font-size: 0.85rem; color: var(--ink); background: #fff; border: 1.5px solid #bbb; border-radius: 0.4rem; }
@@ -20,6 +21,9 @@
 .what-next .prompt { display: block; margin-top: 0.4rem; font-size: 0.8rem; color: var(--muted); }
 .what-next textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 0.15rem; padding: 0.35rem 0.5rem; font: 0.8rem/1.35 ui-monospace, Menlo, monospace; color: var(--ink); background: #fff; border: 1.5px solid #999; border-radius: 0.4rem; resize: vertical; }
 .what-next .choices { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.4rem; font-size: 0.85rem; }
+.what-next .where-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.4rem; font-size: 0.85rem; }
+.what-next .where-choice .place { padding: 0.1rem 0.7rem; font: inherit; font-size: 0.85rem; color: var(--ink); background: #fff; border: 1.5px solid var(--edge); border-radius: 0.6rem; cursor: pointer; }
+.what-next .where-choice .place[aria-pressed="true"] { font-weight: 700; background: var(--amber); border-color: var(--ink); }
 .what-next select { font: inherit; font-size: 0.85rem; }
 .what-next .starts { margin: 0.35rem 0 0; font-size: 0.8rem; color: var(--muted); }
 .what-next .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.4rem; }

@@ -67,7 +67,7 @@ test("next_step_replaces_background_run_and_opens_the_pane_with_the_rows_ordered
     "1 Build one ticket own worktree sends implementer, reviewer",
     "2 Grill this in the house sends no agents",
     "3 Plain step own worktree",
-    "4 Your own prompt own worktree",
+    "4 Your own prompt in the house or own worktree",
   ]);
   await expect(pane(page)).toContainText(`From ${RECIPES}, written by you or your workflow.`);
 });
@@ -81,12 +81,12 @@ test("esc_closes_the_pane", async ({ page }) => {
 
 test("no_recipes_file_shows_only_your_own_prompt_and_a_bad_file_shows_its_problem", async ({ page }) => {
   await openPane(page);
-  await expectRows(page, ["1 Your own prompt own worktree"]);
+  await expectRows(page, ["1 Your own prompt in the house or own worktree"]);
   await expect(pane(page).locator(".problem")).toHaveCount(0);
   await page.keyboard.press("Escape");
   writeFileSync(RECIPES, "{ not json");
   await nextButton(page).click();
-  await expectRows(page, ["1 Your own prompt own worktree"]);
+  await expectRows(page, ["1 Your own prompt in the house or own worktree"]);
   await expect(pane(page).locator(".problem")).toContainText("recipes.json");
 });
 
@@ -174,12 +174,10 @@ test("a_house_recipe_starts_a_lead_with_its_settings_and_standard_adds_nothing",
   expect(argv.slice(3)).toEqual([`Grill me on x; $HOME in ${cwd}`]);
 });
 
-test("cmd_enter_in_the_prompt_starts_your_own_prompt_as_a_plain_run_and_waits_while_it_is_empty", async ({ page }) => {
+test("cmd_enter_in_the_prompt_starts_your_own_prompt_as_a_plain_run_and_a_plain_enter_is_a_new_line", async ({ page }) => {
   await openPane(page);
   await page.keyboard.press("1");
   const own = row(page, "Your own prompt");
-  await expect(own.getByLabel("Run on")).toHaveCount(0);
-  await expect(own.getByRole("button", { name: "Start" })).toBeDisabled();
   const prompt = own.getByRole("textbox", { name: "Prompt" });
   await prompt.fill("fix the; bug");
   await prompt.press("Enter"); // a plain Enter is a new line, never a start
@@ -188,6 +186,119 @@ test("cmd_enter_in_the_prompt_starts_your_own_prompt_as_a_plain_run_and_waits_wh
   await prompt.press("Meta+Enter");
   await expect(pane(page)).toHaveCount(0);
   await expect.poll(() => fake.started().map((s) => ({ cwd: s.cwd, argv: s.argv }))).toEqual([{ cwd, argv: ["--bg", "fix the; bug"] }]);
+});
+
+/** The `--settings` word of a lead's `--bg` call, parsed. */
+const settingsOf = (argv: string[]) => JSON.parse(argv[argv.indexOf("--settings") + 1]);
+const where = (own: ReturnType<typeof row>, name: string) => own.getByRole("button", { name, exact: true });
+const FOLDER = "Starts a plain lead in alpha's own folder.";
+const WORKTREE = "Starts a run in its own worktree.";
+
+test("the_own_row_starts_a_plain_lead_when_the_prompt_is_empty_or_only_spaces_and_says_so", async ({ page }) => {
+  // Catches an empty start still waiting on a prompt, one that sends a prompt or a worktree call, and a line that doesn't say what Start does.
+  await openPane(page);
+  await page.keyboard.press("1");
+  const own = row(page, "Your own prompt");
+  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
+  await expect(where(own, "own worktree")).toHaveAttribute("aria-pressed", "false");
+  await expect(own.locator(".starts")).toHaveText(`${FOLDER} With a prompt it starts a run in its own worktree, unless you pick where.`);
+  await own.getByRole("textbox", { name: "Prompt" }).fill("  \n ");
+  await expect(own.getByRole("button", { name: "Start" })).toBeEnabled();
+  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
+  await own.getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await expect.poll(() => fake.started().length).toBe(1);
+  const { cwd: at, argv } = fake.started()[0];
+  const settings = settingsOf(argv);
+  expect(at).toBe(cwd);
+  expect(settings.worktree).toEqual({ bgIsolation: "none" });
+  expect(argv).toEqual(["--bg", "--settings", JSON.stringify(settings)]); // no prompt, no model
+});
+
+test("the_place_follows_the_prompt_until_a_click_and_a_click_holds_it_for_the_rows_life", async ({ page }) => {
+  // Catches a place that sticks after typing and deleting, one that a click on the pressed button doesn't hold, and an empty worktree start that goes through.
+  await openPane(page);
+  await page.keyboard.press("1");
+  let own = row(page, "Your own prompt");
+  const prompt = own.getByRole("textbox", { name: "Prompt" });
+  const start = own.getByRole("button", { name: "Start" });
+  await prompt.fill("x");
+  await expect(where(own, "own worktree")).toHaveAttribute("aria-pressed", "true");
+  await expect(own.locator(".starts")).toHaveText(WORKTREE);
+  await prompt.fill("");
+  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
+  await expect(own.locator(".starts")).toHaveText(`${FOLDER} With a prompt it starts a run in its own worktree, unless you pick where.`);
+  // Own worktree, chosen, with nothing typed: Start can't start, and says what to do.
+  await where(own, "own worktree").click();
+  await expect(start).toBeDisabled();
+  await expect(own).toContainText("Write a prompt first, or pick in the house");
+  await expect(own.locator(".starts")).toHaveText(WORKTREE);
+  await where(own, "in the house").click();
+  await expect(start).toBeEnabled();
+  await expect(own.locator(".starts")).toHaveText(FOLDER);
+  // The click holds: a prompt typed afterwards is sent to a lead in the house.
+  await prompt.fill("plan it");
+  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
+  await expect(own.locator(".starts")).toHaveText("Starts a plain lead in alpha's own folder, with this prompt as its first message.");
+  await start.click();
+  await expect(pane(page)).toHaveCount(0);
+  await expect.poll(() => fake.started().length).toBe(1);
+  const { argv } = fake.started()[0];
+  expect(argv.slice(0, 2)).toEqual(["--bg", "--settings"]);
+  expect(settingsOf(argv).worktree).toEqual({ bgIsolation: "none" });
+  expect(argv.slice(3)).toEqual(["plan it"]);
+  // Picking the row anew resets the place.
+  await nextButton(page).click();
+  own = row(page, "Your own prompt");
+  await expect(own).toBeVisible(); // the rows come with the recipes file
+  await page.keyboard.press("1");
+  await own.getByRole("textbox", { name: "Prompt" }).fill("again");
+  await expect(where(own, "own worktree")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("run_on_and_agents_on_reach_claude_on_an_empty_and_a_typed_start_and_are_standard_when_the_row_is_picked_anew", async ({ page }) => {
+  // Catches the models dropped on either call, and a choice that carries over to the next pick.
+  recipes([PLAIN]);
+  await openPane(page);
+  await page.keyboard.press("2");
+  let own = row(page, "Your own prompt");
+  await own.getByLabel("Run on").selectOption("haiku");
+  await own.getByLabel("Agents on").selectOption("haiku");
+  await own.getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await expect.poll(() => fake.started().length).toBe(1);
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: "haiku", CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1" };
+  const first = fake.started()[0].argv;
+  expect(first.slice(0, 3)).toEqual(["--bg", "--model", "haiku"]);
+  expect(settingsOf(first).env).toEqual(env);
+  expect(first).toHaveLength(5); // no prompt
+  // The same row again: Standard, then a typed prompt in its own worktree on Haiku.
+  await nextButton(page).click();
+  own = row(page, "Your own prompt");
+  await expect(own).toBeVisible(); // the rows come with the recipes file
+  await page.keyboard.press("2");
+  await expect(own.getByLabel("Run on")).toHaveValue("");
+  await expect(own.getByLabel("Agents on")).toHaveValue("");
+  await own.getByLabel("Run on").selectOption("haiku");
+  await own.getByLabel("Agents on").selectOption("haiku");
+  await own.getByRole("textbox", { name: "Prompt" }).fill("fix it");
+  await own.getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await expect.poll(() => fake.started().length).toBe(2);
+  const second = fake.started()[1].argv;
+  expect(second).toEqual(["--bg", "--model", "haiku", "--settings", JSON.stringify({ env }), "fix it"]);
+});
+
+test("the_own_rows_fields_come_in_order_where_run_on_agents_on_the_prompt_the_line_and_start", async ({ page }) => {
+  // Catches a prompt placed before the choices: one Shift+Tab from Start must reach it.
+  await openPane(page);
+  await page.keyboard.press("1");
+  const own = row(page, "Your own prompt");
+  const order = await own.locator(".detail > *").evaluateAll((els) => els.map((el) => el.className.split(" ")[0]));
+  expect(order).toEqual(["where-choice", "choices", "prompt", "starts", "act"]);
+  await own.getByRole("button", { name: "Start" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(own.getByRole("textbox", { name: "Prompt" })).toBeFocused();
 });
 
 test("a_failed_start_shows_the_servers_reason_and_keeps_everything_for_a_retry", async ({ page }) => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
 import { useKey, useLayer } from "./keys.ts";
-import { blanksOf, fillPrompt, orderRows, OWN_LABEL, startWait, type Row } from "./recipes.ts";
+import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, startWait, type Place, type Row } from "./recipes.ts";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
 
@@ -31,7 +31,9 @@ async function load(house: House, now: number): Promise<Loaded> {
 }
 
 const labelOf = (row: Row): string => (row.kind === "own" ? OWN_LABEL : row.recipe.label);
-const whereOf = (row: Row): "house" | "run" => (row.kind === "recipe" && row.recipe.where === "house" ? "house" : "run");
+/** Where a row starts, for its chip: a recipe's own place, or `either` for the own prompt, which the user places. */
+const whereOf = (row: Row): "house" | "run" | "either" => (row.kind === "own" ? "either" : row.recipe.where === "house" ? "house" : "run");
+const WHERE_WORDS = { house: "in the house", run: "own worktree", either: "in the house or own worktree" };
 
 /** What a row says of the agents it sends, as the file writes them: nothing when the recipe names none. */
 function sendsWords(row: Row): string | null {
@@ -40,7 +42,7 @@ function sendsWords(row: Row): string | null {
   return sends.length === 0 ? "sends no agents" : `sends ${sends.join(", ")}`;
 }
 
-/** The two choices of the picked recipe, Run on and Agents on, each a select that starts at Standard. */
+/** The two choices of a picked row, Run on and Agents on, each a select that starts at Standard. */
 function Choice({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
     <label className="choice">
@@ -52,28 +54,46 @@ function Choice({ label, value, onChange }: { label: string; value: string; onCh
   );
 }
 
+/** The own row's Where: two buttons, one always pressed (`place`), and a click on either is a choice, the pressed one too. */
+function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => void }) {
+  return (
+    <div className="where-choice" role="group" aria-label="Where">
+      <span>Where</span>
+      {(["house", "run"] as const).map((p) => (
+        <button key={p} type="button" className="place" aria-pressed={place === p} onClick={() => onChoose(p)}>{p === "house" ? "in the house" : "own worktree"}</button>
+      ))}
+    </div>
+  );
+}
+
 /**
- * The open row's body: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
- * Run on and Agents on (not for the own prompt), where it starts, and Start. A new pick mounts this again, so
- * everything starts afresh. `onStarted` runs once `/runs` answered 201; a failure shows its reason (with the setup hint after a 500) and keeps everything.
+ * The open row's body. A recipe: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
+ * Run on and Agents on, where it starts, and Start. The own prompt: Where, Run on, Agents on, the prompt, the line that says what Start does, and Start;
+ * an empty prompt starts a plain lead in the house (`/sessions`), a typed one a run or, in the house, a lead with the prompt (`/runs`).
+ * A new pick mounts this again, so everything starts afresh. `onStarted` runs once the start answered 201; a failure shows its reason (with the setup hint after a 500) and keeps everything.
  */
 function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: () => void }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [edited, setEdited] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Place | undefined>(undefined);
   const [model, setModel] = useState("");
   const [agentsModel, setAgentsModel] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; setup: boolean } | null>(null);
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
-  const wait = startWait(row, text);
+  const own = ownStart(chosen, text, house.project);
+  const wait = startWait(row, text, chosen);
   async function start() {
     if (wait !== undefined || pending) return;
     setPending(true);
     setError(null);
-    const body = { cwd: house.cwd, prompt: text, where: whereOf(row), ...(model && { model }), ...(agentsModel && { agentsModel }), ...(recipe && { recipe: recipe.label }) };
+    const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
+    const [path, body] = recipe
+      ? ["/runs", { cwd: house.cwd, prompt: text, where: whereOf(row), ...models, recipe: recipe.label }]
+      : own.call === "sessions" ? ["/sessions", { cwd: house.cwd, ...models }] : ["/runs", { cwd: house.cwd, prompt: text, where: own.place, ...models }];
     try {
-      const reply = await fetch("/runs", { method: "POST", headers: { "content-type": "application/json", "x-funtown-token": funtownToken() }, body: JSON.stringify(body) });
+      const reply = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-funtown-token": funtownToken() }, body: JSON.stringify(body) });
       if (reply.status === 201) return onStarted();
       setError({ message: (await reply.text()) || `Request failed (${reply.status}).`, setup: reply.status === 500 });
     } catch {
@@ -81,6 +101,28 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
     }
     setPending(false);
   }
+  const choices = (
+    <div className="choices">
+      <Choice label="Run on" value={model} onChange={setModel} />
+      <Choice label="Agents on" value={agentsModel} onChange={setAgentsModel} />
+    </div>
+  );
+  const prompt = (
+    <label className="prompt">
+      Prompt, sent exactly as shown (edit freely)
+      <textarea
+        value={text}
+        rows={recipe ? 7 : 5}
+        onChange={(e) => setEdited(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.metaKey) {
+            e.preventDefault();
+            void start();
+          }
+        }}
+      />
+    </label>
+  );
   return (
     <div className="detail">
       {recipe && blanksOf(recipe.prompt).map((name) => (
@@ -89,27 +131,11 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
           <input type="text" value={values[name] ?? ""} disabled={edited !== null} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
         </label>
       ))}
-      <label className="prompt">
-        Prompt, sent exactly as shown (edit freely)
-        <textarea
-          value={text}
-          rows={recipe ? 7 : 5}
-          onChange={(e) => setEdited(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && e.metaKey) {
-              e.preventDefault();
-              void start();
-            }
-          }}
-        />
-      </label>
-      {recipe && (
-        <div className="choices">
-          <Choice label="Run on" value={model} onChange={setModel} />
-          <Choice label="Agents on" value={agentsModel} onChange={setAgentsModel} />
-        </div>
-      )}
-      <p className="starts">{whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : "Starts a run in its own worktree."}</p>
+      {!recipe && <Where place={own.place} onChoose={setChosen} />}
+      {!recipe && choices}
+      {prompt}
+      {recipe && choices}
+      <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : "Starts a run in its own worktree.") : own.line}</p>
       <div className="act">
         <button type="button" className="start" disabled={pending || wait !== undefined} onClick={() => void start()}>Start</button>
         <span className={`wait${wait === undefined ? " ok" : ""}`}>{wait ?? "Cmd+Enter in the prompt starts too"}</span>
@@ -149,7 +175,7 @@ export function WhatNext({ house, now, onClose }: { house: House; now: number; o
         <button type="button" className="pick" aria-expanded={picked === i} onClick={() => pick(i)}>
           {i < DIGITS.length && <kbd>{i + 1}</kbd>} <span className="label">{labelOf(row)}</span>{" "}
           <span className="meta">
-            <span className={`where ${whereOf(row)}`}>{whereOf(row) === "house" ? "in the house" : "own worktree"}</span>
+            <span className={`where ${whereOf(row)}`}>{WHERE_WORDS[whereOf(row)]}</span>
             {sends && <> {sends}</>}
           </span>
         </button>

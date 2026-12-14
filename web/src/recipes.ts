@@ -34,10 +34,29 @@ export const fillPrompt = (prompt: string, values: Record<string, string>, house
     return Object.hasOwn(values, name) && values[name] !== "" ? values[name] : blank;
   });
 
-/** What Start waits on, as the words for the user, or undefined when it can start: an empty prompt, else the first of the recipe's blanks still in `text` ("Fill <name> first"); the own prompt waits on nothing but emptiness. */
-export function startWait(row: Row, text: string): string | undefined {
+/** Where a start lands: in the house's own folder, or in a run's own worktree. */
+export type Place = "house" | "run";
+
+/** What the own row's Start does now: the `place` it starts in, the `call` it makes (`/sessions` for a plain lead, else `/runs`), the `line` that says so, and the `wait` that stops it, when there is one. */
+export type OwnStart = { place: Place; call: "sessions" | "runs"; line: string; wait?: string };
+
+/** What the own row does, by the place the user `chosen` (none until a click) and the prompt `text`: until a place is chosen it follows the prompt, empty is the house and anything typed a run; a prompt of spaces is empty. `project` is the house's name for the line. */
+export function ownStart(chosen: Place | undefined, text: string, project: string): OwnStart {
+  const empty = text.trim() === "";
+  const place = chosen ?? (empty ? "house" : "run");
+  const folder = `Starts a plain lead in ${project}'s own folder`;
+  if (place === "run") {
+    return { place, call: "runs", line: "Starts a run in its own worktree.", ...(empty && { wait: "Write a prompt first, or pick in the house" }) };
+  }
+  if (!empty) return { place, call: "runs", line: `${folder}, with this prompt as its first message.` };
+  const line = chosen === undefined ? `${folder}. With a prompt it starts a run in its own worktree, unless you pick where.` : `${folder}.`;
+  return { place, call: "sessions", line };
+}
+
+/** What Start waits on, as the words for the user, or undefined when it can start: the own row waits only for a prompt in its own worktree (`chosen` is its place, as in `ownStart`); a recipe waits on an empty prompt, else on the first of its blanks still in `text` ("Fill <name> first"). */
+export function startWait(row: Row, text: string, chosen?: Place): string | undefined {
+  if (row.kind === "own") return ownStart(chosen, text, "").wait;
   if (text.trim() === "") return "Write a prompt first";
-  if (row.kind === "own") return undefined;
   const open = blanksOf(row.recipe.prompt).find((name) => text.includes(`{${name}}`));
   return open === undefined ? undefined : `Fill ${open} first`;
 }
