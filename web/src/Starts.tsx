@@ -57,6 +57,9 @@ export function useStarts(town: Town | null, open: (opening: Opening) => void) {
   return { start, notes, close, open };
 }
 
+/** "Starting..." beside the button that started it, while `on`: always in the page, so a screen reader hears the words come. */
+export const Starting = ({ on }: { on: boolean }) => <span aria-live="polite">{on ? "Starting..." : ""}</span>;
+
 /** The notes of the page's starts, for the corner's status region (`Toasts`): never focused by themselves, and a click on one leaves the keyboard where it was. */
 export const StartNotes = ({ notes, open, close }: Pick<ReturnType<typeof useStarts>, "notes" | "open" | "close">) =>
   notes.map(({ key, kind, words, opens }) => (

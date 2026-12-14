@@ -2,16 +2,14 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { E2E_FAKE_DIR, FakeClaude, listed, listedBg } from "../fake-claude.ts";
-import { addProjectFolder, house, lead, red, removeProjectFolder, showTerminal, stubStream, town, withPrs } from "./stream.ts";
+import { addProjectFolder, fresh, house, lead, noDialog, note, panel, red, removeProjectFolder, settledTown, showTerminal, stubStream, town, withPrs } from "./stream.ts";
 
 // The starts the page makes, from the click to the open panel or the note in the corner. What wins in which order is
 // `tests/starts.test.ts`'s; here are the real clicks, focus and keys.
 const fake = FakeClaude.at(E2E_FAKE_DIR);
 
-/** The corner's note that says `words`. */
-const note = (page: Page, words: string) => page.getByRole("status").getByRole("group").filter({ hasText: words });
 const terminalOf = (page: Page, name: string) => page.getByRole("dialog", { name: `${name} details` }).locator(".terminal textarea");
 
 test.describe("with the fake claude", () => {
@@ -76,6 +74,31 @@ test.describe("with the fake claude", () => {
     await expect(ready).toHaveCount(0);
   });
 
+  for (const where of ["work_view", "town"] as const) {
+    test(`a_note_on_the_${where}_leaves_hide_terminal_and_close_session_free_while_a_terminal_is_shown`, async ({ page }) => {
+      // Catches a note whose Open lies on Close session.
+      await page.setViewportSize({ width: 1280, height: 800 });
+      fake.unlistedBg().list([listedBg(randomUUID(), cwd, { name: "beta" })]);
+      await page.goto(where === "town" ? "/" : "/work.html");
+      if (where === "town") {
+        await settledTown(page);
+        await page.keyboard.press("ArrowLeft");
+        for (const key of ["n", "0", "Enter"]) await page.keyboard.press(key);
+        await expect(note(page, `Starting a lead in ${project}...`)).toBeVisible();
+        await page.getByRole("button", { name: /^beta,/ }).click();
+      } else {
+        await newSession(page);
+        await page.locator(".character").filter({ hasText: "beta" }).first().click({ position: { x: 5, y: 5 } });
+      }
+      await showTerminal(panel(page, "beta"));
+      await expect(note(page, `Starting a lead in ${project}...`)).toBeVisible();
+      const corner = (await page.locator(".corner").boundingBox())!;
+      for (const name of ["Hide terminal", "Close session"]) {
+        expect(corner.y + corner.height).toBeLessThanOrEqual((await page.getByRole("button", { name }).boundingBox())!.y);
+      }
+    });
+  }
+
   test("a_failed_new_session_says_why_on_its_house_and_leaves_no_note", async ({ page }) => {
     fake.list([listed("t1", cwd, { name: "alpha" })]).failBg(true, "no login\n");
     await page.goto("/work.html");
@@ -87,13 +110,14 @@ test.describe("with the fake claude", () => {
 });
 
 test.describe("with the stream stubbed", () => {
-  /** Alpha with `leads`, and beta burning, so that Space opens its pull request. */
-  const towned = (leads: unknown[] = []) => town([house("alpha", leads), withPrs("beta", [], [red(13)])]);
-  const fresh = lead({ id: "s2", name: "fresh", kind: "background", shortId: "abcd1234", tty: null });
+  /** Alpha with the resting lead rester and `leads`, and beta burning, so that Space opens its pull request. */
+  const towned = (leads: unknown[] = []) => town([house("alpha", [lead({ id: "r1", name: "rester", stage: "done" }), ...leads]), withPrs("beta", [], [red(13)])]);
+  const created = (id: string) => ({ status: 201, contentType: "application/json", body: JSON.stringify({ id }) });
 
   /** The work view with the house alpha, whose New session answers 201 at once. */
   async function open(page: Page) {
-    await page.route("**/sessions", (r) => r.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: "abcd1234" }) }));
+    await page.route("**/sessions", (r) => r.fulfill(created("abcd1234")));
+    await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
     const stream = await stubStream(page, towned());
     await page.goto("/work.html");
     await expect(page.locator("section.house").first()).toBeVisible();
@@ -103,6 +127,16 @@ test.describe("with the stream stubbed", () => {
 
   const ELSEWHERE: [string, (page: Page) => Promise<void>, (page: Page) => Promise<void>][] = [
     ["a_pull_requests_pane", (page) => page.keyboard.press("Space"), (page) => expect(page.getByRole("dialog")).toHaveAccessibleName("Pull request 13")],
+    ["a_characters_panel", (page) => page.locator(".character").filter({ hasText: "rester" }).first().click({ position: { x: 5, y: 5 } }), (page) => expect(page.getByRole("dialog")).toHaveAccessibleName("rester details")],
+    ["the_morning_view", (page) => page.getByRole("button", { name: "Morning" }).click(), (page) => expect(page.getByRole("dialog")).toHaveAccessibleName("Morning")],
+    [
+      "the_switch_box",
+      async (page) => {
+        await page.getByRole("button", { name: "I had to switch" }).click();
+        await page.keyboard.press("Escape"); // out of its text box, so that only the open box counts
+      },
+      (page) => expect(page.getByRole("textbox", { name: "Why?" })).toBeVisible(),
+    ],
     ["the_key_sheet", (page) => page.keyboard.press("?"), (page) => expect(page.getByRole("dialog")).toHaveAccessibleName("Key sheet")],
     [
       "a_text_box",
@@ -115,16 +149,91 @@ test.describe("with the stream stubbed", () => {
     ],
   ];
   for (const [what, go, stays] of ELSEWHERE) {
-    test(`${what}_i_turned_to_stays_and_the_listed_lead_gets_a_note`, async ({ page }) => {
+    test(`${what}_i_turned_to_stays_until_the_listed_leads_note_opens_it`, async ({ page }) => {
+      // Catches a pane that doesn't count as moved on, and one that lies over the session Open opens.
       const stream = await open(page);
       await start(page);
       await expect(note(page, "Starting a lead in alpha...")).toBeVisible();
       await go(page);
-      stream.send(towned([fresh]));
+      stream.send(towned([fresh()]));
       await expect(note(page, "The new lead in alpha is ready")).toBeVisible();
       await stays(page);
+      await note(page, "The new lead in alpha is ready").getByRole("button", { name: "Open" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(panel(page, "fresh")).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Why?" })).toHaveCount(0);
     });
   }
+
+  test("on_the_town_morning_the_key_sheet_and_settings_with_its_box_stay_until_the_notes_open", async ({ page }) => {
+    const ids = ["aaaa1111", "bbbb2222", "cccc3333"];
+    let answered = 0;
+    await page.route("**/sessions", (r) => r.fulfill(created(ids[answered++])));
+    await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+    const stream = await stubStream(page, towned());
+    await page.goto("/");
+    await settledTown(page);
+    await page.keyboard.press("ArrowLeft");
+    const plate = page.locator(".plate");
+    await expect(plate).toBeVisible();
+    const project = await plate.innerText();
+    const morning = () => page.getByRole("button", { name: "Morning", exact: true }).click();
+    // Morning is a pane as any: N waits for it and Esc closes it.
+    await morning();
+    await expect(page.getByRole("dialog")).toHaveAccessibleName("Morning");
+    await page.keyboard.press("n");
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await noDialog(page);
+    const settings = async () => {
+      await page.getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("button", { name: "I had to switch" }).click();
+      await page.keyboard.press("Escape");
+    };
+    const leads: unknown[] = [];
+    for (const [i, [name, go]] of ([["Morning", morning], ["Key sheet", () => page.keyboard.press("?")], ["Settings", settings]] as const).entries()) {
+      for (const key of ["n", "0", "Enter"]) await page.keyboard.press(key);
+      await expect(note(page, `Starting a lead in ${project}...`)).toBeVisible();
+      await go();
+      leads.push(fresh({ id: `new${i}`, name: `fresh-${i}`, shortId: ids[i] }));
+      stream.send(towned(leads));
+      const ready = note(page, `The new lead in ${project} is ready`);
+      await expect(ready).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await expect(page.getByRole("dialog")).toHaveAccessibleName(name);
+      await expect(page.locator(":focus")).toHaveCount(0);
+      await ready.getByRole("button", { name: "Open" }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await panel(page, `fresh-${i}`).getByRole("button", { name: "Close", exact: true }).click();
+      await noDialog(page);
+    }
+  });
+
+  test("new_session_keeps_the_focus_while_it_starts_takes_no_second_press_and_enter_tries_again", async ({ page }) => {
+    // Catches a disabled button, which drops the keyboard focus, and a session started twice.
+    await open(page);
+    const held: Route[] = [];
+    await page.route("**/sessions", (r) => void held.push(r));
+    const card = page.locator('section[aria-label="alpha"]');
+    const button = card.getByRole("button", { name: "New session" });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(card.getByText("Starting...")).toBeVisible();
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Enter");
+    await button.dispatchEvent("click");
+    await expect.poll(() => held.length).toBe(1);
+    await held[0].fulfill({ status: 500, body: "no login" });
+    await expect(card.getByRole("alert")).toHaveText("no login");
+    await expect(card.getByText("Starting...")).toHaveCount(0);
+    await expect(button).toBeFocused();
+    expect(held).toHaveLength(1);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => held.length).toBe(2);
+    await held[1].fulfill(created("abcd1234"));
+    await expect(note(page, "Starting a lead in alpha...")).toBeVisible();
+  });
 
   test("a_lead_never_listed_says_so_after_30_s_until_its_note_is_closed", async ({ page }) => {
     // Also: the note takes no focus, Esc leaves it and Space passes it by.

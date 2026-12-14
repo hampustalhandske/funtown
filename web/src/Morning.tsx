@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import type { Morning, Town } from "../../server/types.ts";
+import { useLayer } from "./keys.ts";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { waited } from "./needs.tsx";
 import { characterEntries, type Entry, type Waiting } from "./urgency.ts";
@@ -44,14 +45,16 @@ function sections(morning: Morning, waiting: Waiting[]): Section[] {
 /**
  * The "Morning" button and, once clicked, the view of what the journal holds since the window's start:
  * per project the newest letter of each lead (Done), who got stuck (Stuck) and who waits now (Next; a click opens its panel).
+ * The view is a `pane` layer (Esc closes it); `onShown` hears when it opens and closes.
  * A successful load moves the window's start to the time its request was sent; a failed load leaves it. Nothing opens or takes focus on its own.
  */
-export function MorningButton({ waiting, town, onOpen, "aria-label": label }: { waiting: Entry[]; town: Town | null; onOpen: (w: Waiting) => void; "aria-label"?: string }) {
+export function MorningButton({ waiting, town, onOpen, onShown, "aria-label": label }: { waiting: Entry[]; town: Town | null; onOpen: (w: Waiting) => void; onShown?: (shown: boolean) => void; "aria-label"?: string }) {
   const [view, setView] = useState<{ since: number; morning: Morning | null; error: string } | null>(null);
   async function open() {
     const since = windowStart();
     const sent = Date.now();
     setView({ since, morning: null, error: "" });
+    onShown?.(true);
     try {
       const reply = await fetch(`/morning?since=${since}`, { headers: { "x-funtown-token": funtownToken() } });
       if (!reply.ok) throw new Error(String(reply.status));
@@ -64,7 +67,9 @@ export function MorningButton({ waiting, town, onOpen, "aria-label": label }: { 
   }
   function close() {
     setView(null);
+    onShown?.(false);
   }
+  useLayer("pane", view !== null, close);
   const names: Record<string, string> = {};
   if (view?.morning) {
     for (const house of town?.houses ?? []) for (const lead of house.leads) for (const c of [lead, ...lead.subagents]) if (c.name) names[c.id] = c.name;

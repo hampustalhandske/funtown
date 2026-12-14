@@ -166,7 +166,7 @@ writing in my checkout).
 One piece of code, shared by both pages, does every start: What next's rows and the work view's New session. It
 lives with the page and not with the pane, so closing the pane loses nothing.
 
-**While it starts** (until the server answers): Start keeps its focus, looks busy, takes no second click, and
+**While it starts** (until the server answers): Start, or New session, keeps its focus, looks busy, takes no second click, and
 the text beside it says "Starting...". Nothing can call a start back, so Esc only closes the pane.
 
 **Then, by what comes:**
@@ -176,7 +176,7 @@ the text beside it says "Starting...". Nothing can call a start back, so Esc onl
 | 201, and the pane that started it is still open | That pane closes, and only that pane. The note: "Starting a lead in alpha..." ("a run") |
 | 201 after that pane was closed or replaced | Nothing closes. The same note |
 | A failure, the pane still open | As today: the reason in the row, all kept, the setup hint after a 500. The focus is still on Start, so Enter tries again |
-| A failure after the pane was closed or replaced | A note: "Couldn't start a lead in alpha: <reason>", until closed |
+| A failure after the pane was closed or replaced | A note: "Couldn't start a lead in alpha: <reason>", until closed, without the server's own "Couldn't start a session:" |
 | The session is listed, and I haven't moved on | Its panel opens and the note goes |
 | The session is listed, and I have moved on | The note: "The new lead in alpha is ready", with Open |
 | Not listed 30 s after the 201 | The note: "The new lead in alpha didn't appear.", until closed. A later listing opens nothing |
@@ -191,10 +191,13 @@ start is never said twice. The note isn't a pane: Esc doesn't close it, and Spac
 keeping What next open until the listing (it would cover the town for a start I don't want to wait for, and
 recipes close it at the 201 today).
 
+A long reason shows about four lines and scrolls inside its note. The corner lies above the key sheet on both pages,
+and over an open terminal sheet it stands above Hide terminal and Close session.
+
 **Moved on** means, at the first moment the page knows both the id and its listing, any of:
 
-- a pane is open that wasn't open at the click: a character's panel, a PR's pane, What next, Settings, the key
-  sheet, the "I had to switch" box;
+- a pane is open that wasn't open at the click: a character's panel, a PR's pane, What next, Settings, Morning (a
+  pane as any: Esc closes it), the key sheet, the "I had to switch" box;
 - the keyboard is in a typing place: a text box or a terminal, the Shell tab's too.
 
 The What next pane that started it doesn't count, nor does the focus in its prompt. The panel that was open when
@@ -214,12 +217,16 @@ The session then just appears in the town.
 - One failing or never appearing says so for itself and changes nothing for the other.
 
 **What opens:** a lead (a plain one, New session's, or a recipe's with `where: "house"`) opens with its terminal
-shown and focused. A run opens its panel only, with no focus moved. The Ready note's Open opens the same way.
+shown and focused. A run opens its panel only, with no focus moved. The Ready note's Open opens the same way. Either first closes
+what would lie over the new panel: the key sheet, Settings, Morning, the "I had to switch" box.
 Every other way to a panel is unchanged: terminal hidden.
 
 ### 4. The keyboard, from N to the first word
 
-1. N opens the pane; 0 picks the row and focuses Start; Enter starts.
+1. N opens the pane; 0 picks the row and focuses Start; Enter starts. One start at a time per pane: until it is
+   answered the other rows are off (dimmed, `aria-disabled`) and a click, 1 to 9 and 0 pick nothing, so the row keeps its
+   "Starting...", its choices and its text, also after a failure. Esc still closes the pane, and another start can go
+   from a new one or from New session.
 2. From then until the terminal has the keyboard, keys are Funtown's as always. A word typed too early isn't
    kept: N, M, L, Space and Enter would do what they do in the town. The note is there so that I wait. Beaten:
    catching early keys and sending them later (a session could get half a word, or an Enter I meant for

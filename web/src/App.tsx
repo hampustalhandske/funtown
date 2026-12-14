@@ -8,7 +8,7 @@ import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
 import { leftToTerminal, urgencyList, type Entry } from "./urgency.ts";
-import { useKey, useLayer, useWalk, walkOn } from "./keys.ts";
+import { closePanes, useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
 import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
@@ -16,7 +16,7 @@ import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phas
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { post, type Failure } from "./post.ts";
 import { useJump } from "./jump.ts";
-import { StartNotes, useStarts } from "./Starts.tsx";
+import { Starting, StartNotes, useStarts } from "./Starts.tsx";
 import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
@@ -390,6 +390,7 @@ function HouseCard({
     return reason;
   }
   async function start() {
+    if (pending) return;
     setPending(true);
     await attempt(onNew);
     setPending(false);
@@ -439,9 +440,11 @@ function HouseCard({
         </ul>
       )}
       {house.added && !house.seen && <p className="hint">{SETUP_HINT}</p>}
-      <button type="button" onClick={start} disabled={pending}>
+      {/* not `disabled` while it starts, which would drop the keyboard focus */}
+      <button type="button" className="new-session" onClick={start} aria-disabled={pending || undefined} aria-busy={pending || undefined}>
         New session
       </button>
+      <Starting on={pending} />
       <button type="button" onClick={onNext}>
         Next step...
       </button>
@@ -707,7 +710,11 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   }, [setSelection, openPr]);
   // While the page has lost the server nothing alerts; what the list held before stays "seen", so it doesn't alert again on return.
   const { toasts, drop } = useAlerts(waiting, town !== null && lostAt === null, muted, openWaiting);
-  const starts = useStarts(town, useCallback(({ lead, terminal }) => setSelection({ lead, id: lead, terminal }), [setSelection]));
+  // Every pane goes first: the key sheet, Settings, Morning or the "I had to switch" box would lie over the started session.
+  const starts = useStarts(town, useCallback(({ lead, terminal }) => {
+    closePanes();
+    setSelection({ lead, id: lead, terminal });
+  }, [setSelection]));
   return { starts, selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop };
 }
 

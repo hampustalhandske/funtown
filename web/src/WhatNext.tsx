@@ -5,7 +5,7 @@ import { MODELS, type House } from "../../server/types.ts";
 import { paneOf, useKey, useLayer } from "./keys.ts";
 import type { Failure } from "./post.ts";
 import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, startWait, type Place, type Row } from "./recipes.ts";
-import type { What } from "./Starts.tsx";
+import { Starting, type What } from "./Starts.tsx";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
 
@@ -18,7 +18,7 @@ const CHOICES: (readonly [string, string])[] = [["", "Standard"], ...MODELS.map(
 /** The keys that pick the first nine recipes; 0 is the own prompt's. */
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-/** A row as the pane lists it, named by a `key` that stays its own when rows come above it: what is picked, what failed and what React keeps go by it. */
+/** A row as the pane lists it, named by a `key` that stays its own when rows come above it: what is picked and what React keeps go by it. */
 type Keyed = { key: string; row: Row };
 const OWN_KEY = "own";
 const keyed = (rows: Row[]): Keyed[] => rows.map((row, i) => ({ key: row.kind === "own" ? OWN_KEY : `${i} ${row.recipe.label}`, row }));
@@ -78,32 +78,29 @@ function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => 
  * The open row's body. A recipe: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
  * Run on and Agents on, where it starts, and Start. The own prompt: Where, Run on, Agents on, the prompt, the line that says what Start does, and Start;
  * an empty prompt starts a plain lead in the house (`/sessions`), a typed one a run or, in the house, a lead with the prompt (`/runs`).
- * A new pick mounts this again, so everything starts afresh. Start hands `onStart` what to post; until that settles Start keeps the focus,
+ * A new pick mounts this again, so everything starts afresh. Start hands `onStart` what to post; while that is `pending` Start keeps the focus,
  * says "Starting..." and takes no second press, and after a failure everything is kept.
  */
-function Picked({ row, house, onStart }: { row: Row; house: House; onStart: (what: Omit<What, "project" | "pane">) => Promise<void> }) {
+function Picked({ row, house, pending, onStart }: { row: Row; house: House; pending: boolean; onStart: (what: Omit<What, "project" | "pane">) => void }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [edited, setEdited] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Place | undefined>(undefined);
   const [model, setModel] = useState("");
   const [agentsModel, setAgentsModel] = useState("");
-  const [pending, setPending] = useState(false);
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
   const own = ownStart(chosen, text, house.project);
   const wait = startWait(row, text, chosen);
-  async function start() {
+  function start() {
     if (wait !== undefined || pending) return;
-    setPending(true);
     const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
     const where = recipe ? whereOf(row) : own.place;
     const kind = where === "house" ? "lead" : "run";
-    await onStart(
+    onStart(
       !recipe && own.call === "sessions"
         ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models } }
         : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
     );
-    setPending(false);
   }
   const choices = (
     <div className="choices">
@@ -121,7 +118,7 @@ function Picked({ row, house, onStart }: { row: Row; house: House; onStart: (wha
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.metaKey) {
             e.preventDefault();
-            void start();
+            start();
           }
         }}
       />
@@ -141,8 +138,8 @@ function Picked({ row, house, onStart }: { row: Row; house: House; onStart: (wha
       {recipe && choices}
       <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : "Starts a run in its own worktree.") : own.line}</p>
       <div className="act">
-        <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={() => void start()}>Start</button>
-        <span className={`wait${pending || wait === undefined ? " ok" : ""}`}>{pending ? "Starting..." : (wait ?? "Cmd+Enter in the prompt starts too")}</span>
+        <button type="button" className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={start}>Start</button>
+        <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} />{!pending && (wait ?? "Cmd+Enter in the prompt starts too")}</span>
       </div>
     </div>
   );
@@ -154,14 +151,15 @@ function Picked({ row, house, onStart }: { row: Row; house: House; onStart: (wha
  * keeps what was typed and chosen in it when the recipes come above it. Outside typing places keys 1 to 9 pick a recipe, and
  * 0 picks the own prompt and puts the keyboard on its Start, or in its prompt while Start waits for one. `now` is the
  * page's clock, which judges the phase file's age; the rows keep the order they were opened in. A start goes to `start`, the
- * page's one place for them, which closes this pane once it worked, if it is still open; a failure shows its reason under
- * the row that started it, with the setup hint after a 500, until the next start or pick.
+ * page's one place for them, which closes this pane once it worked, if it is still open. While one is on its way no other
+ * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick.
  */
 export function WhatNext({ house, now, start, onClose }: { house: House; now: number; start: (what: What) => Promise<Failure | null>; onClose: () => void }) {
   const box = useLayer("pane", true, onClose);
   const [loaded, setLoaded] = useState<Loaded>({ rows: keyed([{ kind: "own" }]) });
   const [picked, setPicked] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ key: string; why: Failure } | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState<Failure | null>(null);
   useEffect(() => {
     let current = true;
     void load(house, now).then((l) => current && setLoaded(l));
@@ -176,17 +174,19 @@ export function WhatNext({ house, now, start, onClose }: { house: House; now: nu
   }, [loaded]);
   const { rows } = loaded;
   const pick = (key: string) => {
-    if (picked === key) return;
+    if (starting || picked === key) return;
     setPicked(key);
     setFailed(null);
   };
-  const startFrom = async (key: string, what: Omit<What, "project" | "pane">) => {
+  const startFrom = async (what: Omit<What, "project" | "pane">) => {
     setFailed(null);
-    const why = await start({ ...what, project: house.project, pane: paneOf(box.current) });
-    if (why) setFailed({ key, why });
+    setStarting(true);
+    setFailed(await start({ ...what, project: house.project, pane: paneOf(box.current) }));
+    setStarting(false);
   };
   DIGITS.forEach((digit, i) => useKey(digit, () => pick(rows[i].key), rows[i]?.row.kind === "recipe"));
   useKey("0", () => {
+    if (starting) return;
     // Drawn before the focus moves, and before the next key comes.
     flushSync(() => pick(OWN_KEY));
     const own = box.current?.querySelector("li.on");
@@ -201,18 +201,18 @@ export function WhatNext({ house, now, start, onClose }: { house: House; now: nu
     const digit = row.kind === "own" ? "0" : DIGITS[i];
     return (
       <li key={key} className={picked === key ? "on" : undefined}>
-        <button type="button" className="pick" aria-expanded={picked === key} onClick={() => pick(key)}>
+        <button type="button" className="pick" aria-expanded={picked === key} aria-disabled={(starting && picked !== key) || undefined} onClick={() => pick(key)}>
           {digit && <kbd>{digit}</kbd>} <span className="label">{labelOf(row)}</span>{" "}
           <span className="meta">
             <span className={`where ${whereOf(row)}`}>{WHERE_WORDS[whereOf(row)]}</span>
             {sends && <> {sends}</>}
           </span>
         </button>
-        {picked === key && <Picked row={row} house={house} onStart={(what) => startFrom(key, what)} />}
-        {failed?.key === key && (
+        {picked === key && <Picked row={row} house={house} pending={starting} onStart={(what) => void startFrom(what)} />}
+        {picked === key && failed && (
           <div className="detail">
-            <p role="alert" className="error">{failed.why.message}</p>
-            {failed.why.status === 500 && <p className="hint">{SETUP_HINT}</p>}
+            <p role="alert" className="error">{failed.message}</p>
+            {failed.status === 500 && <p className="hint">{SETUP_HINT}</p>}
           </div>
         )}
       </li>

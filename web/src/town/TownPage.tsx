@@ -252,11 +252,12 @@ export function TownPage() {
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openAndMark, workHref);
   useNeedLink(town, waiting, openAndMark);
   const shown = lead && house && selected;
+  const [morning, setMorning] = useState(false);
   useLayer("press", showing && pressed, () => setPressed(false));
   useLayer("classroom", showing, () => go(null));
 
-  // No pane is open (a panel, Settings, a pull request's, What next, the key sheet): then the arrows, Enter and N act.
-  const free = !shown && !settings && !pr && !next && !sheet;
+  // No pane is open (a panel, Settings, a pull request's, What next, Morning, the key sheet): then the arrows, Enter and N act.
+  const free = !shown && !settings && !pr && !next && !morning && !sheet;
   // The arrows and Enter move the mark in the town alone.
   const keysOn = !showing && free;
   /** Moves the mark one house `direction` on the screen as the camera is now, or puts it on the first house. */
@@ -350,7 +351,7 @@ export function TownPage() {
           </button>
         )}
         {fog && <span className="icon fog" role="img" aria-label={fogLabel(fog)} title={fogLabel(fog)}>{ICONS.blind}</span>}
-        <span className="slot" title="Morning">{ICONS.morning}<MorningButton aria-label="Morning" waiting={waiting} town={town} onOpen={openWaiting} /></span>
+        <span className="slot" title="Morning">{ICONS.morning}<MorningButton aria-label="Morning" waiting={waiting} town={town} onOpen={openWaiting} onShown={setMorning} /></span>
         {classroom && <button type="button" className="icon" aria-label="Back to town" title="Back to town" onClick={() => go(null)}>{ICONS.back}</button>}
         <a className="icon" href={keepApp(workHref)} aria-label="Work view" title="Work view (L)">{ICONS.work}</a>
         <button type="button" className="icon" aria-label="Key sheet" title="Key sheet (?)" onClick={showSheet}>{ICONS.keys}</button>

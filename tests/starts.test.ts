@@ -108,12 +108,12 @@ it("a_start_opens_over_the_panel_that_was_open_at_the_click", () => {
   expect(p.opened).toHaveLength(1);
 });
 
-it.each(["a character's panel", "a PR's pane", "another What next", "Settings", "the key sheet", "the switch box"])("%s_opened_since_the_click_is_not_replaced_and_the_note_is_ready", (pane) => {
+it("a_pane_opened_since_the_click_is_not_replaced_and_the_note_is_ready", () => {
   const p = aPage();
   p.show("panel 1");
   p.created(p.click(), "aa");
   p.step();
-  p.show(pane);
+  p.show("another pane");
   p.list("aa");
   const { notes } = p.step();
   expect(notes).toEqual([{ key: 1, kind: "ready", words: READY, opens: { lead: "session-aa", terminal: true } }]);
@@ -182,6 +182,13 @@ it("a_failure_is_a_note_only_once_its_pane_is_gone", () => {
   p.now += 3_600_000;
   expect(p.step().notes).toEqual([note]);
   expect(p.page.open).toEqual([{ id: "next 2" }]);
+});
+
+it.each(["session", "run"])("the_failure_note_leaves_out_the_servers_own_couldnt_start_a_%s", (what) => {
+  const p = aPage();
+  const key = p.click("lead", "next 1");
+  p.reply(key, { reason: `Couldn't start a ${what}: Not logged in: run /login` });
+  expect(p.words()).toEqual(["Couldn't start a lead in alpha: Not logged in: run /login"]);
 });
 
 it("a_failed_start_without_a_pane_puts_no_note_up", () => {

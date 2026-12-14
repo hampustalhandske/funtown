@@ -32,7 +32,7 @@ export type Note = { key: number; kind: "starting" | "ready" | "failed" | "missi
 
 /** What the page shows now. A pane's `id` names one opening of it, so the same pane closed and opened again has a new id. */
 export type Page = {
-  /** Every open pane: a character's panel (with that `character`'s id), a PR's pane, What next, Settings, the key sheet, the "I had to switch" box. */
+  /** Every open pane: a character's panel (with that `character`'s id), a PR's pane, What next, Settings, Morning, the key sheet, the "I had to switch" box. */
   open: { id: string; character?: string }[];
   /** Set while the keyboard is in a text box or a terminal, with the id of the pane that holds it, if one does. */
   typing: { pane?: string } | null;
@@ -70,7 +70,9 @@ export function startsStep(starts: Start[], town: Listing | null, page: Page, no
       // With its pane open, or from New session, the place it was started from shows the reason.
       if (start.pane === undefined || isOpen(start.pane)) continue;
       kept.push(start);
-      notes.push({ key, kind: "failed", words: `Couldn't start a ${kind} in ${project}: ${reply.reason}` });
+      // The server's text for a failed `claude --bg` says first what the note has said.
+      const reason = reply.reason.replace(/^Couldn't start a (session|run): /, "");
+      notes.push({ key, kind: "failed", words: `Couldn't start a ${kind} in ${project}: ${reason}` });
       continue;
     }
     const opens = openingOf(start);

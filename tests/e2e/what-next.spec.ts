@@ -1,9 +1,9 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { E2E_FAKE_DIR, FakeClaude } from "../fake-claude.ts";
-import { addProjectFolder, house, lead, pr, removeProjectFolder, stubStream, town } from "./stream.ts";
+import { addProjectFolder, fresh, house, note, pr, removeProjectFolder, settledTown, stubStream, town } from "./stream.ts";
 
 const fake = FakeClaude.at(E2E_FAKE_DIR);
 /** The recipes file the e2e server reads (`FUNTOWN_RECIPES` in playwright.config.ts). */
@@ -194,34 +194,17 @@ const where = (own: ReturnType<typeof row>, name: string) => own.getByRole("butt
 const FOLDER = "Starts a plain lead in alpha's own folder.";
 const WORKTREE = "Starts a run in its own worktree.";
 
-test("the_own_row_starts_a_plain_lead_when_the_prompt_is_empty_or_only_spaces_and_says_so", async ({ page }) => {
-  // Catches an empty start still waiting on a prompt, one that sends a prompt or a worktree call, and a line that doesn't say what Start does.
-  await openPane(page);
-  await page.keyboard.press("0");
-  const own = row(page, "Your own prompt");
-  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
-  await expect(where(own, "own worktree")).toHaveAttribute("aria-pressed", "false");
-  await expect(own.locator(".starts")).toHaveText(`${FOLDER} With a prompt it starts a run in its own worktree, unless you pick where.`);
-  await own.getByRole("textbox", { name: "Prompt" }).fill("  \n ");
-  await expect(own.getByRole("button", { name: "Start" })).toBeEnabled();
-  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
-  await own.getByRole("button", { name: "Start" }).click();
-  await expect(pane(page)).toHaveCount(0);
-  await expect.poll(() => fake.started().length).toBe(1);
-  const { cwd: at, argv } = fake.started()[0];
-  const settings = settingsOf(argv);
-  expect(at).toBe(cwd);
-  expect(settings.worktree).toEqual({ bgIsolation: "none" });
-  expect(argv).toEqual(["--bg", "--settings", JSON.stringify(settings)]); // no prompt, no model
-});
-
 test("the_place_follows_the_prompt_until_a_click_and_a_click_holds_it_for_the_rows_life", async ({ page }) => {
-  // Catches a place that sticks after typing and deleting, one that a click on the pressed button doesn't hold, and an empty worktree start that goes through.
+  // Catches a place that sticks after typing and deleting, one that a click on the pressed button doesn't hold, an empty start (spaces are empty) that waits for a prompt, and an empty worktree start that goes through.
   await openPane(page);
   await page.keyboard.press("0");
   let own = row(page, "Your own prompt");
   const prompt = own.getByRole("textbox", { name: "Prompt" });
   const start = own.getByRole("button", { name: "Start" });
+  await prompt.fill("  \n ");
+  await expect(where(own, "in the house")).toHaveAttribute("aria-pressed", "true");
+  await expect(where(own, "own worktree")).toHaveAttribute("aria-pressed", "false");
+  await expect(start).toBeEnabled();
   await prompt.fill("x");
   await expect(where(own, "own worktree")).toHaveAttribute("aria-pressed", "true");
   await expect(own.locator(".starts")).toHaveText(WORKTREE);
@@ -292,11 +275,17 @@ test("the_own_rows_fields_come_in_order_where_run_on_agents_on_the_prompt_the_li
   await openPane(page);
   await page.keyboard.press("0");
   const own = row(page, "Your own prompt");
-  const order = await own.locator(".detail > *").evaluateAll((els) => els.map((el) => el.className.split(" ")[0]));
-  expect(order).toEqual(["where-choice", "choices", "prompt", "starts", "act"]);
-  await own.getByRole("button", { name: "Start" }).focus();
-  await page.keyboard.press("Shift+Tab");
-  await expect(own.getByRole("textbox", { name: "Prompt" })).toBeFocused();
+  const start = own.getByRole("button", { name: "Start" });
+  const prompt = own.getByRole("textbox", { name: "Prompt" });
+  await start.focus();
+  for (const before of [prompt, own.getByLabel("Agents on"), own.getByLabel("Run on"), where(own, "own worktree"), where(own, "in the house")]) {
+    await page.keyboard.press("Shift+Tab");
+    await expect(before).toBeFocused();
+  }
+  const top = async (el: Locator) => (await el.boundingBox())!.y;
+  const line = await top(own.getByText(FOLDER));
+  expect(line).toBeGreaterThan(await top(prompt));
+  expect(line).toBeLessThan(await top(start));
 });
 
 test("n_0_enter_on_the_marked_house_starts_a_plain_lead_and_my_next_key_is_in_its_terminal", async ({ page }) => {
@@ -304,9 +293,7 @@ test("n_0_enter_on_the_marked_house_starts_a_plain_lead_and_my_next_key_is_in_it
   recipes([PLAIN]);
   await addProjectFolder(cwd);
   await page.goto("/");
-  await expect(page.locator("ul.town-list button").first()).toBeAttached();
-  await expect(page.locator("canvas")).toHaveCount(1);
-  await page.waitForTimeout(1200); // the camera settles on the scene the arrows read
+  await settledTown(page);
   await page.keyboard.press("ArrowLeft");
   await expect(plate(page)).toHaveText(basename(cwd));
   const reply = page.waitForResponse("**/sessions");
@@ -506,9 +493,7 @@ async function openTown(page: Page, path = "/") {
   const stream = await stubStream(page, town([{ project: "alpha", cwd, leads: [resting], phase: phase(), parcels: [pr(13)], parcelsAt: Date.now() }]));
   await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.goto(path);
-  await expect(page.locator("ul.town-list button").first()).toBeAttached();
-  await expect(page.locator("canvas")).toHaveCount(1);
-  await page.waitForTimeout(1200); // the camera settles on the scene the arrows read
+  await settledTown(page);
   return stream;
 }
 const plate = (page: Page) => page.locator(".plate");
@@ -630,9 +615,6 @@ async function holdStarts(page: Page) {
   };
 }
 const CREATED = JSON.stringify({ id: "abcd1234" });
-/** The session that `CREATED` names, as the town lists it. */
-const fresh = (over = {}) => lead({ id: "s2", name: "fresh", kind: "background", shortId: "abcd1234", tty: null, ...over });
-const note = (page: Page, words: string) => page.getByRole("status").getByRole("group").filter({ hasText: words });
 
 /** The work view with the houses alpha and beta and one recipe, a run. */
 async function openTwo(page: Page) {
@@ -706,16 +688,48 @@ test("start_keeps_the_focus_while_it_starts_takes_no_second_press_and_enter_trie
   await expect(pane(page)).toHaveCount(0);
 });
 
-test("a_failure_after_another_row_was_picked_stands_in_the_row_that_started_it", async ({ page }) => {
-  // Catches a failure lost with the row's fields while the pane, still open, keeps the note away.
+test("while_a_row_starts_no_other_row_can_be_picked_and_a_failure_leaves_all_i_typed", async ({ page }) => {
+  // Catches a second start under the first one's, and a start whose row, words and text go with a pick.
   const starts = await holdStarts(page);
   await openTwo(page);
   const picked = await pickPlain(page, "alpha");
+  await picked.getByRole("textbox", { name: "Prompt" }).fill("my words");
+  await picked.getByLabel("Run on").selectOption("haiku");
   await picked.getByRole("button", { name: "Start" }).click();
-  await page.getByRole("button", { name: "Your own prompt" }).click();
+  const own = page.getByRole("button", { name: "Your own prompt" });
+  await expect(own).toHaveAttribute("aria-disabled", "true");
+  await own.dispatchEvent("click");
+  await page.keyboard.press("0");
+  await expect(picked.getByText("Starting...")).toBeVisible();
+  await expect(page.locator(":focus")).toHaveCount(0);
   await starts.answer(500, "no login");
   await expect(picked.getByRole("alert")).toHaveText("no login");
-  await expect(row(page, "Your own prompt").getByRole("textbox", { name: "Prompt" })).toBeVisible();
+  await expect(picked.getByRole("textbox", { name: "Prompt" })).toHaveValue("my words");
+  await expect(picked.getByLabel("Run on")).toHaveValue("haiku");
+  // The other way round: the own row's start holds off a recipe's number.
+  await page.keyboard.press("0");
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Your own prompt").getByText("Starting...")).toBeVisible();
+  await page.keyboard.press("1");
+  await expect(row(page, "Your own prompt").getByText("Starting...")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Plain step" })).toHaveAttribute("aria-disabled", "true");
+  await starts.answer(201, CREATED);
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("long_reasons_scroll_inside_their_notes_so_every_note_can_be_closed", async ({ page }) => {
+  // Catches notes that grow with their reasons until the first ones, and their close buttons, are above the window.
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const starts = await holdStarts(page);
+  await openTwo(page);
+  for (let i = 0; i < 5; i++) {
+    await (await pickPlain(page, "alpha")).getByRole("button", { name: "Start" }).click();
+    await page.keyboard.press("Escape");
+    await starts.answer(500, `no ${i}: ${"the workspace at /a/very/long/path/that/never/breaks could not be trusted. ".repeat(6)}`);
+    await expect(note(page, `no ${i}`)).toBeVisible();
+  }
+  for (const close of await page.getByRole("button", { name: "Close note" }).all()) await expect(close).toBeInViewport({ ratio: 1 });
+  expect(await note(page, "no 4").locator("span").evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === "auto")).toBe(true);
 });
 
 test("a_run_listed_before_its_201_opens_without_its_terminal_though_i_started_it_from_the_prompt", async ({ page }) => {

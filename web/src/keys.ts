@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 
 /**
  * The layers Esc closes, topmost first: the undo window, a text box (made by the module itself, from the
- * focused element), the key sheet, a pane (the character panel, Settings, a pull request panel, the
- * "I had to switch" box), the press (a classroom's pressed board), the classroom, the mark. One press closes one layer.
+ * focused element), the key sheet, a pane (the character panel, Settings, a pull request panel, What next, Morning,
+ * the "I had to switch" box), the press (a classroom's pressed board), the classroom, the mark. One press closes one layer.
  */
 export type LayerKind = "undo" | "text" | "sheet" | "pane" | "press" | "classroom" | "mark";
 const RANK: Record<LayerKind, number> = { undo: 0, text: 1, sheet: 2, pane: 3, press: 4, classroom: 5, mark: 6 };
@@ -147,6 +147,9 @@ export const paneOf = (element: Element | null): string | undefined => layers.fi
 
 /** Closes the pane with this `id` of `openPanes`, if it is still open. */
 export const closePane = (id: string): void => layers.find((l) => l.id === id)?.close();
+
+/** Closes every pane of `openPanes`, the key sheet too. */
+export const closePanes = (): void => openPanes().forEach(({ id }) => closePane(id));
 
 /**
  * Makes a layer of `kind` for as long as `open` is true: Esc closes the topmost layer with `close`, one per press.
