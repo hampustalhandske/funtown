@@ -21,7 +21,7 @@ export const SIBLING_MS = 2000;
 
 /**
  * An open tool call: its PreToolUse seen at `at` (and by the server at `seen`), its PostToolUse not yet. `carded` when its
- * hold came, as a card or let go; `terminalOnly` when its session was so at the PreToolUse, or at its listing if later.
+ * hold came, as a card or let go; `terminalOnly` when its session was so at any time since its PreToolUse.
  */
 type Call = { ask: Ask; key: string; at: number; cwd: string; seen: number; carded: boolean; listed: boolean; terminalOnly: boolean };
 
@@ -34,10 +34,10 @@ type Call = { ask: Ask; key: string; at: number; cwd: string; seen: number; card
 export function createToolCalls(town: TownState, opts: { unlistedMs: number; terminalOnly: (session: string) => boolean; write: (line: Line) => void }) {
   const { unlistedMs, terminalOnly, write } = opts;
   const calls = new Map<string, Call>();
-  // the asks left to their terminal (`at` their hold's), already logged, until their session leaves the list
-  const letGo: { session: string; key: string; at: number }[] = [];
+  // the asks that ended and have their log line (`at` their hold's, `left` to their terminal or not), until their session leaves the list
+  const over: { session: string; key: string; at: number; left: boolean }[] = [];
   // Both hooks take their time as they start, so a call's PreToolUse may be stamped a little after its own hold.
-  const isOf = (key: string, at: number) => letGo.some((l) => l.key === key && at <= l.at + SIBLING_MS);
+  const isOf = (key: string, at: number) => over.some((o) => o.key === key && at <= o.at + SIBLING_MS);
 
   /** Logs `call`, an ask whose card never came, `unshown`, while its session is listed. */
   const unshown = (call: Call) => {
@@ -87,15 +87,23 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; ter
       return id;
     },
 
-    /** Notes that the ask of `key`, held at `at`, was left to its session's terminal and logged: a PreToolUse of it that comes later adds no line. */
-    letGo(session: string, key: string, at: number): void {
-      letGo.push({ session, key, at });
+    /**
+     * Notes that the ask of `key`, held at `at`, ended and has its log line, `left` to its session's terminal or not: a
+     * PreToolUse of it that comes later adds no line.
+     */
+    ended(session: string, key: string, at: number, left: boolean): void {
+      over.push({ session, key, at, left });
     },
 
-    /** True when the hold of `key` at exactly `at` was let go before: a re-post of it. */
-    wasLetGo: (key: string, at: number): boolean => letGo.some((l) => l.key === key && l.at === at),
+    /** True when the hold of `key` at exactly `at` was left to its terminal before: a re-post of it. */
+    wasLetGo: (key: string, at: number): boolean => over.some((o) => o.left && o.key === key && o.at === at),
 
-    /** Forgets the calls and let-go asks of sessions that left the list, and the calls of sessions still unlisted `unlistedMs` after them. */
+    /** Notes that `session` is terminal-only from now on: its open calls count as such, also once the mark is off. */
+    marked(session: string): void {
+      for (const c of calls.values()) if (c.ask.session === session) c.terminalOnly = true;
+    },
+
+    /** Forgets the calls and ended asks of sessions that left the list, and the calls of sessions still unlisted `unlistedMs` after them. */
     refresh(): void {
       const now = Date.now();
       for (const [id, c] of calls) {
@@ -104,7 +112,7 @@ export function createToolCalls(town: TownState, opts: { unlistedMs: number; ter
           c.listed = true;
         } else if (c.listed || now - c.seen >= unlistedMs) calls.delete(id);
       }
-      for (let i = letGo.length - 1; i >= 0; i--) if (!town.lead(letGo[i].session)) letGo.splice(i, 1);
+      for (let i = over.length - 1; i >= 0; i--) if (!town.lead(over[i].session)) over.splice(i, 1);
     },
   };
 }

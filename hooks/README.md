@@ -30,8 +30,8 @@ question until the user answers on a card. Each one exits 0, even when the serve
 ## How they talk to the rest
 
 Only to the server on 127.0.0.1:4777 (`FUNTOWN_URL` changes it): `POST /events` for events, `POST /hold` for holds.
-They share the JSON check in `server/json.ts` and the error log in `server/errors.ts`. The three hook scripts read nothing
-in Claude's folder; only `install.ts` touches it, to write `settings.json`.
+They share the JSON check in `server/json.ts` and the error log in `server/errors.ts`; the event hook and the hold hook
+also share the variable's rule in `terminal-only.ts`. The three hook scripts read nothing in Claude's folder; only `install.ts` touches it, to write `settings.json`.
 
 ## Tests
 

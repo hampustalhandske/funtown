@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Line } from "./holds.ts";
+import { BYS, type Line } from "./holds.ts";
 
 /**
  * `npm run count-answers`: how GOAL.md's 90% test stands. Reads the answers log
@@ -21,10 +21,9 @@ import type { Line } from "./holds.ts";
  */
 
 const DAYS = 5;
-const BYS = ["funtown", "terminal", "elsewhere", "unshown", "dropped"];
 
-/** One counted day: its asks split into Funtown's, the misses and those left out. */
-type Day = { day: string; funtown: number; misses: number; leftOut: number };
+/** One counted day: its asks in the share, Funtown's and the misses. */
+type Day = { day: string; funtown: number; misses: number };
 
 export type Count = {
   /** The counted days, oldest first. */
@@ -68,7 +67,7 @@ export function count(text: string, from?: string): Count {
     const when = typeof l?.asked === "number" ? l.asked : l?.at;
     if (typeof l !== "object" || l === null || typeof when !== "number" || !Number.isFinite(when) || typeof l.by !== "string") {
       unreadable++;
-    } else if (!BYS.includes(l.by)) {
+    } else if (!BYS.some((by) => by === l.by)) {
       unknownBy++;
     } else {
       lines.push({ ...l, by: l.by, day: dayOf(when) });
@@ -77,7 +76,7 @@ export function count(text: string, from?: string): Count {
 
   const allDays = [...new Set(lines.map((l) => l.day))].sort();
   const chosen = from === undefined ? allDays.slice(-DAYS) : allDays.filter((d) => d >= from).slice(0, DAYS);
-  const days: Day[] = chosen.map((d) => ({ day: d, funtown: 0, misses: 0, leftOut: 0 }));
+  const days: Day[] = chosen.map((d) => ({ day: d, funtown: 0, misses: 0 }));
   const c: Count = { days, funtown: 0, misses: 0, ownTerminal: 0, dropped: 0, terminalOnly: { asks: 0, sessions: 0 }, allAsks: 0, unreadable, unknownBy };
   const terminalOnlySessions = new Set<string | undefined>();
 
@@ -91,10 +90,8 @@ export function count(text: string, from?: string): Count {
       c.funtown++;
       if (own) c.ownTerminal++;
     } else if (l.by === "dropped") {
-      slot.leftOut++;
       c.dropped++;
     } else if (l.by === "unshown" && l.reason === "terminal-only") {
-      slot.leftOut++;
       c.terminalOnly.asks++;
       terminalOnlySessions.add(l.lead);
     } else {

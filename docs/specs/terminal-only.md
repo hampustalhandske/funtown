@@ -118,9 +118,10 @@ guess hides a missed ask).
 
 - `~/.funtown/terminal-only-marks.json`, `{ "sessions": { "<id>": <ms> }, "off": { "<id>": <ms> } }`: the
   marked sessions, and the ones the user turned off. An id is in one of the two at most. The time is when
-  the mark was made, moved on to when the session last left the list.
+  the mark was made, moved on to when the session last left the list, and to now while the session is listed and the time
+  is over a day old (at most one write a day), since a session that ends while the server is down is never seen leaving.
 - Read once at start; written whole through a temporary file, as the avatar is, on each change and when a
-  session with a mark leaves the list. Each write drops entries over 30 days old whose session isn't
+  time moves. Each write drops entries over 30 days old whose session isn't
   listed.
 - An unreadable file is logged and means no marks, as the avatar's. A write that fails: the button gets a
   500 and nothing changes; a mark from the variable still holds in memory and the failure is logged.
@@ -158,7 +159,8 @@ guess hides a missed ask).
   A card that was shown and then left to its terminal is logged the same.
 - **One ask, one line.** A PreToolUse that comes after its ask was let go belongs to that ask and adds no
   line, also when the mark was turned off in between. An ask of a terminal-only session whose
-  PermissionRequest never comes gets its line as today, with the reason `terminal-only`.
+  PermissionRequest never comes gets its line as today, with the reason `terminal-only`, also when the mark was turned on
+  after its PreToolUse. A PreToolUse that comes after its card closed in any other way adds no line either.
 - The line of a card closed before the mark (an Esc whose minute is still running) is written as today.
 
 ### 5. The route and the State

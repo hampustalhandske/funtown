@@ -240,6 +240,27 @@ it("an_entry_over_30_days_old_whose_session_is_not_listed_is_dropped_at_the_next
   expect(Object.keys(file.off)).toEqual(["s2"]);
 });
 
+it("a_listed_sessions_entry_over_a_day_old_gets_the_time_now_once_and_a_newer_one_keeps_its_time", async () => {
+  // Breaks if a session in daily use, which ended while the server was down, loses its mark 30 days after it was made.
+  const path = join(realDir(), "marks.json");
+  const now = Date.now();
+  const recent = now - DAY / 2;
+  writeFileSync(path, JSON.stringify({ sessions: { s1: now - 29 * DAY }, off: { s2: recent } }));
+  const s = await marksServer(path);
+  await until(() => s.file().sessions.s1 >= now);
+  expect(s.file().off).toEqual({ s2: recent });
+  const written = readFileSync(path, "utf8");
+  await new Promise((r) => setTimeout(r, 300));
+  expect(readFileSync(path, "utf8")).toBe(written);
+});
+
+it("a_session_named_as_an_objects_own_member_is_not_marked_until_it_is", async () => {
+  const s = await marksServer(undefined, [listed("constructor", CWD)]);
+  expect(await s.terminalOnly()).toEqual([]);
+  expect(await s.mark("constructor", true)).toBe(204);
+  expect(await s.terminalOnly()).toEqual(["constructor"]);
+});
+
 it("a_marked_session_that_leaves_the_list_gets_the_time_it_left_and_is_dropped_30_days_after_that", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const start0 = Date.now();
@@ -262,10 +283,8 @@ it("a_marked_session_that_leaves_the_list_gets_the_time_it_left_and_is_dropped_3
   expect(Object.keys(s.file().sessions).sort()).toEqual(["s1", "s3"]);
   expect(Object.keys(s.file().off)).toEqual(["s2"]);
 
-  // 31 days after: a repeat writes nothing, the next change drops them, and s3, listed, stays.
+  // 31 days after: the next write drops them, and s3, listed, stays.
   vi.setSystemTime(left + 31 * DAY);
-  expect(await s.mark("s3", true)).toBe(204);
-  expect(Object.keys(s.file().sessions).sort()).toEqual(["s1", "s3"]);
   expect(await s.mark("s3", false)).toBe(204);
   expect(Object.keys(s.file().sessions)).toEqual([]);
   expect(Object.keys(s.file().off)).toEqual(["s3"]);

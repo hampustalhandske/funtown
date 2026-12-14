@@ -232,6 +232,19 @@ describe("one ask, one line", () => {
     ]);
   });
 
+  it("an_ask_open_when_the_mark_is_turned_on_whose_permission_request_never_comes_is_terminal_only_also_once_it_is_off", async () => {
+    const s = await room();
+    await post(s.url, pre(100, question));
+    await s.mark(true);
+    await ended(s.url, 100, question);
+    await s.mark(false);
+    await post(s.url, pre(10_000, question));
+    await s.mark(true);
+    await s.mark(false);
+    await ended(s.url, 10_000, question);
+    expect(s.lines()).toEqual([line(100), line(10_000)]);
+  });
+
   it("an_ask_heard_before_the_listing_whose_permission_request_never_comes_is_terminal_only_when_the_session_turns_out_marked", async () => {
     const s = await room({ marked: ["s9"] });
     await post(s.url, pre(100, question, "s9"));

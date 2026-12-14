@@ -8,7 +8,9 @@ import type { HookEvent, TownState } from "./town.ts";
 import { askKey, askOf, createToolCalls, MOVED_ON, SIBLING_MS } from "./tool-calls.ts";
 import { askKindOf, RESTORABLE, type Card, type Closed, type Lead, type Restorable } from "./types.ts";
 
-type By = "funtown" | "terminal" | "elsewhere" | "unshown" | "dropped";
+/** Every `by` a line of the answers log can have. */
+export const BYS = ["funtown", "terminal", "elsewhere", "unshown", "dropped"] as const;
+type By = (typeof BYS)[number];
 /** One line of the answers log. */
 export type Line = {
   at: number; asked: number; lead: string; project: string; kind: Card["kind"]; session: Lead["kind"];
@@ -164,7 +166,7 @@ export function createHolds(
   const letGo = (hold: Hold, shown: boolean) => {
     write({ ...lineOf(hold.card, "unshown", "terminal"), reason: "terminal-only" });
     if (shown) remember(hold.card, "terminal-only");
-    calls.letGo(hold.card.lead, hold.key, hold.card.at);
+    calls.ended(hold.card.lead, hold.key, hold.card.at, true);
     void end(hold);
   };
   /** Closes `hold` as `release` does and, when its card was shown, logs it `by` and notes it in `closed()` (with the closing event's `at` and a question's own `answers`) before the frame that drops it. */
@@ -172,6 +174,7 @@ export function createHolds(
     if (hold.session) {
       write(lineOf(hold.card, by, hold.session));
       remember(hold.card, by, event);
+      if (!hold.toolUseId) calls.ended(hold.card.lead, hold.key, hold.card.at, false);
     }
     return release(hold, output);
   };
@@ -196,6 +199,7 @@ export function createHolds(
       if (hold.session) remember(hold.card, "dropped");
       void release(hold);
       if (!hold.session) return;
+      if (!hold.toolUseId) calls.ended(hold.card.lead, hold.key, hold.card.at, false);
       const wait: Wait = { line: lineOf(hold.card, "dropped", hold.session), key: hold.key, id: hold.card.id, timer: setTimeout(() => settle(wait, false), promptMs) };
       waiting.add(wait);
     });
@@ -307,11 +311,12 @@ export function createHolds(
     },
 
     /**
-     * Leaves the open cards of the listed `session` to its terminal, in one frame; call it once the session is
-     * terminal-only, whoever marked it, so no frame has the ask loud with no card. Its holds that still wait for the
-     * listing are settled by `refresh`.
+     * Leaves the open cards of the listed `session` to its terminal, in one frame, and its open calls with no card yet;
+     * call it once the session is terminal-only, whoever marked it, so no frame has the ask loud with no card. Its holds
+     * that still wait for the listing are settled by `refresh`.
      */
     leaveToTerminal(session: string): void {
+      calls.marked(session);
       const open = [...holds.values()].filter((h) => h.session && h.card.lead === session);
       for (const hold of open) letGo(hold, true);
       if (open.length) changed();

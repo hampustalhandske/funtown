@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cardsWhere, CWD, evAt, fakeClaude, frames, hold, jsonLines, leadsOf, listed, listedBg, post, postPage, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
+import { cardsWhere, CWD, errorLines, evAt, fakeClaude, frames, hold, jsonLines, leadsOf, listed, listedBg, post, postPage, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
 import type { Town } from "../server/types.ts";
 
 /**
@@ -192,6 +192,22 @@ describe("a session the list doesn't show yet", () => {
     expect(Object.keys(s.file().off)).toEqual(["s8"]);
   });
 
+  it("a_hold_near_the_end_of_the_starts_wait_keeps_the_start_until_its_own_wait_ends", async () => {
+    // Breaks if the wait counts from the first event with the field: the hold outlives the variable and is carded.
+    const s = await room({ unlistedMs: 1500, file: { off: { s9: Date.now() } } });
+    const seen = frames(s);
+    await post(s.url, start1(100, "startup", "s9"));
+    await sleep(1100);
+    await post(s.url, request(200, "s9"));
+    const mine = hold(s.url, request(200, "s9"));
+    await sleep(700);
+    s.fake.list([T1, LEAD, listed("s9", CWD, { status: "waiting" })]);
+    expect((await mine.reply).status).toBe(204);
+    expect(await s.marked((ids) => ids.length > 0)).toEqual(["s9"]);
+    expect(s.lines()).toEqual([expect.objectContaining({ lead: "s9", asked: 200, by: "unshown", reason: "terminal-only" })]);
+    expect(seen.filter((t) => t.cards.length || t.closed)).toEqual([]);
+  });
+
   it("what_is_not_listed_within_unlistedms_is_forgotten", async () => {
     const s = await room({ unlistedMs: 300 });
     await post(s.url, request(100, "s9"));
@@ -204,6 +220,14 @@ describe("a session the list doesn't show yet", () => {
 });
 
 describe("marking by the variable", () => {
+  it("with_no_marks_path_holds_in_memory_and_logs_that_it_was_not_saved", async () => {
+    const log = join(realDir(), "errors.log");
+    const s = await room({ terminalOnlyMarks: undefined, errorLog: log });
+    await post(s.url, start1(100, "startup"));
+    expect(await s.marked((ids) => ids.length > 0)).toEqual(["s1"]);
+    expect(errorLines(log).filter((l) => l.step === "terminal-only")).toEqual([{ source: "server", step: "terminal-only", message: expect.stringContaining("no terminal-only marks file") }]);
+  });
+
   it("closes_the_sessions_open_cards_as_the_button_does_with_one_line_and_a_closed_entry_each", async () => {
     const s = await room();
     const a = hold(s.url, request(100, "s1", false));

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 import { parseObject } from "../server/json.ts";
+import { terminalOnly } from "./terminal-only.ts";
 
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
@@ -88,8 +89,7 @@ try {
     tty: TTY_EVENTS.has(String(hookEvent)) ? findTty() : null,
     term_program: process.env.TERM_PROGRAM ?? null,
     at,
-    // Set by the variable alone: the server marks the session terminal-only (CLAUDE.md, Terminal-only).
-    ...(process.env.FUNTOWN_TERMINAL_ONLY === "1" ? { terminal_only: true } : {}),
+    ...terminalOnly(),
   };
   step = "post /events";
   const res = await fetch(`${url}/events`, {

@@ -50,7 +50,7 @@ describe("the table", () => {
 
   it("counts an old line (no session, no asked) as Funtown's, on the day it closed", () => {
     const c = count(log(line({ by: "terminal", session: undefined, asked: undefined, at: at(9, 14) })));
-    expect(c.days).toEqual([{ day: day(9), funtown: 1, misses: 0, leftOut: 0 }]);
+    expect(c.days).toEqual([{ day: day(9), funtown: 1, misses: 0 }]);
     expect(c.ownTerminal).toBe(1);
   });
 });
@@ -69,7 +69,7 @@ describe("the days", () => {
     );
     const c = count(text);
     expect(c.days.map((d) => d.day)).toEqual([day(2), day(3), day(4), day(5), day(9)]);
-    expect(c.days[4]).toEqual({ day: day(9), funtown: 0, misses: 0, leftOut: 1 });
+    expect(c.days[4]).toEqual({ day: day(9), funtown: 0, misses: 0 });
   });
 
   it("takes the first five days from --from on", () => {
