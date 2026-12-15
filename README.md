@@ -115,6 +115,18 @@ to `~/.funtown/answers.jsonl`: when it was asked and closed, where it was answer
 in a terminal, elsewhere, dropped when its hook ended unanswered, or never shown because Claude Code sent
 no permission request for it), with its kind, how serious it was and whether you asked the Queen for her word.
 
+## In your own terminal
+
+Every background session (a lead, a run, the Queen, also one you started with `claude --bg`) can be opened in your own
+terminal app too. Its panel ends with "Also in your own terminal": the command `claude attach <id>` and a Copy button. Paste it in a terminal. Ctrl+Z
+leaves it and the session keeps running; `/exit` doesn't leave, it opens Claude's list of sessions. The session takes
+the size of the terminal that opened or was resized last, so resize yours if it gets too narrow, and close the
+panel and open it again if the one in Funtown looks wrong.
+
+If `claude` in your shell is something else (a function or alias that refuses to run, say), put the command's name,
+one word, in `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME` names another file). Funtown reads it each time the
+page loads and never runs it; anything but one word of letters, digits, `_`, `.` and `-` is logged and ignored.
+
 ## Terminal-only sessions
 
 A terminal session you answer in its own terminal can be marked terminal-only, so its asks stay there: no card, no

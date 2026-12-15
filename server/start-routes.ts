@@ -6,6 +6,9 @@ import { MODELS, type Lead, type Model } from "./types.ts";
 
 const text = { "content-type": "text/plain; charset=utf-8" };
 
+/** True for a model field a start may carry: absent, or one of the `MODELS`. */
+const modelOk = (m: unknown) => m === undefined || (MODELS as readonly unknown[]).includes(m);
+
 /** What the routes take from the server: the page's body readers, the start folders, the town, the logger and the `claude` settings. */
 export interface StartRoutesDeps {
   tokenOk: (given: unknown) => boolean;
@@ -32,7 +35,7 @@ export interface StartRoutesDeps {
 }
 
 /**
- * The routes that start and stop sessions: `POST /sessions` starts a lead in a start folder,
+ * The routes that start and stop sessions: `POST /sessions` starts a lead in a start folder (on the `model` and `agentsModel` it names, as `/runs`),
  * `POST /sessions/stop` closes a background lead and `POST /runs` starts a run (or, with `where: "house"`, a lead)
  * with a prompt, the models it names and the recipe it came from; `GET /recipes` (page token alone) gives the recipes file's recipes.
  * Gives a handler that answers a request for one of them and returns true, or returns false
@@ -51,14 +54,19 @@ export function createStartRoutes(deps: StartRoutesDeps) {
     if (req.method !== "POST") return false;
 
     if (path === "/sessions") {
-      const cwd = await pageField(req, res, "cwd");
-      if (cwd === null) return true;
+      const body = await pageBody(req, res);
+      if (body === null) return true;
+      const { cwd, model, agentsModel } = body;
+      if (typeof cwd !== "string" || !modelOk(model) || !modelOk(agentsModel)) {
+        res.writeHead(400).end();
+        return true;
+      }
       if (!startCwds().includes(cwd)) {
         res.writeHead(404).end();
         return true;
       }
       try {
-        const id = await startBackground(claude, cwd, { statusLine }, startMs);
+        const id = await startBackground(claude, cwd, { statusLine }, startMs, { model: model as Model | undefined, agentsModel: agentsModel as Model | undefined });
         res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ id }));
       } catch (err) {
         logError("start session", err, cwd);
@@ -93,7 +101,6 @@ export function createStartRoutes(deps: StartRoutesDeps) {
       const body = await pageBody(req, res);
       if (body === null) return true;
       const { cwd, prompt, where = "run", model, agentsModel, recipe } = body;
-      const modelOk = (m: unknown) => m === undefined || (MODELS as readonly unknown[]).includes(m);
       if (
         typeof cwd !== "string" || typeof prompt !== "string" ||
         (where !== "house" && where !== "run") || !modelOk(model) || !modelOk(agentsModel) ||

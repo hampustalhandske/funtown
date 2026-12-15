@@ -143,4 +143,6 @@ test("the_setup_hint_shows_only_after_a_500_and_goes_when_the_next_action_starts
   fake.failBg(false);
   await house(page).getByRole("button", { name: "New session" }).click();
   await expect(house(page)).not.toContainText("First time here?");
+  // The start is over before the next test resets the fake, which would otherwise find this session in its list.
+  await expect(house(page).getByRole("button", { name: "New session" })).toBeEnabled();
 });

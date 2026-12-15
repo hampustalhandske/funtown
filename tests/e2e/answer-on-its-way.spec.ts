@@ -265,7 +265,7 @@ for (const [name, leads, words] of [
     await expect(brief.getByRole("status")).toHaveText(words);
     send(after([lead(leads)], [entry("funtown", ANSWERED)]));
     await expect(brief).toHaveCount(0);
-    const note = dialog(page).getByRole("status");
+    const note = dialog(page).getByRole("status").filter({ hasText: "Sent." });
     await expect(note).toHaveText(words);
     await page.clock.runFor(2900);
     await expect(note).toHaveText(words);

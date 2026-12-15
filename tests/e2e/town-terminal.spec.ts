@@ -107,7 +107,7 @@ test.describe("the terminal sheet over the town at 390 px", () => {
 });
 
 for (const width of [390, 860]) {
-  test(`at_${width}_px_over_the_town_a_shown_terminal_keeps_its_row_count_and_its_bottom_inside_the_window`, async ({ page }) => {
+  test(`at_${width}_px_over_the_town_a_shown_terminal_keeps_its_row_count_its_last_column_whole_and_its_bottom_inside_the_window`, async ({ page }) => {
     // Catches a terminal box that grows with its own rows in the town's own sheet rules, which the work view doesn't share.
     await page.setViewportSize({ width, height: 800 });
     await showAttached(await openPanel(page));

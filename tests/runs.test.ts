@@ -110,6 +110,34 @@ it("runs_refuses_a_bad_where_model_agents_model_recipe_or_field_type_with_400_an
   expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", recipe: "x".repeat(60), model: "haiku", agentsModel: "sonnet", where: "run" })).status).toBe(201);
 });
 
+it("sessions_with_a_model_adds_model_before_the_settings_and_no_prompt", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/sessions", { cwd: s.cwd, model: "opus" })).status).toBe(201);
+  const { argv, settings } = onlyCall(s);
+  expect(Object.keys(settings).sort()).toEqual(["statusLine", "worktree"]);
+  expect(argv).toEqual(["--bg", "--model", "opus", "--settings", JSON.stringify(settings)]);
+});
+
+it("sessions_with_an_agents_model_puts_the_forced_env_pair_beside_the_lead_settings", async () => {
+  const s = await withHouse();
+  expect((await postPage(s, "/sessions", { cwd: s.cwd, agentsModel: "haiku" })).status).toBe(201);
+  const { argv, settings } = onlyCall(s);
+  expect(Object.keys(settings).sort()).toEqual(["env", "statusLine", "worktree"]);
+  expect(settings.env).toEqual(ENV("haiku"));
+  expect(argv).toEqual(["--bg", "--settings", JSON.stringify(settings)]);
+});
+
+it("sessions_refuses_a_bad_cwd_model_or_agents_model_with_400_and_starts_nothing", async () => {
+  const s = await withHouse();
+  const bad: Record<string, unknown>[] = [
+    { cwd: undefined }, { cwd: 5 }, { model: "fable" }, { model: 3 }, { agentsModel: "fable" }, { agentsModel: ["opus"] },
+  ];
+  for (const extra of bad) {
+    expect((await postPage(s, "/sessions", { cwd: s.cwd, ...extra })).status, JSON.stringify(extra)).toBe(400);
+  }
+  expect(s.fake.started()).toEqual([]);
+});
+
 it("a_started_recipe_shows_on_its_lead_until_the_session_leaves_the_list", async () => {
   const s = await withHouse();
   expect((await postPage(s, "/runs", { cwd: s.cwd, prompt: "go", recipe: "Plan", model: "opus" })).status).toBe(201);

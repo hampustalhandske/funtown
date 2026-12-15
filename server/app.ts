@@ -22,6 +22,7 @@ import { createMarks, createVariable, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
+import { readAttachName } from "./attach-name.ts";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../web/dist/", import.meta.url));
 const DEFAULT_STEWARD_PROMPT = fileURLToPath(new URL("./steward.md", import.meta.url));
@@ -134,7 +135,9 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * opt-in recorder's file: while it exists, each `/events` post from a session in an added
  * project (not a `StatusLine`) appends one line of names to it (see `createRecorder`); the
  * server never creates it. `recipes` (a path) is the recipes file `GET /recipes` (page token)
- * reads on every call; the server never writes it. `terminalOnlyMarks` (a path) holds the terminal sessions marked
+ * reads on every call; the server never writes it. `attachName` (a path) is the file whose one word the served page carries as
+ * `<meta name="funtown-attach-name">`, read at each serving (see `readAttachName`: a missing file or a bad one gives "claude", a bad
+ * one also a log line); the server never writes it. `terminalOnlyMarks` (a path) holds the terminal sessions marked
  * terminal-only and those turned off, which `POST /sessions/terminal-only { session, on }` (page Origin and token; 204,
  * 400 for a body of the wrong shape, 404 for a session that isn't a listed terminal session, 500 without a path or when
  * the file can't be written) sets, and which the State carries as `terminalOnly: true` on the marked leads (see `createMarks`).
@@ -167,6 +170,7 @@ export async function startServer(opts: {
   avatar?: string;
   recorder?: string;
   recipes?: string;
+  attachName?: string;
   terminalOnlyMarks?: string;
   shell?: string;
   statusLine?: string;
@@ -889,8 +893,10 @@ export async function startServer(opts: {
           const head = /<head[^>]*>/i.exec(html);
           if (!head) throw new Error(`${file} has no <head> to put the page's token in`);
           const at = head.index + head[0].length;
+          const { name, problem } = readAttachName(opts.attachName);
+          if (problem) logError("attach-name", problem, opts.attachName);
           res.writeHead(200, { "content-type": type, "content-security-policy": csp() });
-          res.end(`${html.slice(0, at)}<meta name="funtown-token" content="${token}">${html.slice(at)}`);
+          res.end(`${html.slice(0, at)}<meta name="funtown-token" content="${token}"><meta name="funtown-attach-name" content="${name}">${html.slice(at)}`);
           return;
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== "ENOENT") {

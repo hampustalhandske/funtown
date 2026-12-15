@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { pasted } from "./typed.ts";
 
 /**
  * The layers Esc closes, topmost first: the undo window, a text box (made by the module itself, from the
- * focused element), the key sheet, a pane (the character panel, Settings, a pull request panel, the
- * "I had to switch" box), the press (a classroom's pressed board), the classroom, the mark. One press closes one layer.
+ * focused element), the key sheet, a pane (the character panel, Settings, a pull request panel, What next, Morning,
+ * the "I had to switch" box), the press (a classroom's pressed board), the classroom, the mark. One press closes one layer.
  */
 export type LayerKind = "undo" | "text" | "sheet" | "pane" | "press" | "classroom" | "mark";
 const RANK: Record<LayerKind, number> = { undo: 0, text: 1, sheet: 2, pane: 3, press: 4, classroom: 5, mark: 6 };
 
 /** A layer a page registers; the text box layer is never registered, the module finds it in the focused element. */
-type Layer = { kind: Exclude<LayerKind, "text">; close: () => void };
+type Layer = { id: string; kind: Exclude<LayerKind, "text">; close: () => void; character?: string; box: RefObject<HTMLElement | null> };
 /** The page's latest urgency walk, read when Space is pressed. */
 type Walk = { current: { list: { key: string }[]; current: string | null; open: (index: number) => void } };
+
+/**
+ * Takes what is typed on the page for a lead that is starting. `keeps` says whether it does now, asked at every press and
+ * paste; `take` gets each key as a terminal gives it; `drop` ends it, at Esc. `button` is what started the lead and may
+ * still have the focus: Enter there is the lead's too, and on any other button it is that button's.
+ */
+type Keeper = { keeps: () => boolean; take: (key: string) => void; drop: () => void; button: () => Element | null };
 
 /** The open layers, oldest first. */
 const layers: Layer[] = [];
@@ -19,6 +27,14 @@ const layers: Layer[] = [];
 let walk: Walk | null = null;
 /** The single-character keys pages registered: per lowercased key the handlers, the latest registered last (it runs). */
 const keys = new Map<string, (() => void)[]>();
+/** How many layers have been opened, which numbers their ids. */
+let opened = 0;
+/** Who takes what is typed on the page while a lead starts (`keepKeys`), if anyone. */
+let keeper: Keeper | null = null;
+/** How long after its last key a sentence for a lead that failed to start is taken to go on (ms). */
+const SENTENCE_MS = 1000;
+/** When the last key of such a sentence came (on `performance.now()`'s clock), or null once it has ended. */
+let lastTyped: number | null = null;
 let listening = false;
 /** The last key press, as it was before anything acted on it. */
 let press: { at: number; name: string; elsewhere: boolean } | null = null;
@@ -79,15 +95,54 @@ export function walkOn(back = false) {
   open(back ? (at < 0 ? size - 1 : (at - 1 + size) % size) : (at + 1) % size);
 }
 
+/** What a terminal gives for this press (a character, Enter, Shift+Enter's new line, Backspace, Option+Backspace's word), or null for a press that types nothing or is the browser's. */
+function typedBy({ key, shiftKey, altKey, metaKey, ctrlKey, isComposing, keyCode }: KeyboardEvent): string | null {
+  if (metaKey || ctrlKey || isComposing || keyCode === 229) return null;
+  if (key === "Enter") return shiftKey || altKey ? "\x1b\r" : "\r";
+  if (key === "Backspace") return altKey ? "\x1b\x7f" : "\x7f";
+  return key.length === 1 ? key : null;
+}
+
+/**
+ * Gives the press to a lead that is starting, if it types something and the page keeps it; says whether the press is used up.
+ * When the keeping ends in the middle of a sentence (the start failed), the rest of it acts on nothing either, until a
+ * pause of `SENTENCE_MS`, Esc, a click or a key in a typing place.
+ */
+function kept(event: KeyboardEvent): boolean {
+  // Asked first at every press: one in a typing place is what ends the keeping.
+  const keeps = keeper?.keeps();
+  if (typingPlace(event.target)) lastTyped = null;
+  const now = performance.now();
+  if (!keeper || (!keeps && (lastTyped === null || now - lastTyped > SENTENCE_MS)) || typingPlace(event.target)) return false;
+  const key = typedBy(event);
+  if (key === null || (event.key === "Enter" && presses(event.target) && event.target !== keeper.button())) return false;
+  event.preventDefault();
+  // A held Enter is still the one that started the lead.
+  if (event.repeat && event.key === "Enter") return true;
+  lastTyped = now;
+  if (keeps) keeper.take(key);
+  return true;
+}
+
+function onPaste(event: ClipboardEvent) {
+  const text = event.clipboardData?.getData("text/plain");
+  if (!text || !keeper?.keeps() || typingPlace(event.target)) return;
+  event.preventDefault();
+  keeper.take(pasted(text));
+}
+
 function onKeyDown(event: KeyboardEvent) {
   const covered = layers.some((l) => RANK[l.kind] <= RANK.pane);
   press = { at: performance.now(), name: event.key, elsewhere: covered || typingPlace(event.target) || event.metaKey || event.ctrlKey || event.altKey };
+  if (kept(event)) return;
   // The browser's own keys, a composition or dead key in progress, and a held key are never Funtown's.
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.isComposing || event.key === "Dead" || event.keyCode === 229 || event.repeat) return;
   if (inTerminal(event.target)) return;
   if (event.key === "Escape") {
     if (event.shiftKey) return;
+    keeper?.drop();
+    lastTyped = null;
     const close = escapeAction(event.target);
     if (!close) return;
     event.preventDefault();
@@ -110,10 +165,14 @@ function onKeyDown(event: KeyboardEvent) {
   run();
 }
 
+/** Whether the keyboard made this click: its `detail`, the mouse's click count, is then 0. */
+export const byKeyboard = (click: { detail: number }): boolean => click.detail === 0;
+
 /** A mouse click leaves no button focused, so a later Space or Enter never presses it again; Tab-focus and Enter work as usual. */
 function onClick(event: MouseEvent) {
-  // `detail` is 0 for a click the keyboard made.
-  if (event.detail === 0 || !(event.target instanceof Element)) return;
+  if (byKeyboard(event)) return;
+  lastTyped = null;
+  if (!(event.target instanceof Element)) return;
   const button = event.target.closest("button");
   if (button && document.activeElement === button) button.blur();
 }
@@ -126,6 +185,7 @@ function listen() {
   if (listening) return;
   listening = true;
   window.addEventListener("keydown", onKeyDown, true);
+  window.addEventListener("paste", onPaste, true);
   window.addEventListener("click", onClick);
   // Focus leaving a typing place, and the window coming to the front (by focus or by its tab being shown).
   window.addEventListener("focusout", (event) => typingPlace(event.target) && restartArm(), true);
@@ -134,21 +194,51 @@ function listen() {
 }
 
 /**
+ * Makes `by` the page's keeper: while it keeps, characters (with Option too), Space, Enter, Backspace and pastes go to it and
+ * act on nothing; the arrows, Tab, typing places and Enter on another button work as ever. Gives what ends it.
+ */
+export function keepKeys(by: Keeper): () => void {
+  listen();
+  keeper = by;
+  return () => void (keeper = null);
+}
+
+/**
+ * The open panes and the key sheet, oldest first. An `id` names one opening, so the same pane closed and opened again has a
+ * new one; `character` is whose panel it is.
+ */
+export const openPanes = (): { id: string; character?: string }[] =>
+  layers.filter(({ kind }) => kind === "pane" || kind === "sheet").map(({ id, character }) => ({ id, character }));
+
+/** The id, as `openPanes` gives it, of the open pane that `element` is in; undefined for none, or for a pane that gave `useLayer`'s ref to no element. */
+export const paneOf = (element: Element | null): string | undefined => layers.find(({ box }) => element !== null && box.current?.contains(element))?.id;
+
+/** Closes the pane with this `id` of `openPanes`, if it is still open. */
+export const closePane = (id: string): void => layers.find((l) => l.id === id)?.close();
+
+/** Closes every pane of `openPanes`, the key sheet too. */
+export const closePanes = (): void => openPanes().forEach(({ id }) => closePane(id));
+
+/**
  * Makes a layer of `kind` for as long as `open` is true: Esc closes the topmost layer with `close`, one per press.
  * The latest layer opened of a kind closes first, and a layer keeps its place when `close` changes.
+ * A character's panel gives its `character`'s id, which `openPanes` tells. Gives a ref for the layer's element, which
+ * `paneOf` finds the layer by.
  */
-export function useLayer(kind: Layer["kind"], open: boolean, close: () => void): void {
+export function useLayer(kind: Layer["kind"], open: boolean, close: () => void, character?: string): RefObject<HTMLElement | null> {
   const latest = useRef(close);
   latest.current = close;
+  const box = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!open) return;
     listen();
-    const layer: Layer = { kind, close: () => latest.current() };
+    const layer: Layer = { id: String(++opened), kind, close: () => latest.current(), character, box };
     layers.push(layer);
     return () => {
       layers.splice(layers.indexOf(layer), 1);
     };
-  }, [kind, open]);
+  }, [kind, open, character]);
+  return box;
 }
 
 /**

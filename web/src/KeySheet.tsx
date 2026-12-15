@@ -35,7 +35,8 @@ const ROWS: { key: ReactNode; where: string; what: string }[] = [
   { key: caps("R"), where: "Pane of a background lead", what: "Puts the cursor in the reply box when the terminal is hidden, in the terminal when it is shown." },
   { key: caps("Cmd", "Enter"), where: "The reply box", what: "Sends the reply. Plain Enter is a new line." },
   { key: caps("N"), where: "Town with a marked house, classroom, no pane open", what: "The marked house, or the room you're in: What next." },
-  { key: (<><kbd>1</kbd>–<kbd>9</kbd></>), where: "The What next pane", what: "Picks that row." },
+  { key: (<><kbd>1</kbd>–<kbd>9</kbd></>), where: "The What next pane", what: "Picks that recipe." },
+  { key: caps("0"), where: "The What next pane", what: "Picks your own prompt and goes to Start: Enter starts." },
   { key: caps("M"), where: "Outside typing places", what: "Opens the next letter: the pane of the character with the newest letter, then the next newest, wrapping." },
   { key: caps("L"), where: "Outside typing places", what: "Flips between the town and the plain list, keeping the house." },
   { key: caps("?"), where: "Outside typing places", what: "Opens this sheet. The keyboard icon does the same." },
@@ -49,7 +50,7 @@ export function KeySheet({ onClose }: { onClose: () => void }) {
     <aside className="pane keysheet" role="dialog" aria-label="Key sheet">
       <button type="button" className="close" aria-label="Close key sheet" title="Close" onClick={onClose}>✕</button>
       <h2>Keys</h2>
-      <p>In a text box or the terminal every key is typing, and Funtown takes none. With Cmd, Ctrl or Option held, a key is the browser's.</p>
+      <p>In a text box or the terminal every key is typing, and Funtown takes none. With Cmd, Ctrl or Option held, a key is the browser's. While a lead you started with the keyboard is on its way, what you type goes to it; Esc gives the page its keys back.</p>
       <table>
         <thead>
           <tr><th>Key</th><th>Where</th><th>What it does</th></tr>

@@ -25,10 +25,12 @@
       .needs-list .waited { order: -1; min-width: 3.5rem; color: #666; }
       .needs-list .quiet button { font-size: 0.85em; color: #666; }
       .needs-list .quiet .need { color: #666; }
-      .toasts { position: fixed; bottom: 1rem; left: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 10; }
+      /* The toasts, and under them the notes of the page's starts (starts.css), over every pane and the key sheet. */
+      .corner { position: fixed; bottom: 1rem; left: 1rem; z-index: 31; }
+      .toasts { display: flex; flex-direction: column; gap: 0.5rem; width: fit-content; }
       .toast { display: flex; flex-direction: column; text-align: left; font: inherit; cursor: pointer; padding: 0.6rem 0.9rem;
         background: #fff; border: 2px solid #d32f2f; border-radius: 0.5rem; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
-      @media (max-width: 600px) { .toasts { position: static; margin: 0 1.5rem 1rem; } }
+      @media (max-width: 600px) { .corner { position: static; margin: 0 1.5rem 1rem; } }
       .empty { margin: 0 1.5rem; color: #555; }
       .town { display: flex; flex-wrap: wrap; gap: 1rem; padding: 0 1.5rem 1.5rem; align-items: flex-start; }
       .house { background: #fffaf0; border: 2px solid #c8a97e; border-radius: 0.75rem; padding: 0.75rem 1rem;
@@ -80,7 +82,10 @@
       kbd { display: inline-block; min-width: 1.6em; padding: 0 0.4rem; border: 1px solid #c8a97e; border-bottom-width: 2px; border-radius: 0.3rem;
         background: #f6f1e7; font: 600 0.85rem/1.5 ui-monospace, Menlo, monospace; text-align: center; white-space: nowrap; }
       .kind { margin-left: 0.4rem; font-size: 0.8rem; color: #666; }
-      .terminal { box-sizing: border-box; height: 24rem; background: #000; margin-top: 0.5rem; padding: 0.5rem; }
+      .terminal { box-sizing: border-box; height: 24rem; background: #000; margin-top: 0.5rem; }
+      /* The space around the screen, on xterm's element alone: that has the class terminal too, so a padding in the rule above stands twice, and
+         the fit takes off only xterm's, which draws the last column and row outside the box. */
+      .terminal .xterm { padding: 0.5rem; }
       /* A panel's lines scroll above its buttons, which stay at the bottom, so a card never pushes them out of the window. */
       .panel { display: flex; flex-direction: column; max-height: calc(100vh - 2rem); box-sizing: border-box; overflow: hidden; }
       .panel .column { min-height: 0; display: flex; flex-direction: column; }

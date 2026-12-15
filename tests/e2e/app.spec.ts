@@ -72,6 +72,9 @@ test("the hidden window shows the town, with Node off in the page", async () => 
 
   expect(await page.evaluate(() => [typeof require, typeof process])).toEqual(["undefined", "undefined"]);
 
+  // the attach line's Copy needs a clipboard to write to, which only a secure context has; this checks for one and writes nothing
+  expect(await page.evaluate(() => [globalThis.isSecureContext, typeof navigator.clipboard?.writeText])).toEqual([true, "function"]);
+
   const window = await electronApp.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     // Electron has it at run time but not in its type file.

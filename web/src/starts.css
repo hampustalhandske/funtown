@@ -1,0 +1,15 @@
+/* The notes of the page's starts, in the corner under the toasts: one look on the town and in the plain list. No wider than the column
+   of the terminal sheet, so a note never lies over the terminal. */
+.start-note { display: flex; align-items: center; gap: 0.6rem; box-sizing: border-box; width: fit-content; max-width: min(21rem, calc(100vw - 2rem)); margin-top: 0.5rem; padding: 0.5rem 0.6rem 0.5rem 0.9rem;
+  color: #2b2230; background: #fffaf0; border: 2px solid #2b2230; border-radius: 0.7rem; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2); font-size: 0.95rem; line-height: 1.35; }
+/* A long reason scrolls inside its note after four lines, so several notes fit in the window with their close buttons. */
+.start-note span { min-width: 0; max-height: 5.4em; overflow-y: auto; overflow-wrap: anywhere; }
+.start-note:is(.failed, .missing) { border-color: #b0363b; }
+.start-note button { flex: none; font: inherit; color: inherit; cursor: pointer; }
+.start-note .open { padding: 0.1rem 0.8rem; font-weight: 700; background: #f0c26a; border: 2px solid #2b2230; border-radius: 0.5rem; }
+.start-note .close { padding: 0.1rem 0.4rem; background: none; border: 0; }
+/* Over a terminal sheet the corner stands above the buttons at the foot of the panel's column (on a narrower window that column is at the top). */
+@media (min-width: 861px) { body:has(.panel.sheet) .corner { bottom: 4.75rem; } }
+/* The work view's New session while its start is on the way. */
+.new-session[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.new-session + span:not(:empty) { margin: 0 0.4rem; font-size: 0.85rem; }

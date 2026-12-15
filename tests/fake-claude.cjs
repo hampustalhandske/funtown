@@ -46,7 +46,9 @@ if (argv[0] === "--version") {
   const started = JSON.parse(read("started.json", "[]"));
   const leaked = Object.keys(process.env).filter((k) => /^(CLAUDE|AI_AGENT)/.test(k));
   started.push({ cwd: process.cwd(), argv, env: leaked, termProgram: process.env.TERM_PROGRAM });
-  fs.writeFileSync(file("started.json"), JSON.stringify(started));
+  // Through a rename, as the list: a test that polls it never reads half a file.
+  fs.writeFileSync(file("started.tmp"), JSON.stringify(started));
+  fs.renameSync(file("started.tmp"), file("started.json"));
   if (!fs.existsSync(file("bg-unlisted"))) {
     const list = JSON.parse(read("list.json", "[]"));
     list.push({

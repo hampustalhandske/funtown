@@ -241,7 +241,7 @@ describe("the steward", () => {
     expect(fake.started()).toEqual([]);
   }, 20_000);
 
-  it("a_parcel_is_idle_until_asked_then_queued_while_the_reused_steward_works_then_reviewing_then_ready_and_idle_again_for_a_new_head", async () => {
+  it("a_parcel_is_idle_until_asked_then_queued_while_the_reused_steward_works_then_reviewing", async () => {
     const p = paths();
     const { lead, steward, fake } = reused(p, [pr(7)], [], "busy");
     const s = await startSteward(p, fake);
@@ -255,6 +255,15 @@ describe("the steward", () => {
 
     fake.list([lead, steward("idle")]);
     expect(reviewOf(await townWhere(s.url, (t) => reviewOf(t, p, 7)?.state === "reviewing"), p, 7)).toEqual({ state: "reviewing", steward: SID });
+    await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
+    expect(fake.started()).toEqual([]);
+  });
+
+  it("a_reviewed_parcel_is_ready_with_its_letter_and_idle_again_for_a_new_head", async () => {
+    const p = paths();
+    const { fake } = reused(p, [pr(7)]);
+    const s = await startSteward(p, fake);
+    await ask(s, p, 7);
     await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
 
     await stewardStop(s.url, p, SID, REVIEW);

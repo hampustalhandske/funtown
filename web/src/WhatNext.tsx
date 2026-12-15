@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
-import { useKey, useLayer } from "./keys.ts";
-import { blanksOf, fillPrompt, orderRows, OWN_LABEL, startWait, type Row } from "./recipes.ts";
+import { byKeyboard, paneOf, useKey, useLayer } from "./keys.ts";
+import type { Failure } from "./post.ts";
+import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type Place, type Row } from "./recipes.ts";
+import { Starting, type StartRequest } from "./Starts.tsx";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
 
@@ -12,11 +15,16 @@ export const SETUP_HINT = "First time here? Run `claude` once in its Shell tab a
 /** The model choices: the value `/runs` takes ("" is Standard, which adds nothing) and the word shown. */
 const CHOICES: (readonly [string, string])[] = [["", "Standard"], ...MODELS.map((m) => [m, m[0].toUpperCase() + m.slice(1)] as const)];
 
-/** The keys that pick the first nine rows. */
+/** The keys that pick the first nine recipes; 0 is the own prompt's. */
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
+/** A row as the pane lists it, named by a `key` that stays its own when rows come above it: what is picked and what React keeps go by it. */
+type Keyed = { key: string; row: Row };
+const OWN_KEY = "own";
+const keyed = (rows: Row[]): Keyed[] => rows.map((row, i) => ({ key: row.kind === "own" ? OWN_KEY : `${i} ${row.recipe.label}`, row }));
+
 /** What the pane lists: the rows in their order, the phase name the fitting ones fit, the file's `problem` as written and the `file` it read. */
-type Loaded = { rows: Row[]; phase?: string; problem?: string; file?: string };
+type Loaded = { rows: Keyed[]; phase?: string; problem?: string; file?: string };
 
 /** Reads `/recipes` and orders its rows for `house` at `now`; a failed read leaves only the own prompt, with the reason as the problem. */
 async function load(house: House, now: number): Promise<Loaded> {
@@ -24,14 +32,16 @@ async function load(house: House, now: number): Promise<Loaded> {
     const reply = await fetch("/recipes", { headers: { "x-funtown-token": funtownToken() } });
     if (!reply.ok) throw new Error(`Funtown answered ${reply.status}`);
     const { recipes, problem, file } = (await reply.json()) as Recipes & { file?: string };
-    return { rows: orderRows(recipes, house.phase, now), phase: house.phase?.phase, problem, file };
+    return { rows: keyed(orderRows(recipes, house.phase, now)), phase: house.phase?.phase, problem, file };
   } catch (err) {
-    return { rows: orderRows([], undefined, now), problem: `Couldn't read the recipes: ${(err as Error).message}` };
+    return { rows: keyed([{ kind: "own" }]), problem: `Couldn't read the recipes: ${(err as Error).message}` };
   }
 }
 
 const labelOf = (row: Row): string => (row.kind === "own" ? OWN_LABEL : row.recipe.label);
-const whereOf = (row: Row): "house" | "run" => (row.kind === "recipe" && row.recipe.where === "house" ? "house" : "run");
+/** Where a row starts, for its chip: a recipe's own place, or `either` for the own prompt, which the user places. */
+const whereOf = (row: Row): "house" | "run" | "either" => (row.kind === "own" ? "either" : row.recipe.where === "house" ? "house" : "run");
+const WHERE_WORDS = { house: "in the house", run: "own worktree", either: "in the house or own worktree" };
 
 /** What a row says of the agents it sends, as the file writes them: nothing when the recipe names none. */
 function sendsWords(row: Row): string | null {
@@ -40,7 +50,7 @@ function sendsWords(row: Row): string | null {
   return sends.length === 0 ? "sends no agents" : `sends ${sends.join(", ")}`;
 }
 
-/** The two choices of the picked recipe, Run on and Agents on, each a select that starts at Standard. */
+/** The two choices of a picked row, Run on and Agents on, each a select that starts at Standard. */
 function Choice({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
     <label className="choice">
@@ -52,35 +62,71 @@ function Choice({ label, value, onChange }: { label: string; value: string; onCh
   );
 }
 
+/** The own row's Where: two buttons, one always pressed (`place`), and a click on either is a choice, the pressed one too. */
+function Where({ place, onChoose }: { place: Place; onChoose: (place: Place) => void }) {
+  return (
+    <div className="where-choice" role="group" aria-label="Where">
+      <span>Where</span>
+      {(["house", "run"] as const).map((p) => (
+        <button key={p} type="button" className="place" aria-pressed={place === p} onClick={() => onChoose(p)}>{WHERE_WORDS[p]}</button>
+      ))}
+    </div>
+  );
+}
+
 /**
- * The open row's body: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
- * Run on and Agents on (not for the own prompt), where it starts, and Start. A new pick mounts this again, so
- * everything starts afresh. `onStarted` runs once `/runs` answered 201; a failure shows its reason (with the setup hint after a 500) and keeps everything.
+ * The open row's body. A recipe: one field per blank, the prompt (the fields fill it until it is edited by hand, then they grey),
+ * Run on and Agents on, where it starts, and Start. The own prompt: Where, Run on, Agents on, the prompt, the line that says what Start does, and Start;
+ * an empty prompt starts a plain lead in the house (`/sessions`), a typed one a run or, in the house, a lead with the prompt (`/runs`).
+ * A new pick mounts this again, so everything starts afresh. Start hands `onStart` what to post; while that is `pending` Start keeps the focus,
+ * says "Starting..." (and, with `keeping`, that what is typed goes to the lead) and takes no second press, and after a failure everything is kept.
  */
-function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: () => void }) {
+function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: House; pending: boolean; keeping: boolean; onStart: (what: Omit<StartRequest, "project" | "pane">) => void }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const [values, setValues] = useState<Record<string, string>>({});
   const [edited, setEdited] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Place | undefined>(undefined);
   const [model, setModel] = useState("");
   const [agentsModel, setAgentsModel] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<{ message: string; setup: boolean } | null>(null);
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
-  const wait = startWait(row, text);
-  async function start() {
+  const startButton = useRef<HTMLButtonElement>(null);
+  const own = ownStart(chosen, text, house.project);
+  const wait = recipe ? startWait(recipe, text) : own.wait;
+  function start(byKey: boolean) {
     if (wait !== undefined || pending) return;
-    setPending(true);
-    setError(null);
-    const body = { cwd: house.cwd, prompt: text, where: whereOf(row), ...(model && { model }), ...(agentsModel && { agentsModel }), ...(recipe && { recipe: recipe.label }) };
-    try {
-      const reply = await fetch("/runs", { method: "POST", headers: { "content-type": "application/json", "x-funtown-token": funtownToken() }, body: JSON.stringify(body) });
-      if (reply.status === 201) return onStarted();
-      setError({ message: (await reply.text()) || `Request failed (${reply.status}).`, setup: reply.status === 500 });
-    } catch {
-      setError({ message: "Couldn't reach Funtown.", setup: false });
-    }
-    setPending(false);
+    const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
+    const where = recipe ? whereOf(row) : own.place;
+    const kind = where === "house" ? "lead" : "run";
+    // Out of the prompt: what is typed after Cmd+Enter is the lead's, and the prompt goes with the pane.
+    if (byKey && kind === "lead") startButton.current?.focus();
+    onStart(
+      !recipe && own.call === "sessions"
+        ? { kind, byKey, path: "/sessions", body: { cwd: house.cwd, ...models } }
+        : { kind, byKey, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
+    );
   }
+  const choices = (
+    <div className="choices">
+      <Choice label="Run on" value={model} onChange={setModel} />
+      <Choice label="Agents on" value={agentsModel} onChange={setAgentsModel} />
+    </div>
+  );
+  const prompt = (
+    <label className="prompt">
+      Prompt, sent exactly as shown (edit freely)
+      <textarea
+        value={text}
+        rows={recipe ? 7 : 5}
+        onChange={(e) => setEdited(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.metaKey) {
+            e.preventDefault();
+            start(true);
+          }
+        }}
+      />
+    </label>
+  );
   return (
     <div className="detail">
       {recipe && blanksOf(recipe.prompt).map((name) => (
@@ -89,47 +135,35 @@ function Picked({ row, house, onStarted }: { row: Row; house: House; onStarted: 
           <input type="text" value={values[name] ?? ""} disabled={edited !== null} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
         </label>
       ))}
-      <label className="prompt">
-        Prompt, sent exactly as shown (edit freely)
-        <textarea
-          value={text}
-          rows={recipe ? 7 : 5}
-          onChange={(e) => setEdited(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && e.metaKey) {
-              e.preventDefault();
-              void start();
-            }
-          }}
-        />
-      </label>
-      {recipe && (
-        <div className="choices">
-          <Choice label="Run on" value={model} onChange={setModel} />
-          <Choice label="Agents on" value={agentsModel} onChange={setAgentsModel} />
-        </div>
-      )}
-      <p className="starts">{whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : "Starts a run in its own worktree."}</p>
+      {!recipe && <Where place={own.place} onChoose={setChosen} />}
+      {!recipe && choices}
+      {prompt}
+      {recipe && choices}
+      <p className="starts">{recipe ? (whereOf(row) === "house" ? `Starts a new lead in ${house.project}'s own folder.` : RUN_LINE) : own.line}</p>
       <div className="act">
-        <button type="button" className="start" disabled={pending || wait !== undefined} onClick={() => void start()}>Start</button>
-        <span className={`wait${wait === undefined ? " ok" : ""}`}>{wait ?? "Cmd+Enter in the prompt starts too"}</span>
+        <button type="button" ref={startButton} className="start" disabled={!pending && wait !== undefined} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={(e) => start(byKeyboard(e))}>Start</button>
+        <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} keeping={keeping} />{!pending && (wait ?? "Cmd+Enter in the prompt starts too")}</span>
       </div>
-      {error && <p role="alert" className="error">{error.message}</p>}
-      {error?.setup && <p className="hint">{SETUP_HINT}</p>}
     </div>
   );
 }
 
 /**
  * The What next pane of `house`, shared by both pages (a `pane` layer: Esc closes it): the rows of the recipes file
- * (read each time the pane opens) with the house's phase put first, then "Your own prompt". Keys 1 to 9 pick a row
- * outside typing places while it is open. `now` is the page's clock, which judges the phase file's age; the rows keep the
- * order they were opened in. A start that worked calls `onClose`.
+ * (read each time the pane opens) with the house's phase put first, then "Your own prompt", which is there at once and
+ * keeps what was typed and chosen in it when the recipes come above it. Outside typing places keys 1 to 9 pick a recipe, and
+ * 0 picks the own prompt and puts the keyboard on its Start, or in its prompt while Start waits for one. `now` is the
+ * page's clock, which judges the phase file's age; the rows keep the order they were opened in. A start goes to `start`, the
+ * page's one place for them, which closes this pane once it worked, if it is still open. While one is on its way no other
+ * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick. `keeping` is the
+ * house name of the start that what is typed goes to (`useStarts`).
  */
-export function WhatNext({ house, now, onClose }: { house: House; now: number; onClose: () => void }) {
-  useLayer("pane", true, onClose);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [picked, setPicked] = useState<number | null>(null);
+export function WhatNext({ house, now, start, keeping, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onClose: () => void }) {
+  const box = useLayer("pane", true, onClose);
+  const [loaded, setLoaded] = useState<Loaded>({ rows: keyed([{ kind: "own" }]) });
+  const [picked, setPicked] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [failed, setFailed] = useState<Failure | null>(null);
   useEffect(() => {
     let current = true;
     void load(house, now).then((l) => current && setLoaded(l));
@@ -138,41 +172,71 @@ export function WhatNext({ house, now, onClose }: { house: House; now: number; o
     };
     // Read once, when the pane opens; the order then holds while the town changes under it.
   }, []);
-  const rows = loaded?.rows ?? [];
-  const pick = (i: number) => setPicked((open) => (open === i ? open : i));
-  DIGITS.forEach((key, i) => useKey(key, () => pick(i), i < rows.length));
-  const fitting = rows.filter((r) => r.kind === "recipe" && r.fits).length;
-  const item = (row: Row, i: number) => {
+  // The recipes that come above the own row would push what has the keyboard out of view.
+  useLayoutEffect(() => {
+    if (box.current?.contains(document.activeElement)) document.activeElement?.scrollIntoView({ block: "nearest" });
+  }, [loaded]);
+  const { rows } = loaded;
+  const pick = (key: string) => {
+    if (starting || picked === key) return;
+    setPicked(key);
+    setFailed(null);
+  };
+  const startFrom = async (what: Omit<StartRequest, "project" | "pane">) => {
+    setFailed(null);
+    setStarting(true);
+    setFailed(await start({ ...what, project: house.project, pane: paneOf(box.current) }));
+    setStarting(false);
+  };
+  DIGITS.forEach((digit, i) => useKey(digit, () => pick(rows[i].key), rows[i]?.row.kind === "recipe"));
+  useKey("0", () => {
+    if (starting) return;
+    // Drawn before the focus moves, and before the next key comes.
+    flushSync(() => pick(OWN_KEY));
+    const own = box.current?.querySelector("li.on");
+    const goal = own?.querySelector<HTMLElement>(".start:enabled") ?? own?.querySelector("textarea");
+    goal?.focus();
+    // Focus alone scrolls nothing when it is there already.
+    goal?.scrollIntoView({ block: "nearest" });
+  });
+  const fitting = rows.filter(({ row }) => row.kind === "recipe" && row.fits).length;
+  const item = ({ key, row }: Keyed, i: number) => {
     const sends = sendsWords(row);
+    const digit = row.kind === "own" ? "0" : DIGITS[i];
     return (
-      <li key={i} className={picked === i ? "on" : undefined}>
-        <button type="button" className="pick" aria-expanded={picked === i} onClick={() => pick(i)}>
-          {i < DIGITS.length && <kbd>{i + 1}</kbd>} <span className="label">{labelOf(row)}</span>{" "}
+      <li key={key} className={picked === key ? "on" : undefined}>
+        <button type="button" className="pick" aria-expanded={picked === key} aria-disabled={(starting && picked !== key) || undefined} onMouseDown={(e) => starting && picked !== key && e.preventDefault()} onClick={() => pick(key)}>
+          {digit && <kbd>{digit}</kbd>} <span className="label">{labelOf(row)}</span>{" "}
           <span className="meta">
-            <span className={`where ${whereOf(row)}`}>{whereOf(row) === "house" ? "in the house" : "own worktree"}</span>
+            <span className={`where ${whereOf(row)}`}>{WHERE_WORDS[whereOf(row)]}</span>
             {sends && <> {sends}</>}
           </span>
         </button>
-        {picked === i && <Picked row={row} house={house} onStarted={onClose} />}
+        {picked === key && <Picked row={row} house={house} pending={starting} keeping={keeping === house.project} onStart={(what) => void startFrom(what)} />}
+        {picked === key && failed && (
+          <div className="detail">
+            <p role="alert" className="error">{failed.message}</p>
+            {failed.status === 500 && <p className="hint">{SETUP_HINT}</p>}
+          </div>
+        )}
       </li>
     );
   };
   return (
-    <aside className="panel what-next" role="dialog" aria-label={`What next in ${house.project}`}>
+    <aside ref={box} className="panel what-next" role="dialog" aria-label={`What next in ${house.project}`}>
       <button type="button" className="close" aria-label="Close" onClick={onClose}>✕</button>
       <h2>What next in {house.project}</h2>
-      {loaded && fitting > 0 ? (
+      {fitting > 0 && (
         <>
           <h3>Fits {loaded.phase} now</h3>
-          <ol>{rows.slice(0, fitting).map((row, i) => item(row, i))}</ol>
+          <ol>{rows.slice(0, fitting).map(item)}</ol>
           <h3>Other steps</h3>
-          <ol>{rows.slice(fitting).map((row, i) => item(row, fitting + i))}</ol>
         </>
-      ) : (
-        <ol>{rows.map(item)}</ol>
       )}
-      {loaded?.problem && <p className="problem">{loaded.problem}</p>}
-      <p className="from">From {loaded?.file ?? "your recipes file"}, written by you or your workflow.</p>
+      {/* One list with or without the headings, so the own row stays the same element when the recipes come. */}
+      <ol>{rows.slice(fitting).map((row, i) => item(row, fitting + i))}</ol>
+      {loaded.problem && <p className="problem">{loaded.problem}</p>}
+      <p className="from">From {loaded.file ?? "your recipes file"}, written by you or your workflow.</p>
     </aside>
   );
 }

@@ -73,6 +73,16 @@ export function watchProblems(page: Page): string[] {
 export const item = (page: Page, name: RegExp) => page.getByRole("list", { name: "Town" }).getByRole("button", { name });
 /** The panel of the character named `name`. */
 export const panel = (page: Page, name: string) => page.getByRole("dialog", { name: `${name} details` });
+/** The note in the page's corner that says `words`. */
+export const note = (page: Page, words: string) => page.getByRole("status").getByRole("group").filter({ hasText: words });
+/** The background lead `fresh`, with the short id a stubbed start's 201 gives. */
+export const fresh = (over: Record<string, unknown> = {}) => lead({ id: "s2", name: "fresh", kind: "background", shortId: "abcd1234", tty: null, ...over });
+/** Waits until the town shows and its camera has settled on the scene, which the arrow keys read. */
+export async function settledTown(page: Page) {
+  await expect(page.locator("ul.town-list button").first()).toBeAttached();
+  await expect(page.locator("canvas")).toHaveCount(1);
+  await page.waitForTimeout(1200);
+}
 /** Passes when no pane is open. */
 export const noDialog = (page: Page) => expect(page.getByRole("dialog")).toHaveCount(0);
 /** Dispatches a keydown at the page the way a browser would, for what Playwright's keyboard can't give (another layout, a composition, a dead key). */
@@ -187,7 +197,7 @@ export async function sizeShown(screen: Locator) {
   return last ? { cols: Number(last[1]), rows: Number(last[2]), count: all.length } : null;
 }
 
-/** Passes when the shown terminal in the sheet keeps its row count for a second and ends inside the window. */
+/** Passes when the shown terminal in the sheet keeps its row count for a second, ends inside the window and draws its last column and row inside its box's padding. */
 export async function keepsItsRows(page: Page) {
   const rows = page.locator(".sheet .xterm-rows > div");
   const before = await rows.count();
@@ -196,6 +206,9 @@ export async function keepsItsRows(page: Page) {
   expect(await rows.count()).toBe(before);
   const box = (await page.locator(".sheet .screen > .terminal").boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  const drawn = (await page.locator(".sheet .xterm-screen").boundingBox())!;
+  expect(drawn.x + drawn.width).toBeLessThanOrEqual(box.x + box.width - 8);
+  expect(drawn.y + drawn.height).toBeLessThanOrEqual(box.y + box.height - 8);
 }
 
 /** An init script that counts what the page asks of Web Audio (`window.__starts`, one per note) and of the Notification API (`window.__notes`, permission granted). */

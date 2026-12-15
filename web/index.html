@@ -150,7 +150,10 @@
       .error { color: var(--error); }
       .badge { margin-left: 0.4rem; padding: 0 0.45rem; border-radius: 0.6rem; border: 1.5px solid var(--ink); font-size: 0.75rem; background: var(--stone); }
       .overlap { display: block; font-size: 0.8rem; color: #8a5a00; }
-      .terminal { box-sizing: border-box; height: 24rem; margin-top: 0.5rem; padding: 0.5rem; background: #000; border-radius: 0.5rem; overflow: hidden; }
+      .terminal { box-sizing: border-box; height: 24rem; margin-top: 0.5rem; background: #000; border-radius: 0.5rem; overflow: hidden; }
+      /* The space around the screen, on xterm's element alone: that has the class terminal too, so a padding in the rule above stands twice, and
+         the fit takes off only xterm's, which draws the last column and row outside the box. */
+      .terminal .xterm { padding: 0.5rem; }
       /* A panel's lines scroll above its buttons, which stay at the bottom, so a card never pushes them out of the window. */
       .panel { display: flex; flex-direction: column; overflow: hidden; }
       .panel .column { min-height: 0; display: flex; flex-direction: column; }
@@ -194,7 +197,9 @@
       .pane .avatars .swatch { width: 1.8rem; height: 1.8rem; padding: 0; border: 2px solid var(--ink); border-radius: 50%; }
       .pane .avatars .swatch[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
       .pane .row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-      .toasts { position: fixed; bottom: 1rem; left: 1rem; z-index: 8; display: flex; flex-direction: column; gap: 0.5rem; }
+      /* The toasts, and under them the notes of the page's starts (starts.css). */
+      .corner { position: fixed; bottom: 1rem; left: 1rem; z-index: 8; }
+      .toasts { display: flex; flex-direction: column; gap: 0.5rem; width: fit-content; }
       .toast { display: flex; flex-direction: column; text-align: left; cursor: pointer; padding: 0.55rem 0.9rem; background: var(--paper);
         border: 2.5px solid var(--ribbon); border-radius: 0.8rem; box-shadow: 0 4px 0 var(--ink); }
     </style>

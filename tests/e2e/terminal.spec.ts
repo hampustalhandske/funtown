@@ -71,25 +71,37 @@ test("a_background_session_opens_a_live_terminal_that_echoes_typed_text_and_send
   expect(violations).toEqual([]);
 });
 
-test("a_terminal_session_shows_the_hint_and_go_to_terminal_and_no_live_terminal", async ({ page }) => {
+test("what_i_type_while_the_terminal_connects_is_sent_in_order_shift_enter_too", async ({ page }) => {
+  // Catches a Shift+Enter dropped, or sent before the words typed ahead of it.
+  const sent: string[] = [];
+  let connect = () => {};
+  await page.routeWebSocket(/\/term/, async (ws) => {
+    ws.onMessage((m) => {
+      const frame = JSON.parse(String(m)) as { t: string; d?: string };
+      if (frame.t === "in") sent.push(frame.d!);
+    });
+    await new Promise<void>((go) => (connect = go));
+  });
+  fake.list([bg()]);
+  await page.goto("/work.html");
+  await row(page, "beta").click({ position: { x: 5, y: 5 } });
+  await showTerminal(page.getByRole("dialog"));
+  await expect(page.locator(".terminal textarea")).toBeFocused();
+  await page.keyboard.type("one");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two");
+  expect(sent).toEqual([]);
+  connect();
+  await expect.poll(() => sent.join("")).toBe("one\x1b\rtwo");
+});
+
+test("a_terminal_session_shows_go_to_terminal_and_no_live_terminal", async ({ page }) => {
   fake.list([session()]);
   await page.goto("/work.html");
   await row(page, "alpha").click({ position: { x: 5, y: 5 } });
   const panel = page.getByRole("dialog", { name: "alpha details" });
-  await expect(panel).toContainText("press ← or type /bg in its terminal to open it here");
   await expect(panel.getByRole("button", { name: "Go to terminal" })).toBeVisible();
   await expect(panel.locator(".xterm")).toHaveCount(0);
-});
-
-test("new_session_starts_a_background_session_in_the_project_and_opens_its_panel_whose_terminal_shows_on_request", async ({ page }) => {
-  fake.list([session()]);
-  await page.goto("/work.html");
-  await page.locator(`section[aria-label="${project}"]`).getByRole("button", { name: /new session/i }).click();
-  // --bg plus the next poll can take longer than the default 5 s
-  await expect(page.getByRole("dialog")).toBeVisible({ timeout: 10_000 });
-  await showTerminal(page.getByRole("dialog"));
-  await expect(screen(page)).toContainText("attached");
-  expect(fake.started().map((s) => s.cwd)).toEqual([cwd]);
 });
 
 test("the_page_sends_the_servers_token_with_jump", async ({ page }) => {
@@ -526,7 +538,7 @@ test.describe("the terminal sheet at 390 px", () => {
 });
 
 for (const width of [390, 860]) {
-  test(`at_${width}_px_a_shown_terminal_keeps_its_row_count_and_its_bottom_inside_the_window`, async ({ page }) => {
+  test(`at_${width}_px_a_shown_terminal_keeps_its_row_count_its_last_column_whole_and_its_bottom_inside_the_window`, async ({ page }) => {
     // Catches a terminal box that grows with its own rows: each fit adds one, so it runs off the window and resizes the session's client without end.
     await page.setViewportSize({ width, height: 800 });
     await openSheet(page);
