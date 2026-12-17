@@ -115,8 +115,9 @@ hold:
 - its `cwd` is inside an added project (the house rule: `houseOf` gives an added project's folder);
 - it is not terminal-only (no mark in the marks, whether set by the button or the variable);
 - no session still listed has its pid (a `/clear` or anything else that changes the id inside the same process);
-- no session that is new in this list is a background session with its `name` and `cwd` (a `/bg` move, which keeps
-  the name and gives a new id).
+- no background session first listed in this list or the one before has its `name` and `cwd` (a `/bg` move, which
+  keeps the name and cwd and gives a new id; the new row is listed up to half a second before the old one goes, so
+  one list can hold both).
 
 The record is `{ sessionId, name, cwd, endedAt, letter? }`: the lead's name as it was shown, its own folder, the
 server's clock when the list first lacked it, and its newest letter's `at`. Memory only, like `started`: a restart
@@ -323,8 +324,16 @@ changes the spec before any ticket starts.
 3. **`/clear` keeps the pid.** `claude` in a pty, a prompt, `/clear`, a prompt: does the interactive row's
    `sessionId` change in `claude agents --json`, and does its `pid` stay? If the pid changes, section 1's `/clear`
    rule is replaced before the build, and the case written down.
-4. **`/bg` keeps the name and cwd.** `/bg` in a pty session: the new background row has the old `name` and `cwd` and
-   appears in the first list that lacks the old row, or the next. If it may come later, the rule waits one more list.
+4. **`/bg` keeps the name and cwd.** `/bg` in a pty session: the new background row has the old `name` and `cwd`.
+   Seen on 2.1.351 (3 runs): it is listed 0.1 to 0.3 s after Enter, before the old row goes (0.39 to 0.44 s), so a
+   list can hold both; section 1's rule counts a background row first listed in this list or the one before, and
+   the tests replay both orders.
+
+Results on 2.1.351, 2026-12-17: checks 1 to 4 pass (4 with the timing above). Check 1 also showed that a resumed
+row's `startedAt` is new and its `name` becomes the message; nothing here relies on either. Check 2's note, exactly:
+`note: session <old 8> is open in another Claude Code process, so this started a copy as <new 8>. The original
+conversation is unchanged.` Check 3: the id changes at `/clear`, the pid and `startedAt` stay. Check 5: runs 1 to 3
+pass; run 4 (the 24 h hold) is not settled, since the Mac slept during it, and the sleep-free pass on 2.1.345 stands.
 5. **Spec 3's gate runs 1 to 4** again on 2.1.351 (G0, item 4).
 
 ### Live checks (run by an agent in the review stage, never handed to me)
