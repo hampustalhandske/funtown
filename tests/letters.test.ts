@@ -94,9 +94,10 @@ describe("letters from Stop and SubagentStop", () => {
     expect(letter.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
-  it("a_lead_that_leaves_the_list_takes_its_letters_with_it", async () => {
+  it("a_lead_that_leaves_the_list_answers_404_and_gets_its_letter_back_when_it_returns_under_the_same_id", async () => {
     const s = await withListed("s1");
-    await s.send(ev("Stop", { last_assistant_message: "bye" }));
+    const stop = ev("Stop", { last_assistant_message: "bye" });
+    await s.send(stop);
     expect(await s.letters()).toHaveLength(1);
 
     s.fake.list([]);
@@ -105,8 +106,8 @@ describe("letters from Stop and SubagentStop", () => {
 
     s.fake.list([listed("s1", CWD)]);
     const back = await leadWhere(s.url, (l) => l !== undefined);
-    expect(back.letter).toBeUndefined();
-    expect(await s.letters()).toEqual([]);
+    expect(back.letter).toBe(stop.funtown.at);
+    expect((await s.letters()).map((l) => l.text)).toEqual(["bye"]);
   });
 });
 

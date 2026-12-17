@@ -31,6 +31,9 @@ export type HookEvent = {
   funtown?: { tty?: string | null; term_program?: string | null; at?: number; terminal_only?: true };
 };
 
+/** How long an unlisted session's newest letter is kept: as long as the journal keeps it. */
+const LETTER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** The longest letter text. */
 const MAX_LETTER_TEXT = 65_536;
 
@@ -148,7 +151,7 @@ export class TownState {
   // session ids whose lead's own last turn event was Stop: a "busy" list (background
   // commands still running) doesn't make them working again
   private turnEnded = new Set<string>();
-  // session id -> its newest letter (its own or a subagent's)
+  // session id -> its newest letter (its own or a subagent's), kept after the session leaves the list until it is over LETTER_KEEP_MS old
   private newestLetter = new Map<string, Letter>();
   private letterCount = 0;
   // unique per start, so letter ids never repeat across restarts
@@ -427,9 +430,10 @@ export class TownState {
     this.keepAsks(sid, (o) => o.key !== key);
   }
 
-  /** Forgets hook data that has waited longer than `unlistedMs` for its session to be listed. */
+  /** Forgets hook data that has waited longer than `unlistedMs` for its session to be listed, and unlisted sessions' letters over 7 days old. */
   expire(): void {
     const now = Date.now();
+    for (const [sid, letter] of this.newestLetter) if (!this.listed.has(sid) && now - letter.at > LETTER_KEEP_MS) this.newestLetter.delete(sid);
     for (const [sid, at] of this.heard) if (now - at > this.unlistedMs) this.forget(sid);
   }
 
@@ -489,9 +493,12 @@ export class TownState {
     this.shells = shells;
   }
 
-  /** The listed lead's newest letter (its own or a subagent's) as a list, or undefined when it is not listed. */
-  letters(sessionId: string): Letter[] | undefined {
-    if (!this.listed.has(sessionId)) return undefined;
+  /**
+   * The session's newest letter (its own or a subagent's) as a list, empty when it has none, or undefined when it is
+   * neither listed nor ended. `isEnded` says whether an unlisted session is an ended one; with none given, none is.
+   */
+  letters(sessionId: string, isEnded: (sessionId: string) => boolean = () => false): Letter[] | undefined {
+    if (!this.listed.has(sessionId) && !isEnded(sessionId)) return undefined;
     const l = this.newestLetter.get(sessionId);
     return l ? [l] : [];
   }
@@ -568,7 +575,6 @@ export class TownState {
     this.turnEnded.delete(sessionId);
     this.asks.delete(sessionId);
     this.waitingSince.delete(sessionId);
-    this.newestLetter.delete(sessionId);
     this.failedSeen.delete(sessionId);
     this.dropSession(sessionId, [this.agentCounts, this.lastAt, this.calls, this.handedBack]);
   }
