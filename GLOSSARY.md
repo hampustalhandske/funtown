@@ -215,6 +215,18 @@ A lead started from Funtown in a house's own folder with no prompt or with the u
 the user picked. Its panel opens with its terminal shown, ready to type in.
 _Avoid_: empty session, blank lead
 
+**Ended terminal session**:
+A terminal session in an added project, not terminal-only, that left the session list less than 12
+hours ago. It stands by its house's door, resting and greyed, never loud and never in the urgency
+list, until Continue here, a resume by hand or the 12 hours.
+_Avoid_: dead session, closed lead, ghost
+
+**Continue here**:
+Making an ended terminal session a lead: `claude --resume <its id> --bg` with a lead's settings and
+the user's next message, in its own folder, under the same id, so its letters and answers stay with
+it.
+_Avoid_: move to background, /bg, import
+
 **Recipe**:
 A named next step for a house: a label, a prompt with blanks, where it starts (the house's folder or
 a run's own worktree), the phases it fits and the agents it says it sends. Kept in
