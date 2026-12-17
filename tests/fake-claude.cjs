@@ -3,7 +3,8 @@
 //   list.json (the `agents --json` output, written raw), version, and the switches
 //   list-fail, version-fail, bg-fail (what it prints on stderr); list-delay (ms `agents --json` waits before printing
 //   what list.json held when it was asked) and list-asks (one character per `agents --json`
-//   call; its pid goes to agents.pids). `--bg` appends (cwd, argv, CLAUDE*/AI_AGENT variable names) to started.json and lists a new background session (none
+//   call; its pid goes to agents.pids); list-queue.json (lists `agents --json` prints one per call before list.json, a null
+//   one failing as list-fail does; the last, a list, then becomes list.json). `--bg` appends (cwd, argv, CLAUDE*/AI_AGENT variable names) to started.json and lists a new background session (none
 //   with bg-unlisted); `attach <id>` prints its TERM, COLORTERM, TERM_PROGRAM and the names of the terminal-program variables it got, echoes every input chunk as `got:<JSON string>` and appends it to attach-<id>.input, records the environment it saw in attach-<id>.env, and
 //   with attach-chatty also prints a dot every 100 ms, so its output never pauses, and with
 //   attach-sticky outlives a hangup by a second, with attach-prompt draws `PROMPT-BOX` on the screen's last row (again after each resize), as Claude draws its prompt box there, and with attach-modes turns on bracketed paste and mouse mode (button tracking, SGR encoding) the way Claude does, and with attach-silent prints nothing of its own (no first line, no size lines, so a client that hasn't woken yet) until it is typed to, when it echoes `got:` like any attach, and with attach-links prints three links after its first line, each
@@ -33,7 +34,20 @@ if (argv[0] === "--version") {
   }
   fs.appendFileSync(file("list-asks"), "x");
   fs.appendFileSync(file("agents.pids"), `${process.pid}\n`);
-  const text = read("list.json", "[]");
+  const queue = JSON.parse(read("list-queue.json", "null"));
+  let text = read("list.json", "[]");
+  if (queue) {
+    const [first, ...rest] = queue;
+    const [name, value] = rest.length ? ["list-queue", rest] : ["list", first];
+    fs.writeFileSync(file(`${name}.tmp`), JSON.stringify(value));
+    fs.renameSync(file(`${name}.tmp`), file(`${name}.json`));
+    if (!rest.length) fs.rmSync(file("list-queue.json"));
+    if (first === null) {
+      process.stderr.write("agents failed\n");
+      process.exit(1);
+    }
+    text = JSON.stringify(first);
+  }
   const delay = Number(read("list-delay", "0"));
   if (delay > 0) setTimeout(() => out(text), delay);
   else out(text);

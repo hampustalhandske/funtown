@@ -435,7 +435,7 @@ export async function startServer(opts: {
     try {
       if (list) {
         lastReason = "";
-        town.sync(list.filter(seen), askedAt);
+        town.sync(list.filter(seen), askedAt, marks.isOn);
         marks.listed(town.cwds().keys());
         // Before the holds settle, so a waiting hold of a marked session is let go in the step that lists it.
         variable.listed();

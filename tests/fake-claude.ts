@@ -125,12 +125,17 @@ export class FakeClaude {
   }
   /** Empties the list and the `--bg` and `stop` records and clears every failure switch. */
   reset(): this {
-    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
+    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "list-queue.json", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
     return this.list([]);
   }
   /** Sets what `agents --json` prints. */
   list(sessions: Listed[]): this {
     this.put("list.json", JSON.stringify(sessions));
+    return this;
+  }
+  /** Makes the next `agents --json` calls print `lists` one per call (a null one fails), then the last list from then on. */
+  queueLists(...lists: (Listed[] | null)[]): this {
+    this.put("list-queue.json", JSON.stringify(lists));
     return this;
   }
   /** Sets the exact text `agents --json` prints. */
