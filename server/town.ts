@@ -152,8 +152,11 @@ export class TownState {
   // session ids whose lead's own last turn event was Stop: a "busy" list (background
   // commands still running) doesn't make them working again
   private turnEnded = new Set<string>();
-  // session id -> its newest letter (its own or a subagent's), kept after the session leaves the list until it is over LETTER_KEEP_MS old
+  // session id -> its newest letter (its own or a subagent's); one of a session in `leftLetters` is kept until it is
+  // over LETTER_KEEP_MS old, one of a session never listed goes with its other hook data
   private newestLetter = new Map<string, Letter>();
+  // the session ids that left the list with a newest letter, which is kept for them
+  private leftLetters = new Set<string>();
   private letterCount = 0;
   // unique per start, so letter ids never repeat across restarts
   private readonly idPrefix = randomUUID();
@@ -393,7 +396,10 @@ export class TownState {
       this.seen.add(s.cwd);
     }
     const left = [...this.listed].filter(([sid]) => !next.has(sid)).map(([sid, cwd]) => this.rowOf(sid, cwd));
-    for (const { sessionId } of left) this.forget(sessionId);
+    for (const { sessionId } of left) {
+      this.leftLetters.add(sessionId);
+      this.forget(sessionId);
+    }
     const fresh = (sid: string) => !this.listed.has(sid) || this.newBefore.has(sid);
     this.ended.listed([...next].map(([sid, cwd]) => this.rowOf(sid, cwd)), left, fresh, this.projects, isMarked);
     this.newBefore = new Set([...next.keys()].filter((sid) => !this.listed.has(sid)));
@@ -439,11 +445,15 @@ export class TownState {
     this.keepAsks(sid, (o) => o.key !== key);
   }
 
-  /** Forgets hook data that has waited longer than `unlistedMs` for its session to be listed, unlisted sessions' letters over 7 days old and ended sessions over 12 hours old. */
+  /**
+   * Forgets hook data that has waited longer than `unlistedMs` for its session to be listed (a never-listed session's
+   * letter with it), the letters of sessions that left the list once over 7 days old, and ended sessions over 12 hours old.
+   */
   expire(): void {
     const now = Date.now();
     this.ended.expire();
     for (const [sid, letter] of this.newestLetter) if (!this.listed.has(sid) && now - letter.at > LETTER_KEEP_MS) this.newestLetter.delete(sid);
+    for (const sid of this.leftLetters) if (this.listed.has(sid) || !this.newestLetter.has(sid)) this.leftLetters.delete(sid);
     for (const [sid, at] of this.heard) if (now - at > this.unlistedMs) this.forget(sid);
   }
 
@@ -509,12 +519,9 @@ export class TownState {
     this.shells = shells;
   }
 
-  /**
-   * The session's newest letter (its own or a subagent's) as a list, empty when it has none, or undefined when it is
-   * neither listed nor ended. `isEnded` says whether an unlisted session is an ended one; by default the ended sessions kept here.
-   */
-  letters(sessionId: string, isEnded: (sessionId: string) => boolean = (id) => this.ended.get(id) !== undefined): Letter[] | undefined {
-    if (!this.listed.has(sessionId) && !isEnded(sessionId)) return undefined;
+  /** The session's newest letter (its own or a subagent's) as a list, empty when it has none, or undefined when it is neither listed nor ended. */
+  letters(sessionId: string): Letter[] | undefined {
+    if (!this.listed.has(sessionId) && !this.ended.get(sessionId)) return undefined;
     const l = this.newestLetter.get(sessionId);
     return l ? [l] : [];
   }
@@ -598,6 +605,7 @@ export class TownState {
     this.turnEnded.delete(sessionId);
     this.asks.delete(sessionId);
     this.waitingSince.delete(sessionId);
+    if (!this.leftLetters.has(sessionId)) this.newestLetter.delete(sessionId);
     this.failedSeen.delete(sessionId);
     this.dropSession(sessionId, [this.agentCounts, this.lastAt, this.calls, this.handedBack]);
   }

@@ -40,7 +40,7 @@ every 2 s, and the card comes back with its first time (and, while the server st
 event lost while the server was down can leave a card up until the session's next moved-on event, and a hook process
 started by an older hold script doesn't re-post, so install with no card up.
 
-`town.ts` keeps each session's newest letter by its id after the session leaves the list, until it is over 7 days old (checked at each list), so a lead that comes back under the same id has its `letter` again with no restart; `GET /letters?lead=` answers for a listed session and for an ended one.
+`town.ts` keeps each session's newest letter by its id after the session leaves the list, until it is over 7 days old (checked at each list; a session never listed loses it with its other hook data after `unlistedMs`), so a lead that comes back under the same id has its `letter` again with no restart; `GET /letters?lead=` answers for a listed session and for an ended one.
 
 When a good list no longer holds a terminal session in an added project, `ended.ts` keeps it for 12 hours as the house's `ended`, unless it was terminal-only, its pid is still listed under another id (a `/clear`), or a background session first listed in that list or the one before has its name and cwd (a `/bg` move); it goes when the session is listed again or its project is removed, and a failed list changes nothing.
 

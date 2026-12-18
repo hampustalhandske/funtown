@@ -131,7 +131,8 @@ projects. (A mark can't arrive while it is ended: only a listed session can be m
 ### 2. Letters by session id
 
 The reducer keeps each session's newest letter by its id whether or not it is listed, as the journal does: an entry
-goes once it is older than the journal's 7 days. `/letters?lead=` answers for a listed session and for an ended one;
+goes once it is older than the journal's 7 days. A session never listed loses its letter with its other hook data after
+`unlistedMs`: only a session that was listed keeps it. `/letters?lead=` answers for a listed session and for an ended one;
 404 for any other. So a continued session, a background lead that was stopped and woken by an attach, and a terminal
 session resumed by hand all show their letter again under the same id. Beaten: carrying the letter on the ended
 record and handing it back at a Continue (two paths for one fact; a resume by hand would still lose it).
@@ -246,7 +247,7 @@ With the tickets, each its own lines:
   (table in section 4).
 - **CLAUDE.md, Contracts, the token list:** `/sessions/continue` with the Origin.
 - **CLAUDE.md, Contracts, Letters:** the newest letter is kept by session id for the journal's 7 days, listed or
-  not; `GET /letters?lead=` also for an ended session.
+  not, once its session was listed; `GET /letters?lead=` also for an ended session.
 - **CLAUDE.md, Map:** the reducer's ended records; `start-routes.ts` (`/sessions/continue`); `layout.ts` (ended
   sessions by the door, greyed, three at most); the panel and the work view's ended rows.
 - **server/README.md:** one sentence on ended sessions and one on `/sessions/continue`. `hooks/README.md` doesn't
