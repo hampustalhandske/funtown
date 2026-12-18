@@ -6,7 +6,7 @@ import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
 import { terminalOf } from "./terminal-apps.ts";
 import { askKey, askOf, endsAsk, SIBLING_MS } from "./tool-calls.ts";
-import { askKindOf, WAITING_ON, type Card, type Character, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
+import { askKindOf, WAITING_ON, type Card, type Character, type EndedSession, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
 import { shownPhase, type PhaseFile } from "./workflow.ts";
 
 /** The hook payload fields the reducer reads. */
@@ -463,6 +463,11 @@ export class TownState {
     this.starts.set(shortId, { started, at: Date.now() });
   }
 
+  /** The ended terminal session `sessionId` (its record, without the letter), or undefined when it isn't ended now. */
+  endedSession(sessionId: string): Omit<EndedSession, "letter"> | undefined {
+    return this.ended.get(sessionId);
+  }
+
   /** Each listed session's cwd by session id, in list order. */
   cwds(): ReadonlyMap<string, string> {
     return this.listed;
@@ -508,7 +513,7 @@ export class TownState {
    * The session's newest letter (its own or a subagent's) as a list, empty when it has none, or undefined when it is
    * neither listed nor ended. `isEnded` says whether an unlisted session is an ended one; by default the ended sessions kept here.
    */
-  letters(sessionId: string, isEnded: (sessionId: string) => boolean = (id) => this.ended.has(id)): Letter[] | undefined {
+  letters(sessionId: string, isEnded: (sessionId: string) => boolean = (id) => this.ended.get(id) !== undefined): Letter[] | undefined {
     if (!this.listed.has(sessionId) && !isEnded(sessionId)) return undefined;
     const l = this.newestLetter.get(sessionId);
     return l ? [l] : [];

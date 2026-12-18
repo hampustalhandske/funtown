@@ -40,9 +40,9 @@ export class EndedSessions {
     for (const [id, r] of this.records) if (!projects.some((p) => isInside(r.cwd, p))) this.records.delete(id);
   }
 
-  /** True when `sessionId` is an ended session now. */
-  has(sessionId: string): boolean {
-    return this.records.has(sessionId);
+  /** The record of the ended session `sessionId`, without its letter, or undefined when it isn't ended now. */
+  get(sessionId: string): Omit<EndedSession, "letter"> | undefined {
+    return this.records.get(sessionId);
   }
 
   /** Every record, newest first, each with `letterOf` its session's newest letter's time when it has one. */

@@ -125,7 +125,7 @@ export class FakeClaude {
   }
   /** Empties the list and the `--bg` and `stop` records and clears every failure switch. */
   reset(): this {
-    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "list-queue.json", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
+    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "list-queue.json", "version-fail", "bg-fail", "bg-unlisted", "resume-copy", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
     return this.list([]);
   }
   /** Sets what `agents --json` prints. */
@@ -173,6 +173,15 @@ export class FakeClaude {
   failBg(on = true, stderr = "bg failed\n"): this {
     this.flag("bg-fail", on);
     if (on) this.put("bg-fail", stderr);
+    return this;
+  }
+  /**
+   * Makes `--resume <id> --bg` start a copy under a new id, as Claude does while the session is open elsewhere, printing
+   * `stderr` (`{old}` and `{new}` replaced by the two short ids); null turns it off.
+   */
+  copyResume(stderr: string | null = "note: session {old} is open in another Claude Code process, so this started a copy as {new}. The original conversation is unchanged.\n"): this {
+    this.flag("resume-copy", stderr !== null);
+    if (stderr !== null) this.put("resume-copy", stderr);
     return this;
   }
   /** Makes `stop` fail without removing anything. */
@@ -226,7 +235,7 @@ export class FakeClaude {
     this.flag("attach-modes", on);
     return this;
   }
-  /** The `--bg` calls so far: cwd, argv, the names of the Claude and AI_AGENT variables each saw and its TERM_PROGRAM. */
+  /** The `--bg` calls so far (`--resume <id> --bg` too): cwd, argv, the names of the Claude and AI_AGENT variables each saw and its TERM_PROGRAM. */
   started(): { cwd: string; argv: string[]; env: string[]; termProgram?: string }[] {
     const f = join(this.dir, "started.json");
     return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];
