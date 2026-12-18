@@ -1,0 +1,6 @@
+/* The ended session's panel and its row in the plain list, one look on the town and in the plain list. */
+.ended-panel .next-message { display: block; width: 100%; box-sizing: border-box; margin-top: 0.6rem; }
+.ended-panel .continue-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.5rem; }
+.ended-panel .continue-line, .exit-line { margin: 0.5rem 0 0; font-size: 0.85rem; line-height: 1.35; color: var(--muted, #6d6270); }
+/* An ended session is grey in the plain list: it waits on nobody. */
+.character.ended { color: #666; }

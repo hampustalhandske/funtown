@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3 } from "three";
+import { Color, Euler, Quaternion, Vector3 } from "three";
 import { GOLD, shade } from "./colours.ts";
 import type { Animal, Clothing, Costume } from "./folk.ts";
 import { hatParts, propParts, type Prop } from "./folk-dress.ts";
@@ -25,6 +25,9 @@ export function hitOf(animal: Animal): { radius: number; height: number } {
 
 const CAT_FUR = ["#e39a5a", "#9a9590", "#4a4446", "#efe2c8", "#b08a64", "#d9b48a"];
 const PINK = "#f0b8b0";
+/** The grey an ended session's colours fade toward, and how far (0 none, 1 all the way). */
+const ENDED_GREY = new Color("#8d8993");
+const ENDED_FADE = 0.65;
 
 /** Two eyes on a head of radius `h`: whites with dark pupils looking ahead, each with a shine. */
 function eyes(b: RigBuilder, h: number, { spread, y, size, tall = 1.25, z }: { spread: number; y: number; size: number; tall?: number; z?: number }) {
@@ -69,9 +72,9 @@ function spikes(b: RigBuilder, seed: number, head: Vector3, h: number, body: Vec
 
 /**
  * A folk in `costume` holding or working at `props`: its animal, clothes (the lead's in the project's `colour`), hat and
- * props as parts, with its joints. `seed` picks a cat's fur and a hedgehog's spikes.
+ * props as parts, with its joints. `seed` picks a cat's fur and a hedgehog's spikes. `faded` draws every colour of it toward grey.
  */
-export function rigOf({ animal, hat, clothes }: Costume, colour: string, seed: number, props: Prop[]): Rig {
+export function rigOf({ animal, hat, clothes }: Costume, colour: string, seed: number, props: Prop[], faded = false): Rig {
   const a = ANIMALS[animal];
   const fur = a.fur ?? CAT_FUR[seed % CAT_FUR.length];
   const [dark, light] = [shade(fur, -0.12), shade(fur, 0.1)];
@@ -147,6 +150,7 @@ export function rigOf({ animal, hat, clothes }: Costume, colour: string, seed: n
   const hand = (sx: number) => shoulder(sx).add(new Vector3(0, -0.166, 0));
   const hands = { L: hand(-1), R: hand(1) };
   for (const prop of props) propParts(b, prop, { hands }, colour);
+  if (faded) for (const part of b.parts) part.colour.lerp(ENDED_GREY, ENDED_FADE);
   const joints: Record<Joint, Vector3> = { root: new Vector3(), head, armL: shoulder(-1), armR: shoulder(1), legL: hip(-1), legR: hip(1) };
   return { parts: b.parts, joints, hands, sitDrop: a.leg * 0.9 };
 }

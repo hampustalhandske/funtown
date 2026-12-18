@@ -1,4 +1,4 @@
-import type { Character, House, Parcel, Town } from "../../../server/types.ts";
+import type { Character, EndedSession, House, Parcel, Town } from "../../../server/types.ts";
 import { colourFor } from "./kit/palette.ts";
 import { costumeOf, type Costume } from "./folk.ts";
 import type { InPlaced } from "./interior.ts";
@@ -21,8 +21,11 @@ export type Pose = "work" | "idle" | "queue" | "stuck";
  * roof. `work` is a worker of the Queen's yard, out in the open, and the pose the kit page shows.
  */
 export type FolkPose = "inside" | "work" | "bucket" | "stuck" | "rest" | "wait" | "leave";
-/** One of the town's folk: its costume, its lead (itself for a lead), its house's folder and colour, its pose and spot, and while it waits its place in the line. */
-type Folk = Costume & { id: string; lead: string; cwd: string; colour: string; pose: FolkPose; at: Spot; facing: number; sign: StopSign | null; line?: InLine };
+/**
+ * One of the town's folk: its costume, its lead (itself for a lead), its house's folder and colour, its pose and spot, and while it waits its place in the line.
+ * `ended` marks a terminal session that left the list (see `EndedSession`): it rests greyed, holding nothing, and is no lead of the State.
+ */
+type Folk = Costume & { id: string; lead: string; cwd: string; colour: string; pose: FolkPose; at: Spot; facing: number; sign: StopSign | null; line?: InLine; ended?: true };
 export type Placed =
   /** A house; `flag` while one of its characters is in the line. */
   | { kind: "building"; cwd: string; colour: string; at: Spot; facing: number; variant: Variant; busy: boolean; fire: FireForm; marked: boolean; flag: boolean }
@@ -108,6 +111,9 @@ const again = (k: number): [number, number] => {
   return [across + a * share, forward + f * share];
 };
 
+/** How many ended sessions a house's door shows: the newest. */
+const ENDED_SHOWN = 3;
+
 /** The k-th resting lead by a house's door: three right of the door, side by side, the first close by. */
 const porch = (lot: Pick<Lot, "at" | "facing">, k: number) => inFront(lot, DOORWAY.rest.across + DOORWAY.rest.step * k, DOORWAY.rest.forward);
 /** The k-th parcel at a house's door: three in a row left of it, the rest in rows in front of them. */
@@ -146,9 +152,9 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
    * Places `leads` (unless `asLeads` is false: the steward keeps its own spot) and their subagents of the house on `lots[i]`,
    * facing the way it faces, or in the queue. A working or done one is `inside`, at the house's door; the stuck sit on its doorstep,
    * the resting stand by its door, and the first working lead of a house whose fire is handled stands out in front, throwing water at
-   * the roof. With `i` "yard" they all work in the castle's yard, facing the village.
+   * the roof. With `i` "yard" they all work in the castle's yard, facing the village. The `ended` sessions of the house rest after them, in the resting places.
    */
-  const settle = (house: House, i: number | "yard", leads: House["leads"], colour: string, asLeads: boolean) => {
+  const settle = (house: House, i: number | "yard", leads: House["leads"], colour: string, asLeads: boolean, ended: EndedSession[] = []) => {
     const lot = i === "yard" ? { at: YARD_AT, facing: CASTLE_TURN } : lots[i];
     // A handled fire takes one thrower, the house's first working lead, who takes the rows' first place.
     const handled = i !== "yard" && fireOf(house, now, loud) === "handled" && asLeads && leads.some((l) => l.stage === "working");
@@ -180,6 +186,7 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
       if (asLeads) put("lead", lead, lead.id, lead.terminalOnly === true);
       for (const sub of lead.subagents) if (sub.stage !== "done") put("hat", sub, lead.id, lead.terminalOnly === true);
     }
+    for (const { sessionId } of ended) placed.push({ kind: "lead", id: sessionId, lead: sessionId, cwd: house.cwd, colour, ...costumeOf(undefined, true), pose: "rest", at: spotOf("rest"), facing: lot.facing, sign: null, ended: true });
   };
 
   /** A parcel of `house` placed as `where` says. */
@@ -197,7 +204,7 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
     const lot = lots[i];
     const colour = colourFor(house.project);
     placed.push({ kind: "building", cwd: house.cwd, colour, ...lot, busy: isBusy(house, steward), fire: fireOf(house, now, loud), marked: house.cwd === marked, flag: false });
-    settle(house, i, house.leads.filter((l) => l.id !== steward), colour, true);
+    settle(house, i, house.leads.filter((l) => l.id !== steward), colour, true, (house.ended ?? []).slice(0, ENDED_SHOWN));
     const parcels = house.parcels ?? [];
     parcels.filter((p) => !finished(p)).forEach((parcel, k) => placed.push(parcelAt(house, parcel, colour, { at: doorstep(lot, k), lift: 0, facing: lot.facing, place: "doorstep", carrier: null })));
     for (const parcel of parcels.filter(finished).sort((a, b) => a.number - b.number)) pile.push({ house, colour, parcel });

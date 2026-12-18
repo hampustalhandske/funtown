@@ -208,7 +208,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
         const flag = mode === null ? undefined : <HandFlag mode={mode} />;
         return (
           <Walker at={p.at} facing={p.facing} walk={walks.get(keyOf(p))}>
-            {pick(p, <Animal costume={p} colour={p.colour} act={actOf(p, gait)} seed={hash(p.id)} note={gait === "carry" ? heldBy(keyOf(p))?.note === true : note === p.id} laid={atTable(p, gait)} held={flag} />, leaving)}
+            {pick(p, <Animal costume={p} colour={p.colour} act={actOf(p, gait)} seed={hash(p.id)} note={gait === "carry" ? heldBy(keyOf(p))?.note === true : note === p.id} laid={atTable(p, gait)} held={flag} faded={p.ended === true} />, leaving)}
           </Walker>
         );
       }

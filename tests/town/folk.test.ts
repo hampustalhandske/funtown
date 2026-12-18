@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { Character, Town } from "../../server/types.ts";
 import { urgencyList } from "../../web/src/urgency.ts";
 import { costumeOf, departed } from "../../web/src/town/folk.ts";
-import { pose, propsFor, restAngles, roomActOf } from "../../web/src/town/acts.ts";
+import { actOf, pose, propsFor, restAngles, roomActOf } from "../../web/src/town/acts.ts";
+import { rigOf } from "../../web/src/town/rig.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { SQUARE } from "../../web/src/town/island.ts";
 
@@ -107,5 +108,32 @@ describe("the room's acts", () => {
     // Catches a seated beaver's crate floating inside the bench it faces.
     expect(propsFor("hammer", false)).toContain("crate");
     expect(propsFor("hammer", false, false, true)).toEqual(["hammer"]);
+  });
+});
+
+describe("an ended session's look", () => {
+  test("it_stands_in_the_resting_place_holding_no_letter_where_a_resting_lead_holds_one", () => {
+    // Catches an ended session that holds the letter a resting lead shows: it has none to give.
+    expect(propsFor(actOf({ pose: "rest", animal: "cat" }), false)).toEqual(["letter"]);
+    expect(propsFor(actOf({ pose: "rest", animal: "cat", ended: true }), false)).toEqual([]);
+    // A leaver of any kind still walks off as before.
+    expect(actOf({ pose: "leave", animal: "cat", ended: true })).toBe("walk");
+  });
+
+  test("its_costume_is_the_same_costume_with_every_colour_faded_toward_grey", () => {
+    const costume = costumeOf(undefined, true);
+    const [plain, faded] = [rigOf(costume, "#d9462e", 3, []), rigOf(costume, "#d9462e", 3, [], true)];
+    expect(faded.parts).toHaveLength(plain.parts.length);
+    const saturation = (c: { getHSL: (t: { h: number; s: number; l: number }) => unknown }) => {
+      const hsl = { h: 0, s: 0, l: 0 };
+      c.getHSL(hsl);
+      return hsl.s;
+    };
+    const mean = (parts: typeof plain.parts) => parts.reduce((sum, p) => sum + saturation(p.colour), 0) / parts.length;
+    expect(mean(faded.parts)).toBeLessThan(mean(plain.parts) * 0.6);
+    // The project's red on its scarf and apron is no longer there.
+    const reds = (parts: typeof plain.parts) => parts.filter((p) => p.colour.getHexString() === "d9462e").length;
+    expect(reds(plain.parts)).toBeGreaterThan(0);
+    expect(reds(faded.parts)).toBe(0);
   });
 });

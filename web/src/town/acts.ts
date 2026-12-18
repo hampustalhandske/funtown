@@ -20,8 +20,8 @@ const WORK: Record<Animal, Act> = { cat: "plane", beaver: "hammer", hedgehog: "c
  * wait (standing is `wait`), any other pose as itself. While it climbs (`gait` up) it holds its slip and still flag whatever
  * its place; walking home it swings its arm and furls its flag; carrying a parcel up it holds it in both arms, and coming down from laying it walks with empty hands.
  */
-export const actOf = ({ pose, animal, line }: { pose: FolkPose; animal: Animal; line?: InLine }, gait?: Gait): Act =>
-  gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" || pose === "inside" ? "walk" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
+export const actOf = ({ pose, animal, line, ended }: { pose: FolkPose; animal: Animal; line?: InLine; ended?: boolean }, gait?: Gait): Act =>
+  gait === "up" ? "wait" : gait === "home" ? "home" : gait === "carry" ? "carry" : gait === "back" ? "walk" : pose === "work" ? WORK[animal] : pose === "leave" || pose === "inside" ? "walk" : ended ? "stand" : line === undefined ? pose : line.flag === "wave" ? "wave" : line.posture === "stand" ? "wait" : line.posture;
 
 /**
  * The act a figure in a house's room draws: a lead at the board `draw`, a working worker its animal's work, a working lead its

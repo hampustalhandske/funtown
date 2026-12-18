@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Character, House, Station, Town } from "../../../server/types.ts";
+import type { Character, EndedSession, House, Station, Town } from "../../../server/types.ts";
+import { EndedPanel } from "../EndedPanel.tsx";
+import { endedWords } from "../ended.ts";
 import { AddProject, checkWords, houseState, Panel, PrPane, removeProject, stewardOf, useNeedLink, usePageKeys, useSelection, useTown } from "../App.tsx";
 import { keepApp } from "../app-query.ts";
 import { fogLabel, glanceOf } from "../glance.ts";
@@ -51,15 +53,17 @@ const workLink = (cwd: string) => `/work.html#${encodeURIComponent(cwd)}`;
 
 export type TownIndex = ReturnType<typeof indexOf>;
 
-/** Every house by cwd and every character by id, with its house. */
+/** Every house by cwd, every character by id and every ended session by its session id, each with its house. */
 function indexOf(town: Town | null) {
   const houses = new Map<string, House>();
   const characters = new Map<string, { character: Character; house: House }>();
+  const ended = new Map<string, { session: EndedSession; house: House }>();
   for (const house of town?.houses ?? []) {
     houses.set(house.cwd, house);
     for (const lead of house.leads) for (const c of [lead, ...lead.subagents]) characters.set(c.id, { character: c, house });
+    for (const session of house.ended ?? []) ended.set(session.sessionId, { session, house });
   }
-  return { houses, characters };
+  return { houses, characters, ended };
 }
 
 /** The house whose classroom the page hash `#in=<encoded cwd>` names, or null when the hash names none. */
@@ -86,7 +90,7 @@ function nameOf(p: Placed | InPlaced, index: TownIndex): string {
   if (p.kind === "building") return index.houses.get(p.cwd)?.project ?? p.cwd;
   if (p.kind === "parcel") return `#${p.number} ${index.houses.get(p.cwd)?.parcels?.find((x) => x.number === p.number)?.title ?? ""}`.trim();
   if (p.id === null) return "Queen";
-  return index.characters.get(p.id)?.character.name ?? p.id;
+  return index.characters.get(p.id)?.character.name ?? index.ended.get(p.id)?.session.name ?? p.id;
 }
 
 /**
@@ -110,6 +114,8 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   if (p.kind === "queen" && p.id === null) return `Queen, no steward session, ${QUEEN_WORDS[p.state]}`;
   if (p.id === null) return "Queen";
   const found = index.characters.get(p.id);
+  const gone = index.ended.get(p.id);
+  if (!found && gone) return [gone.session.name, gone.house.project, "terminal session", endedWords(gone.session, now)].join(", ");
   if (!found) return p.id;
   const { character, house } = found;
   const role = p.kind === "queen" ? "steward" : p.kind === "lead" ? "lead" : (character.role ?? "subagent");
@@ -201,7 +207,7 @@ function Settings({ town, muted, onMute, open, onClose }: SettingsProps) {
 /** The town page: the village in one canvas, a row of icon buttons, panels on demand, and a hidden list for screen readers. */
 export function TownPage() {
   const [town, restarted, lostAt] = useTown();
-  const { starts, selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop } = useSelection(town, lostAt);
+  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop } = useSelection(town, lostAt);
   const lost = fog?.why === "lost";
   // The house the keys last reached: it shows its name plate, as a hover does. Gone with its house.
   const [marked, setMarked] = useState<string | null>(null);
@@ -257,7 +263,7 @@ export function TownPage() {
   useLayer("classroom", showing, () => go(null));
 
   // No pane is open (a panel, Settings, a pull request's, What next, Morning, the key sheet): then the arrows, Enter and N act.
-  const free = !shown && !settings && !pr && !next && !morning && !sheet;
+  const free = !shown && !ended && !settings && !pr && !next && !morning && !sheet;
   // The arrows and Enter move the mark in the town alone.
   const keysOn = !showing && free;
   /** Moves the mark one house `direction` on the screen as the camera is now, or puts it on the first house. */
@@ -368,6 +374,7 @@ export function TownPage() {
       {town && !showing && <StatsPanel stats={town.stats} now={now} />}
       {sheet && <KeySheet onClose={hideSheet} />}
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
+      {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
       {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
