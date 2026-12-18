@@ -5,7 +5,6 @@ import { LazyBoundary } from "./LazyBoundary.tsx";
 import { byKeyboard, paneOf, useLayer } from "./keys.ts";
 import type { Failure } from "./post.ts";
 import { Starting, type StartRequest } from "./Starts.tsx";
-import { ageWords } from "./phase-words.ts";
 import "./ended.css";
 
 // Only the letters' Markdown renderer is lazy, as on the panel of a lead.
@@ -43,6 +42,7 @@ export function EndedPanel({ session, house, now, start, keeping, onClose }: { s
   const [failed, setFailed] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const empty = message.trim() === "";
+  const ended = endedWords(session, now);
   const box = useLayer("pane", true, onClose, session.sessionId);
   async function continueHere(byKey: boolean) {
     if (empty || pending) return;
@@ -64,7 +64,7 @@ export function EndedPanel({ session, house, now, start, keeping, onClose }: { s
         <button type="button" className="close" aria-label="Close" onClick={onClose}>✕</button>
         <div className="lines">
           <h2>{session.name}</h2>
-          <p>Ended in its terminal {ageWords(session.endedAt, now)}</p>
+          <p>{ended[0].toUpperCase() + ended.slice(1)}</p>
           <p>Folder: {folderWords(session.cwd, house.cwd)}</p>
           <LazyBoundary>
             <Suspense fallback={null}>

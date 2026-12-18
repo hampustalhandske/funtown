@@ -61,16 +61,23 @@ const movedOn = (start: Start, { open, typing }: Page): boolean =>
   open.some((pane) => !start.openAtClick.includes(pane.id) && !ownPane(start, open, pane.id)) || (typing !== null && !ownPane(start, open, typing.pane));
 
 /** How the notes name what `start` starts: "a lead", "a run", or the continued session by its name. */
-const words = (start: Start) => ({
-  starting: start.kind === "continue" ? `Continuing ${start.name} in ${start.project}...` : `Starting a ${start.kind} in ${start.project}...`,
-  ready: start.kind === "continue" ? `${start.name} in ${start.project} is ready` : `The new ${start.kind} in ${start.project} is ready`,
-  missing: start.kind === "continue" ? `${start.name} in ${start.project} didn't appear.` : `The new ${start.kind} in ${start.project} didn't appear.`,
-  // The server's text for a failed `claude` says first what the note has said.
-  failed: (reason: string) =>
-    start.kind === "continue"
-      ? `Couldn't continue ${start.name} in ${start.project}: ${reason.replace(/^Couldn't continue the session: /, "")}`
-      : `Couldn't start a ${start.kind} in ${start.project}: ${reason.replace(/^Couldn't start a (session|run): /, "")}`,
-});
+// The server's text for a failed `claude` says first what the note's `failed` has said, so that part is taken off.
+function words({ kind, name, project }: Start) {
+  if (kind === "continue") {
+    return {
+      starting: `Continuing ${name} in ${project}...`,
+      ready: `${name} in ${project} is ready`,
+      missing: `${name} in ${project} didn't appear.`,
+      failed: (reason: string) => `Couldn't continue ${name} in ${project}: ${reason.replace(/^Couldn't continue the session: /, "")}`,
+    };
+  }
+  return {
+    starting: `Starting a ${kind} in ${project}...`,
+    ready: `The new ${kind} in ${project} is ready`,
+    missing: `The new ${kind} in ${project} didn't appear.`,
+    failed: (reason: string) => `Couldn't start a ${kind} in ${project}: ${reason.replace(/^Couldn't start a (session|run): /, "")}`,
+  };
+}
 
 /** `start` with nothing kept for it any more. */
 const unkept = (start: Start): Start => (start.kept ? { ...start, kept: undefined } : start);
