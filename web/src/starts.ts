@@ -12,14 +12,18 @@ export const KEPT_WORDS = " What you type goes to it.";
 export type Start = {
   /** The page's own number for it, which its note carries too. */
   key: number;
-  kind: "lead" | "run";
+  /** A new lead, a run, or an ended terminal session continued here as a lead (Continue here). */
+  kind: "lead" | "run" | "continue";
+  /** For a continue: the session's full id, whose panels (the ended one, then the lead's) never count as moving on, and its name as the notes say it. */
+  session?: string;
+  name?: string;
   /** Whether the keyboard made the start, so that the user may already be typing to the lead. */
   byKey: boolean;
   /** What the user has typed for the new lead since the click, key by key as a terminal gives it. Taken away by `endKeeping` and `stopKeeping` once nothing more is kept, and never given back. */
   kept?: string[];
   /** The house's name, as the notes say it. */
   project: string;
-  /** The What next pane it was started from, as an id of `Page.open`; absent for New session. */
+  /** The pane it was started from (What next, or a continue's ended panel), as an id of `Page.open`; absent for New session. */
   pane?: string;
   /** The ids of every pane open at the click, its own included. */
   openAtClick: string[];
@@ -48,9 +52,25 @@ export type Page = {
 /** The part of a `Town` a start is looked up in. */
 type Listing = { houses: { leads: Pick<Lead, "id" | "shortId">[] }[] };
 
-/** Whether the user has turned to something else since `start`'s click: a pane opened since, or typing anywhere but in the pane it was started from. */
+/** Whether the pane with this `id` is `start`'s own: the one it was started from, or, for a continue, any panel of its session. */
+const ownPane = (start: Start, open: Page["open"], id: string | undefined): boolean =>
+  id !== undefined && (id === start.pane || (start.session !== undefined && open.some((pane) => pane.id === id && pane.character === start.session)));
+
+/** Whether the user has turned to something else since `start`'s click: a pane opened since that isn't its own, or typing anywhere but in its own pane. */
 const movedOn = (start: Start, { open, typing }: Page): boolean =>
-  open.some((pane) => !start.openAtClick.includes(pane.id)) || (typing !== null && (typing.pane === undefined || typing.pane !== start.pane));
+  open.some((pane) => !start.openAtClick.includes(pane.id) && !ownPane(start, open, pane.id)) || (typing !== null && !ownPane(start, open, typing.pane));
+
+/** How the notes name what `start` starts: "a lead", "a run", or the continued session by its name. */
+const words = (start: Start) => ({
+  starting: start.kind === "continue" ? `Continuing ${start.name} in ${start.project}...` : `Starting a ${start.kind} in ${start.project}...`,
+  ready: start.kind === "continue" ? `${start.name} in ${start.project} is ready` : `The new ${start.kind} in ${start.project} is ready`,
+  missing: start.kind === "continue" ? `${start.name} in ${start.project} didn't appear.` : `The new ${start.kind} in ${start.project} didn't appear.`,
+  // The server's text for a failed `claude` says first what the note has said.
+  failed: (reason: string) =>
+    start.kind === "continue"
+      ? `Couldn't continue ${start.name} in ${start.project}: ${reason.replace(/^Couldn't continue the session: /, "")}`
+      : `Couldn't start a ${start.kind} in ${start.project}: ${reason.replace(/^Couldn't start a (session|run): /, "")}`,
+});
 
 /** `start` with nothing kept for it any more. */
 const unkept = (start: Start): Start => (start.kept ? { ...start, kept: undefined } : start);
@@ -61,7 +81,7 @@ const unkept = (start: Start): Start => (start.kept ? { ...start, kept: undefine
  */
 export function endKeeping(starts: Start[], page: Page): Start[] {
   const last = starts.at(-1);
-  const keeps = last?.byKey && last.kind === "lead" && !last.noted && !(last.reply && "reason" in last.reply) && page.typing === null && !movedOn(last, page);
+  const keeps = last?.byKey && last.kind !== "run" && !last.noted && !(last.reply && "reason" in last.reply) && page.typing === null && !movedOn(last, page);
   return starts.map((s) => (keeps && s === last ? s : unkept(s)));
 }
 
@@ -81,7 +101,7 @@ export function startsStep(before: Start[], town: Listing | null, page: Page, no
   const created = (s: Start) => (s.reply && "id" in s.reply ? s.reply : undefined);
   const openingOf = (s: Start): Opening | undefined => {
     const lead = leads.find((l) => l.shortId === created(s)?.id);
-    return lead && { lead: lead.id, terminal: s.kind === "lead" };
+    return lead && { lead: lead.id, terminal: s.kind !== "run" };
   };
   // What was typed for the latest start must not go on in an earlier one's terminal, so then no other opens.
   const typedFor = starts.find((s) => s.kept?.length);
@@ -91,30 +111,28 @@ export function startsStep(before: Start[], town: Listing | null, page: Page, no
   const notes: Note[] = [];
   for (const start of starts) {
     if (start === opening) continue;
-    const { key, kind, project, reply } = start;
+    const { key, reply } = start;
     if (reply && "reason" in reply) {
       // With its pane open, or from New session, the place it was started from shows the reason.
       if (start.pane === undefined || isOpen(start.pane)) continue;
       left.push(start);
-      // The server's text for a failed `claude --bg` says first what the note has said.
-      const reason = reply.reason.replace(/^Couldn't start a (session|run): /, "");
-      notes.push({ key, kind: "failed", words: `Couldn't start a ${kind} in ${project}: ${reason}` });
+      notes.push({ key, kind: "failed", words: words(start).failed(reply.reason) });
       continue;
     }
     const opens = openingOf(start);
     const noted = start.noted ?? (opens ? { kind: "ready" as const, at: now } : reply && now - reply.at >= APPEAR_MS ? { kind: "missing" as const } : undefined);
     if (noted?.kind === "ready") {
       if (!opens || now - noted.at >= READY_MS || page.open.some((pane) => pane.character === opens.lead)) continue;
-      notes.push({ key, kind: "ready", words: `The new ${kind} in ${project} is ready`, opens });
+      notes.push({ key, kind: "ready", words: words(start).ready, opens });
     } else if (noted) {
-      notes.push({ key, kind: "missing", words: `The new ${kind} in ${project} didn't appear.` });
-    } else if (!start.hushed && (reply || (start.pane !== undefined && !isOpen(start.pane)))) {
-      // Until the 201, the open pane or the New session button says that it starts.
-      notes.push({ key, kind: "starting", words: `Starting a ${kind} in ${project}...${start.kept ? KEPT_WORDS : ""}` });
+      notes.push({ key, kind: "missing", words: words(start).missing });
+    } else if (!start.hushed && ((reply && start.kind !== "continue") || (start.pane !== undefined && !page.open.some(({ id }) => ownPane(start, page.open, id))))) {
+      // Until the 201, the open pane or the New session button says that it starts; a continue's panel stays up until its lead is listed and says it all along.
+      notes.push({ key, kind: "starting", words: `${words(start).starting}${start.kept ? KEPT_WORDS : ""}` });
     }
     left.push(noted ? { ...unkept(start), noted } : start);
   }
-  return { starts: left, opens: opening && { ...openingOf(opening)!, ...(opening.kept && { typed: opening.kept }) }, closes: starts.find((s) => created(s) && isOpen(s.pane))?.pane, notes };
+  return { starts: left, opens: opening && { ...openingOf(opening)!, ...(opening.kept && { typed: opening.kept }) }, closes: starts.find((s) => s.kind !== "continue" && created(s) && isOpen(s.pane))?.pane, notes };
 }
 
 /** The starts after the user closed the note of start `key`: one still on its way goes on without its starting note, any other is forgotten. */

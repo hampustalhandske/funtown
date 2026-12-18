@@ -1,8 +1,10 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { EndedSession, House } from "../../server/types.ts";
 import { endedWords, folderWords } from "./ended.ts";
 import { LazyBoundary } from "./LazyBoundary.tsx";
-import { useLayer } from "./keys.ts";
+import { byKeyboard, paneOf, useLayer } from "./keys.ts";
+import type { Failure } from "./post.ts";
+import { Starting, type StartRequest } from "./Starts.tsx";
 import { ageWords } from "./phase-words.ts";
 import "./ended.css";
 
@@ -28,18 +30,36 @@ export function EndedRow({ session, now, onOpen }: { session: EndedSession; now:
 
 /**
  * The panel of an ended terminal session of `house`: its name, when it ended and its folder, its newest letter, a box for its
- * next message and the Continue here button, which waits for a message. `onContinue` gets the message, from the button or
- * Cmd+Enter; Enter alone is a new line. `now` is the page's clock. The box takes no focus by itself.
+ * next message and the Continue here button, which waits for a message. The button, or Cmd+Enter in the box (Enter alone is a
+ * new line), posts `POST /sessions/continue` through `start`, the page's starts: "Starting..." beside the button (with
+ * `keeping`, that what is typed goes to the lead) and no second press until it fails, when the server's words show here, the
+ * message kept and the keyboard on the button. Once its lead is listed the page puts the lead's panel in its place.
+ * `now` is the page's clock. The box takes no focus by itself.
  */
-export function EndedPanel({ session, house, now, onClose, onContinue }: { session: EndedSession; house: House; now: number; onClose: () => void; onContinue?: (message: string) => void }) {
+export function EndedPanel({ session, house, now, start, keeping, onClose }: { session: EndedSession; house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; keeping: boolean; onClose: () => void }) {
   const [message, setMessage] = useState("");
+  // Set from the press until it fails: after a 201 the panel stays up, starting, until the lead takes its place.
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const empty = message.trim() === "";
-  useLayer("pane", true, onClose, session.sessionId);
-  const continueHere = () => {
-    if (!empty) onContinue?.(message);
-  };
+  const box = useLayer("pane", true, onClose, session.sessionId);
+  async function continueHere(byKey: boolean) {
+    if (empty || pending) return;
+    // Out of the box: what is typed after Cmd+Enter is the lead's, and Enter on the button tries again after a failure.
+    if (byKey) button.current?.focus();
+    setFailed(null);
+    setPending(true);
+    const failure = await start({
+      kind: "continue", byKey, project: house.project, session: session.sessionId, name: session.name, pane: paneOf(box.current),
+      path: "/sessions/continue", body: { session: session.sessionId, message },
+    });
+    if (!failure) return;
+    setFailed(failure.message);
+    setPending(false);
+  }
   return (
-    <aside className="panel ended-panel" role="dialog" aria-label={`${session.name} details`}>
+    <aside ref={box} className="panel ended-panel" role="dialog" aria-label={`${session.name} details`}>
       <div className="column">
         <button type="button" className="close" aria-label="Close" onClick={onClose}>✕</button>
         <div className="lines">
@@ -60,14 +80,17 @@ export function EndedPanel({ session, house, now, onClose, onContinue }: { sessi
             onKeyDown={(e) => {
               if (e.key === "Enter" && e.metaKey) {
                 e.preventDefault();
-                continueHere();
+                void continueHere(true);
               }
             }}
           />
           <div className="continue-row">
-            <button type="button" disabled={empty} onClick={continueHere}>Continue here</button>
-            {empty && <span className="activity">Write its next message first.</span>}
+            {/* not `disabled` while it posts, which would drop the keyboard focus */}
+            <button type="button" ref={button} disabled={empty && !pending} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={(e) => void continueHere(byKeyboard(e))}>Continue here</button>
+            <Starting on={pending} keeping={keeping} />
+            {empty && !pending && <span className="activity">Write its next message first.</span>}
           </div>
+          {failed && <p role="alert" className="error">{failed}</p>}
           <p className="continue-line">Runs it again here under the same id, with your message first. Its terminal must be closed.</p>
         </div>
       </div>

@@ -546,6 +546,13 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
     const target = terminal ? screen.current : column.current?.querySelector(".reply");
     target?.querySelector("textarea")?.focus();
   }, background);
+  // A start that opens this panel while it is open already (a continued lead takes its ended panel's place) shows the terminal as an opening does.
+  useEffect(() => {
+    if (!withTerminal) return;
+    setTerminal(true);
+    setStarted(true);
+    setTyped(typedEarly);
+  }, [withTerminal, typedEarly]);
   // Showing a terminal that was hidden gives it the keyboard again (a new one focuses itself).
   useEffect(() => {
     if (terminal) screen.current?.querySelector("textarea")?.focus();
@@ -846,7 +853,7 @@ export function App() {
         ))}
       </main>
       {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
-      {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} onClose={onClose} />}
+      {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}

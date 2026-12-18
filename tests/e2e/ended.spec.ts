@@ -3,7 +3,7 @@ import { house, item, lead, noDialog, panel, stubStream, town } from "./stream.t
 
 // Ended terminal sessions on the pages: the town's greyed figure and hidden list, the plain list's row and the panel they
 // open, and the line a live terminal session's panel says. What the pure tests can't catch: the panel turning in place,
-// the keys, and the words on the page. Continue here posts nothing yet (the stream is stubbed, nothing is served).
+// the keys, and the words on the page. Continue here itself is `continue.spec.ts`'s (the stream is stubbed here, nothing is served).
 
 const HOUR = 3_600_000;
 /** The terminal session `s1` that left the list two hours ago, in a subfolder of its house `alpha`. */
