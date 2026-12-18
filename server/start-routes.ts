@@ -1,11 +1,24 @@
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { resumeBackground, startBackground, stopBackground } from "./agents.ts";
+import { ClaudeError, resumeBackground, startBackground, stopBackground } from "./agents.ts";
 import type { LogError } from "./errors.ts";
+import { isInside } from "./projects.ts";
 import { MAX_LABEL, promptProblem, readRecipes } from "./recipes.ts";
 import { MODELS, type EndedSession, type Lead, type Model } from "./types.ts";
 
 const text = { "content-type": "text/plain; charset=utf-8" };
+
+/** A Claude session id: a lowercase UUID. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The real path of the folder `cwd`, or undefined when it is no folder now. */
+function realFolder(cwd: string): string | undefined {
+  try {
+    return statSync(cwd).isDirectory() ? realpathSync(cwd) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** True for a model field a start may carry: absent, or one of the `MODELS`. */
 const modelOk = (m: unknown) => m === undefined || (MODELS as readonly unknown[]).includes(m);
@@ -21,6 +34,8 @@ export interface StartRoutesDeps {
   pageField: (req: IncomingMessage, res: ServerResponse, field: string) => Promise<string | null>;
   /** The folders where a session or a run may start. */
   startCwds: () => string[];
+  /** The added projects' folders, real paths. */
+  projects: () => readonly string[];
   town: {
     lead: (sessionId: string) => Lead | undefined;
     cwds: () => ReadonlyMap<string, string>;
@@ -48,7 +63,7 @@ export interface StartRoutesDeps {
  * for any other, leaving it unanswered.
  */
 export function createStartRoutes(deps: StartRoutesDeps) {
-  const { tokenOk, recipes, pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs, unlistedMs } = deps;
+  const { tokenOk, recipes, pageBody, pageField, startCwds, projects, town, logError, claude, statusLine, startMs, unlistedMs } = deps;
   // session id -> until when a continue of it is in flight (Infinity) or answered 201 and waiting to be listed
   const continuing = new Map<string, number>();
 
@@ -87,7 +102,7 @@ export function createStartRoutes(deps: StartRoutesDeps) {
       const body = await pageBody(req, res);
       if (body === null) return true;
       const { session, message } = body;
-      if (typeof session !== "string" || typeof message !== "string") {
+      if (typeof session !== "string" || !SESSION_ID.test(session) || typeof message !== "string") {
         res.writeHead(400).end();
         return true;
       }
@@ -105,18 +120,29 @@ export function createStartRoutes(deps: StartRoutesDeps) {
         res.writeHead(409, text).end("It is already continuing here.");
         return true;
       }
-      if (!statSync(ended.cwd, { throwIfNoEntry: false })?.isDirectory()) {
+      const cwd = realFolder(ended.cwd);
+      if (cwd === undefined) {
         res.writeHead(409, text).end(`Its folder is gone: ${ended.cwd}`);
+        return true;
+      }
+      // The folder is read again now: one that has come to lie outside every added project is as unknown as a removed project's session.
+      if (!projects().some((p) => isInside(cwd, p))) {
+        res.writeHead(404).end();
         return true;
       }
       continuing.set(session, Infinity);
       let resumed: Awaited<ReturnType<typeof resumeBackground>>;
       try {
-        resumed = await resumeBackground(claude, ended.cwd, session, statusLine, message, startMs);
+        resumed = await resumeBackground(claude, cwd, session, statusLine, message, startMs);
       } catch (err) {
-        continuing.delete(session);
-        logError("continue", err, ended.cwd);
-        res.writeHead(500, text).end(`Couldn't continue the session: ${(err as Error).message}`);
+        // A resume killed at its time limit may have started a session anyway: it stays continuing until it would be listed.
+        const timedOut = err instanceof ClaudeError && err.timedOut;
+        if (timedOut) continuing.set(session, Date.now() + unlistedMs);
+        else continuing.delete(session);
+        logError("continue", err, cwd);
+        const reason = (err as Error).message;
+        const words = timedOut ? `${reason.replace(/([^.!?])$/, "$1.")} It may have started anyway: look for it in its house before you try again.` : reason;
+        res.writeHead(500, text).end(`Couldn't continue the session: ${words}`);
         return true;
       }
       const { id, note } = resumed;

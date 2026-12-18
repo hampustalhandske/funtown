@@ -7,7 +7,8 @@
 //   one failing as list-fail does; the last, a list, then becomes list.json). `--bg` appends (cwd, argv, CLAUDE*/AI_AGENT variable names) to started.json and lists a new background session (none
 //   with bg-unlisted); `--resume <id> --bg ...` does the same as `--bg` but keeps the id: it prints `backgrounded · <first 8 of id>`
 //   and lists a background row with that sessionId, named after its last argument, or with resume-copy (a stderr text where
-//   {old} and {new} are the two short ids) starts a copy under a new id and prints that text on stderr; `attach <id>` prints its TERM, COLORTERM, TERM_PROGRAM and the names of the terminal-program variables it got, echoes every input chunk as `got:<JSON string>` and appends it to attach-<id>.input, records the environment it saw in attach-<id>.env, and
+//   {old} and {new} are the two short ids) starts a copy under a new id and prints that text on stderr; with bg-first, either
+//   prints that file's text on stdout before its id, and with bg-delay (ms) waits that long after listing before it prints; `attach <id>` prints its TERM, COLORTERM, TERM_PROGRAM and the names of the terminal-program variables it got, echoes every input chunk as `got:<JSON string>` and appends it to attach-<id>.input, records the environment it saw in attach-<id>.env, and
 //   with attach-chatty also prints a dot every 100 ms, so its output never pauses, and with
 //   attach-sticky outlives a hangup by a second, with attach-prompt draws `PROMPT-BOX` on the screen's last row (again after each resize), as Claude draws its prompt box there, and with attach-modes turns on bracketed paste and mouse mode (button tracking, SGR encoding) the way Claude does, and with attach-silent prints nothing of its own (no first line, no size lines, so a client that hasn't woken yet) until it is typed to, when it echoes `got:` like any attach, and with attach-links prints three links after its first line, each
 //   alone on a line from column 0: a plain http URL, an OSC 8 https link and an OSC 8 javascript: link. `stop <id>` appends its argv to stop-calls.jsonl and removes the
@@ -78,7 +79,10 @@ if (argv[0] === "--version") {
     fs.renameSync(file("list.tmp"), file("list.json"));
   }
   if (copy) process.stderr.write(read("resume-copy", "").replaceAll("{old}", resumed.slice(0, 8)).replaceAll("{new}", id));
-  out(resumed !== null ? `backgrounded \u00b7 ${id}\n` : `${id}\n`);
+  const print = () => out(read("bg-first", "") + (resumed !== null ? `backgrounded \u00b7 ${id}\n` : `${id}\n`));
+  const delay = Number(read("bg-delay", "0"));
+  if (delay > 0) setTimeout(print, delay);
+  else print();
 } else if (argv[0] === "stop") {
   fs.appendFileSync(file("stop-calls.jsonl"), JSON.stringify(argv) + "\n");
   const list = JSON.parse(read("list.json", "[]"));

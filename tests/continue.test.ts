@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { errorLines, fakeClaude, houseAt, leadsOf, listed, postPage, projectsFile, realDir, sleep, start, townWhere } from "./helpers.ts";
@@ -69,8 +69,49 @@ it("continue_refuses_a_non_string_session_or_message_and_a_bad_message_with_400_
 
 it("continue_of_a_session_that_isnt_ended_gets_404_and_runs_nothing", async () => {
   const s = await ended();
-  expect((await s.cont("hi", "nope")).status).toBe(404);
+  expect((await s.cont("hi", "0a0a0a0a-0000-4000-8000-000000000000")).status).toBe(404);
   expect(s.fake.started()).toEqual([]);
+});
+
+it("continue_refuses_a_session_id_that_isnt_a_lowercase_uuid_with_400_and_runs_nothing", async () => {
+  // Catches an id that reaches claude's arguments unchecked, where one starting with - would read as an option.
+  const s = await ended();
+  for (const id of ["nope", "-p", `--resume=${S}`, S.toUpperCase(), `${S} `, S.slice(0, 35)]) expect((await s.cont("hi", id)).status).toBe(400);
+  expect(s.fake.started()).toEqual([]);
+});
+
+it("continue_whose_folder_now_resolves_outside_every_added_project_gets_404_and_runs_nothing", async () => {
+  const s = await ended();
+  rmSync(s.cwd, { recursive: true });
+  symlinkSync(realDir(), s.cwd);
+  expect((await s.cont()).status).toBe(404);
+  expect(s.fake.started()).toEqual([]);
+});
+
+it("continue_that_times_out_says_a_session_may_have_started_and_stays_continuing_until_unlisted_ms", async () => {
+  // Catches a timed-out resume that a retry runs again while the first may still have started a session.
+  const s = await ended({ startMs: 300, unlistedMs: 1500 });
+  s.fake.unlistedBg().delayBg(2000);
+  const res = await s.cont();
+  expect(res.status).toBe(500);
+  expect(await res.text()).toBe("Couldn't continue the session: claude timed out. It may have started anyway: look for it in its house before you try again.");
+  const again = await s.cont();
+  expect(again.status).toBe(409);
+  expect(await again.text()).toBe("It is already continuing here.");
+  expect(s.fake.started()).toHaveLength(1);
+  s.fake.delayBg(0);
+  await sleep(1500);
+  expect((await s.cont()).status).toBe(201);
+});
+
+it("continue_takes_the_id_from_its_backgrounded_line_and_not_from_another_8_hex_word", async () => {
+  // Catches a word such as a build hash read as a copy's id, which the route would then stop.
+  const s = await ended();
+  s.fake.bgFirst("build 0a1b2c3d\n");
+  const res = await s.cont();
+  expect(res.status).toBe(201);
+  expect(await res.json()).toEqual({ id: S.slice(0, 8) });
+  expect(s.fake.stopCalls()).toEqual([]);
 });
 
 it("continue_after_its_project_was_removed_gets_404_and_runs_nothing", async () => {
