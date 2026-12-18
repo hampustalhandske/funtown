@@ -5,7 +5,7 @@ import type { EndedSession, Lead } from "./types.ts";
 const KEEP_MS = 12 * 60 * 60 * 1000;
 
 /** A session as a good list showed it: its id, shown name, cwd, kind and pid when it had one. */
-export type Row = { sessionId: string; name: string; cwd: string; kind: Lead["kind"]; pid?: number };
+export type ListedRow = { sessionId: string; name: string; cwd: string; kind: Lead["kind"]; pid?: number };
 
 /**
  * The terminal sessions that left the list, kept in memory for 12 hours, until they are listed again or until no added
@@ -20,9 +20,9 @@ export class EndedSessions {
    * and its name and cwd on none of `rows` that are background and `fresh` (first listed in this list or the one before:
    * a `/bg` move, whose row is listed up to a list before the old one goes). A session in `rows` is no longer ended.
    */
-  listed(rows: Row[], left: Row[], fresh: (sessionId: string) => boolean, projects: readonly string[], isMarked: (sessionId: string) => boolean): void {
+  listed(rows: ListedRow[], left: ListedRow[], fresh: (sessionId: string) => boolean, projects: readonly string[], isMarked: (sessionId: string) => boolean): void {
     for (const row of rows) this.records.delete(row.sessionId);
-    const moved = (l: Row) => rows.some((r) => r.kind === "background" && fresh(r.sessionId) && r.name === l.name && r.cwd === l.cwd);
+    const moved = (l: ListedRow) => rows.some((r) => r.kind === "background" && fresh(r.sessionId) && r.name === l.name && r.cwd === l.cwd);
     for (const l of left) {
       if (l.kind !== "terminal" || !projects.some((p) => isInside(l.cwd, p)) || isMarked(l.sessionId)) continue;
       if ((l.pid !== undefined && rows.some((r) => r.pid === l.pid)) || moved(l)) continue;

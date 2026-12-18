@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
-import { EndedSessions, type Row } from "./ended.ts";
+import { EndedSessions, type ListedRow } from "./ended.ts";
 import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
 import { terminalOf } from "./terminal-apps.ts";
@@ -179,7 +179,7 @@ export class TownState {
   // the short ids in `starts` the list has shown
   private startsListed = new Set<string>();
   // the session ids first listed in the last good list
-  private newBefore = new Set<string>();
+  private firstListedLast = new Set<string>();
   private ended = new EndedSessions();
   // the folders the user added as projects, in the order added
   private projects: readonly string[] = [];
@@ -344,7 +344,7 @@ export class TownState {
    * `isMarked` says it is terminal-only (see `EndedSessions.listed`). `askedAt` is when the list
    * was asked for: a lead whose hook events arrived after that keeps the stage they set, since the list is older.
    */
-  sync(list: Listed[], askedAt: number, isMarked: (sessionId: string) => boolean = () => false): void {
+  sync(list: Listed[], askedAt: number, isMarked: (sessionId: string) => boolean): void {
     const next = new Map<string, string>();
     for (const s of list) {
       const lead = this.leads.get(s.sessionId) ?? this.newLead(s.sessionId);
@@ -400,9 +400,9 @@ export class TownState {
       this.leftLetters.add(sessionId);
       this.forget(sessionId);
     }
-    const fresh = (sid: string) => !this.listed.has(sid) || this.newBefore.has(sid);
+    const fresh = (sid: string) => !this.listed.has(sid) || this.firstListedLast.has(sid);
     this.ended.listed([...next].map(([sid, cwd]) => this.rowOf(sid, cwd)), left, fresh, this.projects, isMarked);
-    this.newBefore = new Set([...next.keys()].filter((sid) => !this.listed.has(sid)));
+    this.firstListedLast = new Set([...next.keys()].filter((sid) => !this.listed.has(sid)));
     const shortIds = new Set(list.map((s) => s.id));
     for (const [id, { at }] of this.starts) {
       if (shortIds.has(id)) this.startsListed.add(id);
@@ -589,7 +589,7 @@ export class TownState {
   }
 
   /** Listed session `sid` in `cwd` as the ended records read it. */
-  private rowOf(sid: string, cwd: string): Row {
+  private rowOf(sid: string, cwd: string): ListedRow {
     const lead = this.leads.get(sid)!;
     return { sessionId: sid, name: lead.name, cwd, kind: lead.kind, pid: this.pids.get(sid) };
   }
