@@ -79,7 +79,9 @@ const inFront = (lot: Pick<Lot, "at" | "facing">, across: number, forward: numbe
  * door that is dry and on its own lot at every lot of the ring. Its stuck sit on the step: one left of the door, one out in
  * front of it. Its resting leads stand right of the door, three side by side. The thrower of a handled fire, and the stuck and
  * resting the step and the porch have no room for, take the places of the `rows` in turn: the second row out in front first,
- * then the ends of the first. Every place is at least 0.5 from every other, which makes room for five stuck, six resting and a
+ * then the ends of the first. The ended sessions of the house stand last, each in the place of the strip (the porch, the step and the
+ * first round of the rows) farthest from everyone already outside, and only where that is at least 0.5 from all of them: a full door
+ * draws none. Every other place is at least 0.5 from every other, which makes room for five stuck, six resting and a
  * thrower at once, the most the strip holds at that spacing (it is about 3.8 wide by the door and 2 wide out in front, where
  * the next lot, the shore or the line comes near at some lot of the ring). A larger crowd stands in the rows again, each round
  * a little off along the row's own `again` (`again`). Its parcels lie left of the door. Everything that works is inside, at the
@@ -113,6 +115,25 @@ const again = (k: number): [number, number] => {
 
 /** How many ended sessions a house's door shows: the newest. */
 const ENDED_SHOWN = 3;
+/** The least distance between two figures outside a house. */
+const APART = 0.5;
+
+/**
+ * Where an ended session of `lot`'s house stands among `outside`, those already standing outside it: of every place the doorway
+ * has once, the one farthest from the nearest of them (the first on a tie), and only when that is at least `APART` from all of them.
+ * Null when the door has no such place left.
+ */
+const endedPlace = (lot: Pick<Lot, "at" | "facing">, outside: Spot[]): Spot | null => {
+  const { stuck, rest, rows } = DOORWAY;
+  const places = [
+    ...Array.from({ length: rest.room }, (_, k) => porch(lot, k)),
+    ...stuck.map(([across, forward]) => inFront(lot, across, forward)),
+    ...rows.map(({ at }) => inFront(lot, ...at)),
+  ];
+  const room = (p: Spot) => Math.min(Infinity, ...outside.map((o) => Math.hypot(p.x - o.x, p.z - o.z)));
+  const best = places.reduce((a, p) => (room(p) > room(a) ? p : a));
+  return room(best) >= APART - 1e-9 ? best : null;
+};
 
 /** The k-th resting lead by a house's door: three right of the door, side by side, the first close by. */
 const porch = (lot: Pick<Lot, "at" | "facing">, k: number) => inFront(lot, DOORWAY.rest.across + DOORWAY.rest.step * k, DOORWAY.rest.forward);
@@ -152,13 +173,14 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
    * Places `leads` (unless `asLeads` is false: the steward keeps its own spot) and their subagents of the house on `lots[i]`,
    * facing the way it faces, or in the queue. A working or done one is `inside`, at the house's door; the stuck sit on its doorstep,
    * the resting stand by its door, and the first working lead of a house whose fire is handled stands out in front, throwing water at
-   * the roof. With `i` "yard" they all work in the castle's yard, facing the village. The `ended` sessions of the house rest after them, in the resting places.
+   * the roof. With `i` "yard" they all work in the castle's yard, facing the village. The `ended` sessions of the house rest after them, in the places they leave free (see `endedPlace`).
    */
   const settle = (house: House, i: number | "yard", leads: House["leads"], colour: string, asLeads: boolean, ended: EndedSession[] = []) => {
     const lot = i === "yard" ? { at: YARD_AT, facing: CASTLE_TURN } : lots[i];
     // A handled fire takes one thrower, the house's first working lead, who takes the rows' first place.
     const handled = i !== "yard" && fireOf(house, now, loud) === "handled" && asLeads && leads.some((l) => l.stage === "working");
     let thrower = handled;
+    const first = placed.length;
     // How many are placed in the yard, on the porch, on the step, and in the rows, which take whoever the porch and the step have no room for.
     const count = { yard: 0, rest: 0, stuck: 0, row: handled ? 1 : 0 };
     const row = () => again(count.row++);
@@ -186,7 +208,14 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
       if (asLeads) put("lead", lead, lead.id, lead.terminalOnly === true);
       for (const sub of lead.subagents) if (sub.stage !== "done") put("hat", sub, lead.id, lead.terminalOnly === true);
     }
-    for (const { sessionId } of ended) placed.push({ kind: "lead", id: sessionId, lead: sessionId, cwd: house.cwd, colour, ...costumeOf(undefined, true), pose: "rest", at: spotOf("rest"), facing: lot.facing, sign: null, ended: true });
+    // The ended ones take what the others left: a place apart from every figure of this house standing outside, else they are not drawn.
+    const outside: Spot[] = placed.slice(first).filter((p) => (p.kind === "lead" || p.kind === "hat") && p.pose !== "inside").map((p) => p.at);
+    for (const { sessionId } of ended) {
+      const at = endedPlace(lot, outside);
+      if (at === null) break;
+      outside.push(at);
+      placed.push({ kind: "lead", id: sessionId, lead: sessionId, cwd: house.cwd, colour, ...costumeOf(undefined, true), pose: "rest", at, facing: lot.facing, sign: null, ended: true });
+    }
   };
 
   /** A parcel of `house` placed as `where` says. */
