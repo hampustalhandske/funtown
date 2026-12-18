@@ -40,6 +40,8 @@ test("a_terminal_leads_open_panel_turns_into_the_ended_panel_in_place_and_the_en
   // The box takes no focus by itself; the button waits for a message.
   const box = ended.getByRole("textbox", { name: "Its next message" });
   await expect(box).not.toBeFocused();
+  // The box says what it is in words on the page, not only to a screen reader.
+  await expect(ended.locator("label.next-message-label").getByText("Its next message", { exact: true })).toBeVisible();
   const go = ended.getByRole("button", { name: "Continue here" });
   await expect(go).toBeDisabled();
   await expect(ended.getByText("Write its next message first.")).toBeVisible();

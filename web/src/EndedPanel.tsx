@@ -71,19 +71,21 @@ export function EndedPanel({ session, house, now, start, keeping, onClose }: { s
               <Letters lead={session.sessionId} stamp={String(session.letter ?? 0)} names={{ [session.sessionId]: session.name }} />
             </Suspense>
           </LazyBoundary>
-          <textarea
-            className="next-message"
-            aria-label="Its next message"
-            value={message}
-            rows={4}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.metaKey) {
-                e.preventDefault();
-                void continueHere(true);
-              }
-            }}
-          />
+          <label className="next-message-label">
+            Its next message
+            <textarea
+              className="next-message"
+              value={message}
+              rows={4}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.metaKey) {
+                  e.preventDefault();
+                  void continueHere(true);
+                }
+              }}
+            />
+          </label>
           <div className="continue-row">
             {/* not `disabled` while it posts, which would drop the keyboard focus */}
             <button type="button" ref={button} disabled={empty && !pending} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={(e) => void continueHere(byKeyboard(e))}>Continue here</button>
