@@ -154,7 +154,7 @@ Page token and Origin, as every start route; 64 KB body cap. In the start routes
 | no ended record for `session` (unknown, expired, listed again, never a terminal session) | 404 |
 | a continue of this session already in flight, or one answered 201 and not yet listed (for `unlistedMs` at most) | 409 "It is already continuing here." |
 | its `cwd` no longer exists as a folder | 409 "Its folder is gone: <cwd>" |
-| its `cwd` is no longer inside an added project | 409 "Its folder is no longer in an added project." |
+| its `cwd` is no longer inside an added project | 404, as unknown: removing the project drops its ended records (section 1) |
 | Claude printed a short id that is not the first 8 characters of `session` (a copy) | the copy is stopped with `claude stop <copy id>`, then 409 (below) |
 | `claude` failed | 500 "Couldn't continue the session: <reason>", as `/sessions` |
 | otherwise | 201 `{ id }`, the short id |
