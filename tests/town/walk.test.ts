@@ -257,7 +257,7 @@ describe("what a walker shows", () => {
   test("the_head_shows_one_slip_laid_on_the_table_once_it_is_there_even_while_lost_and_carries_it_until_then", () => {
     // Catches a head that holds a slip while its slip also lies on the table: two slips for one ask.
     const slips = (p: Parameters<typeof actOf>[0], gait: Parameters<typeof actOf>[1]) =>
-      propsFor(actOf(p, gait), false, atTable(p, gait)).filter((prop) => prop === "slip").length + (atTable(p, gait) ? 1 : 0);
+      propsFor(actOf(p, gait), false, { laid: atTable(p, gait) }).filter((prop) => prop === "slip").length + (atTable(p, gait) ? 1 : 0);
     const lost = { ...head, line: { place: 0, posture: "asleep" as const, flag: "still" as const } };
     for (const p of [head, lost]) {
       expect(slips(p, undefined)).toBe(1);
@@ -269,7 +269,7 @@ describe("what a walker shows", () => {
     const second = { ...head, line: { place: 1, posture: "stand" as const, flag: "still" as const } };
     expect([slips(second, undefined), atTable(second, undefined)]).toEqual([1, false]);
     // The Queen's note goes where the slip is: on the one laid on the table, not in the head's paw.
-    expect(propsFor(actOf(lost, undefined), true, true)).not.toContain("note");
+    expect(propsFor(actOf(lost, undefined), true, { laid: true })).not.toContain("note");
   });
 
   test("a_waiter_that_is_not_the_head_holds_its_flag_still_as_the_layout_says", () => {

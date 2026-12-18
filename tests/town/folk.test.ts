@@ -107,17 +107,19 @@ describe("the room's acts", () => {
   test("a_seated_worker_keeps_what_it_holds_but_not_what_stands_on_the_ground_where_its_station_is", () => {
     // Catches a seated beaver's crate floating inside the bench it faces.
     expect(propsFor("hammer", false)).toContain("crate");
-    expect(propsFor("hammer", false, false, true)).toEqual(["hammer"]);
+    expect(propsFor("hammer", false, { seated: true })).toEqual(["hammer"]);
   });
 });
 
 describe("an ended session's look", () => {
-  test("it_stands_in_the_resting_place_holding_no_letter_where_a_resting_lead_holds_one", () => {
-    // Catches an ended session that holds the letter a resting lead shows: it has none to give.
-    expect(propsFor(actOf({ pose: "rest", animal: "cat" }), false)).toEqual(["letter"]);
-    expect(propsFor(actOf({ pose: "rest", animal: "cat", ended: true }), false)).toEqual([]);
+  test("it_keeps_the_resting_pose_and_holds_no_letter_where_a_resting_lead_holds_one", () => {
+    // Catches an ended session that changes its posture as it greys, or holds the letter a resting lead shows: it has none to give.
+    const ended = { pose: "rest" as const, animal: "cat" as const, ended: true as const };
+    expect(actOf(ended)).toBe("rest");
+    expect(propsFor("rest", false)).toEqual(["letter"]);
+    expect(propsFor("rest", false, { ended: true })).toEqual([]);
     // A leaver of any kind still walks off as before.
-    expect(actOf({ pose: "leave", animal: "cat", ended: true })).toBe("walk");
+    expect(actOf({ ...ended, pose: "leave" })).toBe("walk");
   });
 
   test("its_costume_is_the_same_costume_with_every_colour_faded_toward_grey", () => {
