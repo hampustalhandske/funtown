@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
+import { EndedSessions, type ListedRow } from "./ended.ts";
 import type { Journal } from "./journal.ts";
 import { houseOf } from "./projects.ts";
 import { terminalOf } from "./terminal-apps.ts";
 import { askKey, askOf, endsAsk, SIBLING_MS } from "./tool-calls.ts";
-import { askKindOf, WAITING_ON, type Card, type Character, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
+import { askKindOf, WAITING_ON, type Card, type Character, type EndedSession, type House, type Lead, type Letter, type Stage, type Station, type Town } from "./types.ts";
 import { shownPhase, type PhaseFile } from "./workflow.ts";
 
 /** The hook payload fields the reducer reads. */
@@ -30,6 +31,9 @@ export type HookEvent = {
   background_tasks?: { id: string; type: string; status: string }[];
   funtown?: { tty?: string | null; term_program?: string | null; at?: number; terminal_only?: true };
 };
+
+/** How long an unlisted session's newest letter is kept: as long as the journal keeps it. */
+const LETTER_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** The longest letter text. */
 const MAX_LETTER_TEXT = 65_536;
@@ -148,8 +152,11 @@ export class TownState {
   // session ids whose lead's own last turn event was Stop: a "busy" list (background
   // commands still running) doesn't make them working again
   private turnEnded = new Set<string>();
-  // session id -> its newest letter (its own or a subagent's)
+  // session id -> its newest letter (its own or a subagent's); one of a session in `leftLetters` is kept until it is
+  // over LETTER_KEEP_MS old, one of a session never listed goes with its other hook data
   private newestLetter = new Map<string, Letter>();
+  // the session ids that left the list with a newest letter, which is kept for them
+  private leftLetters = new Set<string>();
   private letterCount = 0;
   // unique per start, so letter ids never repeat across restarts
   private readonly idPrefix = randomUUID();
@@ -171,6 +178,9 @@ export class TownState {
   private starts = new Map<string, { started: NonNullable<Lead["started"]>; at: number }>();
   // the short ids in `starts` the list has shown
   private startsListed = new Set<string>();
+  // the session ids first listed in the last good list
+  private firstListedLast = new Set<string>();
+  private ended = new EndedSessions();
   // the folders the user added as projects, in the order added
   private projects: readonly string[] = [];
   // the folders where a shell runs
@@ -330,10 +340,11 @@ export class TownState {
   /**
    * Makes `list` (one good `claude agents --json` result) the sessions on the Town: sets each
    * one's name, kind, short id and stage, and forgets sessions that left the list and hook data
-   * unlisted for longer than `unlistedMs`. `askedAt` is when the list was asked for: a lead
-   * whose hook events arrived after that keeps the stage they set, since the list is older.
+   * unlisted for longer than `unlistedMs`. A terminal session that left is kept as ended unless
+   * `isMarked` says it is terminal-only (see `EndedSessions.listed`). `askedAt` is when the list
+   * was asked for: a lead whose hook events arrived after that keeps the stage they set, since the list is older.
    */
-  sync(list: Listed[], askedAt: number): void {
+  sync(list: Listed[], askedAt: number, isMarked: (sessionId: string) => boolean): void {
     const next = new Map<string, string>();
     for (const s of list) {
       const lead = this.leads.get(s.sessionId) ?? this.newLead(s.sessionId);
@@ -384,7 +395,14 @@ export class TownState {
       next.set(s.sessionId, s.cwd);
       this.seen.add(s.cwd);
     }
-    for (const sid of this.listed.keys()) if (!next.has(sid)) this.forget(sid);
+    const left = [...this.listed].filter(([sid]) => !next.has(sid)).map(([sid, cwd]) => this.rowOf(sid, cwd));
+    for (const { sessionId } of left) {
+      this.leftLetters.add(sessionId);
+      this.forget(sessionId);
+    }
+    const fresh = (sid: string) => !this.listed.has(sid) || this.firstListedLast.has(sid);
+    this.ended.listed([...next].map(([sid, cwd]) => this.rowOf(sid, cwd)), left, fresh, this.projects, isMarked);
+    this.firstListedLast = new Set([...next.keys()].filter((sid) => !this.listed.has(sid)));
     const shortIds = new Set(list.map((s) => s.id));
     for (const [id, { at }] of this.starts) {
       if (shortIds.has(id)) this.startsListed.add(id);
@@ -427,9 +445,15 @@ export class TownState {
     this.keepAsks(sid, (o) => o.key !== key);
   }
 
-  /** Forgets hook data that has waited longer than `unlistedMs` for its session to be listed. */
+  /**
+   * Forgets hook data that has waited longer than `unlistedMs` for its session to be listed (a never-listed session's
+   * letter with it), the letters of sessions that left the list once over 7 days old, and ended sessions over 12 hours old.
+   */
   expire(): void {
     const now = Date.now();
+    this.ended.expire();
+    for (const [sid, letter] of this.newestLetter) if (!this.listed.has(sid) && now - letter.at > LETTER_KEEP_MS) this.newestLetter.delete(sid);
+    for (const sid of this.leftLetters) if (this.listed.has(sid) || !this.newestLetter.has(sid)) this.leftLetters.delete(sid);
     for (const [sid, at] of this.heard) if (now - at > this.unlistedMs) this.forget(sid);
   }
 
@@ -447,6 +471,11 @@ export class TownState {
   /** Remembers `started` for the background session that gets this short id; it shows on that lead until the session, once listed, leaves the list. One not listed within `unlistedMs` is forgotten. */
   noteStart(shortId: string, started: NonNullable<Lead["started"]>): void {
     this.starts.set(shortId, { started, at: Date.now() });
+  }
+
+  /** The ended terminal session `sessionId` (its record, without the letter), or undefined when it isn't ended now. */
+  endedSession(sessionId: string): Omit<EndedSession, "letter"> | undefined {
+    return this.ended.get(sessionId);
   }
 
   /** Each listed session's cwd by session id, in list order. */
@@ -479,9 +508,10 @@ export class TownState {
     return this.phases.get(house);
   }
 
-  /** Sets the folders the user added as projects, in the order added. */
+  /** Sets the folders the user added as projects, in the order added, and forgets the ended sessions none of them holds. */
   setProjects(projects: readonly string[]): void {
     this.projects = projects;
+    this.ended.keepIn(projects);
   }
 
   /** Sets the folders where a shell runs. */
@@ -489,9 +519,9 @@ export class TownState {
     this.shells = shells;
   }
 
-  /** The listed lead's newest letter (its own or a subagent's) as a list, or undefined when it is not listed. */
+  /** The session's newest letter (its own or a subagent's) as a list, empty when it has none, or undefined when it is neither listed nor ended. */
   letters(sessionId: string): Letter[] | undefined {
-    if (!this.listed.has(sessionId)) return undefined;
+    if (!this.listed.has(sessionId) && !this.ended.get(sessionId)) return undefined;
     const l = this.newestLetter.get(sessionId);
     return l ? [l] : [];
   }
@@ -525,6 +555,7 @@ export class TownState {
       return found;
     };
     for (const cwd of this.projects) house(cwd).added = true;
+    for (const e of this.ended.all((sid) => this.newestLetter.get(sid)?.at)) (house(this.houseOf(e.cwd)).ended ??= []).push(e);
     for (const [sid, cwd] of this.listed) {
       const where = this.houseOf(cwd);
       const phase = this.phases.get(where);
@@ -557,6 +588,12 @@ export class TownState {
     return found;
   }
 
+  /** Listed session `sid` in `cwd` as the ended records read it. */
+  private rowOf(sid: string, cwd: string): ListedRow {
+    const lead = this.leads.get(sid)!;
+    return { sessionId: sid, name: lead.name, cwd, kind: lead.kind, pid: this.pids.get(sid) };
+  }
+
   private forget(sessionId: string): void {
     this.leads.delete(sessionId);
     this.touched.delete(sessionId);
@@ -568,7 +605,7 @@ export class TownState {
     this.turnEnded.delete(sessionId);
     this.asks.delete(sessionId);
     this.waitingSince.delete(sessionId);
-    this.newestLetter.delete(sessionId);
+    if (!this.leftLetters.has(sessionId)) this.newestLetter.delete(sessionId);
     this.failedSeen.delete(sessionId);
     this.dropSession(sessionId, [this.agentCounts, this.lastAt, this.calls, this.handedBack]);
   }

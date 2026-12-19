@@ -435,7 +435,7 @@ export async function startServer(opts: {
     try {
       if (list) {
         lastReason = "";
-        town.sync(list.filter(seen), askedAt);
+        town.sync(list.filter(seen), askedAt, marks.isOn);
         marks.listed(town.cwds().keys());
         // Before the holds settle, so a waiting hold of a marked session is let go in the step that lists it.
         variable.listed();
@@ -561,7 +561,7 @@ export async function startServer(opts: {
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; ` +
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
   const text = { "content-type": "text/plain; charset=utf-8" };
-  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, town, logError, claude, statusLine, startMs });
+  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs });
 
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;

@@ -21,6 +21,8 @@ import { SwitchButton } from "./Switch.tsx";
 import { ReplyBox } from "./ReplyBox.tsx";
 import { SessionTerminal } from "./Terminal.tsx";
 import { AttachLine } from "./AttachLine.tsx";
+import { EndedPanel, EndedRow, ExitLine } from "./EndedPanel.tsx";
+import { endedPane } from "./ended.ts";
 import { SETUP_HINT, WhatNext } from "./WhatNext.tsx";
 
 // The terminal and the reply box load with the page, so Show terminal never waits on a download.
@@ -434,6 +436,7 @@ function HouseCard({
         {house.leads.map((lead) => (
           <LeadItem key={lead.id} lead={lead} house={house} cards={cards} steward={steward} open={open} onSelect={onSelect} />
         ))}
+        {house.ended?.map((session) => <EndedRow key={session.sessionId} session={session} now={now} onOpen={() => onSelect(session.sessionId, session.sessionId)} />)}
       </ul>
       {house.parcels && house.parcels.length > 0 && (
         <ul className="parcels" aria-label={`${house.project} pull requests`}>
@@ -543,6 +546,13 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
     const target = terminal ? screen.current : column.current?.querySelector(".reply");
     target?.querySelector("textarea")?.focus();
   }, background);
+  // A start that opens this panel while it is open already (a continued lead takes its ended panel's place) shows the terminal as an opening does.
+  useEffect(() => {
+    if (!withTerminal) return;
+    setTerminal(true);
+    setStarted(true);
+    setTyped(typedEarly);
+  }, [withTerminal, typedEarly]);
   // Showing a terminal that was hidden gives it the keyboard again (a new one focuses itself).
   useEffect(() => {
     if (terminal) screen.current?.querySelector("textarea")?.focus();
@@ -620,6 +630,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
               <TerminalOnlyButton session={lead.id} on={marked} />
             </div>
           )}
+          {lead.kind === "terminal" && !marked && character.id === lead.id && <ExitLine />}
         </div>
         {/* Close session stops the session, so the client's exit after it says nothing */}
         {background && !pending && end === "detached" && <p className="activity">Detached; the session keeps running.</p>}
@@ -685,9 +696,11 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   const onClose = useCallback(() => setSelectionOnly(null), []);
   const lead = selection ? town?.houses.flatMap((house) => house.leads).find((l) => l.id === selection.lead) : undefined;
   const selected = lead && [lead, ...lead.subagents].find((c) => c.id === selection?.id);
+  // A terminal lead that left the list stays open as the panel of its ended session; one the State no longer holds either way closes.
+  const ended = endedPane(town, selection);
   useEffect(() => {
-    if (town && selection && !selected) setSelectionOnly(null);
-  }, [town, selection, selected]);
+    if (town && selection && !selected && !ended) setSelectionOnly(null);
+  }, [town, selection, selected, ended]);
   const house = lead && town?.houses.find((h) => h.leads.includes(lead));
   const openSession = selected && house ? { id: selected.id, name: selected.name, cwd: house.cwd } : null;
   // The open PR pane follows the town: its PR merged or its house gone closes it.
@@ -721,7 +734,7 @@ export function useSelection(town: Town | null, lostAt: number | null) {
     closePanes();
     setSelection({ lead, id: lead, terminal, typed });
   }, [setSelection]));
-  return { starts, selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop };
+  return { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop };
 }
 
 /** The key `#need=<key>` in the page's address names, or null when the address holds none ("" when it can't be decoded). */
@@ -781,7 +794,7 @@ function hashedHouse(): string {
 /** The town page: one house per project, its leads and their subagents, with a list of everyone waiting for you. */
 export function App() {
   const [town, restarted, lostAt] = useTown();
-  const { starts, selection, setSelection, onClose, lead, house, selected, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
+  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openWaiting, "/");
   useNeedLink(town, waiting, openWaiting);
   // `/work.html#<cwd>` scrolls to that house once the town has listed it.
@@ -840,6 +853,7 @@ export function App() {
         ))}
       </main>
       {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
+      {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}

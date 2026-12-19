@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
 import { char, dist, house as houseOf, lead, of, parcel as parcelOf, town } from "./fixtures.ts";
 import { characterEntries, urgencyList } from "../../web/src/urgency.ts";
-import { layout } from "../../web/src/town/layout.ts";
+import { keyOf, layout } from "../../web/src/town/layout.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";
 import { onHill, onPlateau, onStair } from "../../web/src/town/hill.ts";
 import { landHeight, LIGHTHOUSE, SQUARE } from "../../web/src/town/island.ts";
@@ -137,6 +137,44 @@ describe("layout", () => {
     expect(Object.fromEntries(of(all, "lead").map((l) => [l.id, l.pose]))).toEqual({ finished: "inside", ended: "rest", busy: "inside" });
   });
 
+  test("ended_sessions_stand_by_the_door_after_the_resting_leads_greyed_three_at_most_the_newest_with_the_leads_key", async () => {
+    // Catches an ended session placed before a resting lead, a fourth one drawn, or a key that is not the lead's own.
+    const gone = (id: string, endedAt: number) => ({ sessionId: id, name: id, cwd: "/work/alpha", endedAt });
+    const t = town([house("alpha", [lead("rest1", needs(3, { needs: "turn ended" })), lead("busy")]), { ...house("beta", [lead("b1")]), ended: [gone("b-old", 1)] }]);
+    t.houses[0].ended = [gone("n1", 50), gone("n2", 40), gone("n3", 30), gone("n4", 20)];
+    const all = place(t);
+    const mine = of(all, "lead").filter((l) => l.cwd === "/work/alpha");
+    expect(mine.map((l) => l.id)).toEqual(["rest1", "busy", "n1", "n2", "n3"]);
+    const ended = mine.filter((l) => l.ended);
+    expect(ended.map((l) => [l.id, l.lead, l.pose, l.sign, l.line])).toEqual(["n1", "n2", "n3"].map((id) => [id, id, "rest", null, undefined]));
+    expect(ended.map(keyOf)).toEqual(["character:n1", "character:n2", "character:n3"]);
+    expect(mine.find((l) => l.id === "rest1")!.ended).toBeUndefined();
+    // Each has a place of its own by the door, apart from the resting lead's.
+    const door = doorOf(of(all, "building")[0]);
+    const resting = mine.filter((l) => l.pose === "rest");
+    for (const [i, a] of resting.entries()) {
+      expect(dist(a.at, door), `${a.id} by its door`).toBeLessThan(2.5);
+      for (const b of resting.slice(0, i)) expect(dist(a.at, b.at), `${a.id} clear of ${b.id}`).toBeGreaterThan(0.49);
+    }
+    // Another house's ended session stands at its own door.
+    const other = of(all, "lead").find((l) => l.id === "b-old")!;
+    expect(other.cwd).toBe("/work/beta");
+    expect(dist(other.at, doorOf(of(all, "building")[1]))).toBeLessThan(2.5);
+  });
+
+  test("a_house_with_ended_sessions_places_its_leads_as_one_without_and_the_ended_are_never_in_the_line_or_the_urgency_list", async () => {
+    const leads = () => [lead("rest1", needs(3, { needs: "turn ended" })), lead("ask", needs(4)), lead("stuck", needs(5, { needs: "stuck", reason: "loop" }))];
+    const without = town([house("alpha", leads())]);
+    const withEnded = town([{ ...house("alpha", leads()), ended: [{ sessionId: "n1", name: "n1", cwd: "/work/alpha", endedAt: 9 }] }]);
+    const [before, after] = [place(without), place(withEnded)];
+    expect(after.filter((p) => !("ended" in p && p.ended))).toEqual(before);
+    // It is no lead: the urgency list, and so the line, the flag and the sign, never hold it.
+    expect(urgencyList(withEnded, 1_000_000).map((e) => e.key)).toEqual(urgencyList(without, 1_000_000).map((e) => e.key));
+    const n1 = of(after, "lead").find((l) => l.id === "n1")!;
+    expect(n1.line).toBeUndefined();
+    expect(n1.sign).toBeNull();
+  });
+
   test("at_every_house_whichever_way_it_faces_the_stuck_sit_on_its_doorstep_a_resting_lead_stands_by_its_door_and_the_working_are_inside_at_it", async () => {
     // Six houses, so the lots that face east (4 and 5) are among them, and "its own" door is told apart from the others'.
     const all = place(town(Array.from({ length: 6 }, (_, i) => house(`p${i}`, [
@@ -175,19 +213,23 @@ describe("layout", () => {
   });
 
   test("every_place_outside_a_house_is_dry_clear_of_the_line_and_the_houses_and_on_its_own_lot_for_every_lot_of_the_ring", async () => {
-    // The ring's twelve lots, each with more stuck and resting folk than its doorway's first places hold, and a handled fire,
-    // so its thrower stands out too.
+    // The ring's twelve lots, each with more stuck and resting folk than its doorway's first places hold, three ended sessions
+    // and a handled fire, so its thrower stands out too.
     const handled = { parcels: [parcel(1, "red")], parcelsAt: 999_000 };
-    const houses = Array.from({ length: 12 }, (_, i) => houseOf(`p${i}`, [
-      lead(`work${i}`),
-      ...Array.from({ length: 7 }, (_, k) => lead(`rest${i}-${k}`, needs(10 + k, { needs: "turn ended" }))),
-      lead(`s${i}`, needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: 8 }, (_, k) => char(`s${i}-${k}`, needs(31 + k, { needs: "stuck", reason: "x" })))),
-    ], handled));
+    const houses = Array.from({ length: 12 }, (_, i) => ({
+      ...houseOf(`p${i}`, [
+        lead(`work${i}`),
+        ...Array.from({ length: 7 }, (_, k) => lead(`rest${i}-${k}`, needs(10 + k, { needs: "turn ended" }))),
+        lead(`s${i}`, needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: 8 }, (_, k) => char(`s${i}-${k}`, needs(31 + k, { needs: "stuck", reason: "x" })))),
+      ], handled),
+      ended: [1, 2, 3].map((k) => ({ sessionId: `e${i}-${k}`, name: `e${i}-${k}`, cwd: `/work/p${i}`, endedAt: 10 * k })),
+    }));
     const all = layout(town(houses, { listedAt: 1_000_000 }), [], 1_000_000, false);
     const buildings = of(all, "building");
     expect(buildings.map((b) => b.fire)).toEqual(Array(12).fill("handled"));
     const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
     expect(outside.filter((f) => f.pose === "bucket")).toHaveLength(12);
+    // A door full of the living draws no ended session.
     expect(outside).toHaveLength(12 * (1 + 7 + 9));
     for (const f of outside) {
       const [own, next] = [...buildings].sort((p, q) => dist(f.at, p.at) - dist(f.at, q.at));
@@ -218,6 +260,32 @@ describe("layout", () => {
     const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
     expect(outside).toHaveLength(12 * 12);
     for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(0.5 - 1e-9);
+  });
+
+  test("ended_figures_join_the_resting_and_the_rest_outside_a_house_stand_at_least_0_5_apart_at_every_lot_of_the_ring", async () => {
+    // Catches ended sessions placed on top of the resting leads: two resting and three ended at one door, then the fullest door
+    // (five stuck, six resting, a thrower, three ended: none of them has room), at every lot of the ring and for every house variant.
+    const gone = (id: string, endedAt: number) => ({ sessionId: id, name: id, cwd: "/work/p", endedAt });
+    const handled = { parcels: [parcel(1, "red")], parcelsAt: 999_000 };
+    const ring = (rest: number, stuck: number, fire: boolean) => Array.from({ length: 12 }, (_, i) => ({
+      ...houseOf(`p${i}`, [
+        lead(`work${i}`),
+        ...Array.from({ length: rest }, (_, k) => lead(`rest${i}-${k}`, needs(10 + k, { needs: "turn ended" }))),
+        ...(stuck ? [lead(`s${i}`, needs(30, { needs: "stuck", reason: "x" }), Array.from({ length: stuck - 1 }, (_, k) => char(`s${i}-${k}`, needs(31 + k, { needs: "stuck", reason: "x" }))))] : []),
+      ], fire ? handled : {}),
+      ended: [gone(`e${i}-1`, 30), gone(`e${i}-2`, 20), gone(`e${i}-3`, 10)],
+    }));
+    for (const [rest, stuck, fire, count] of [[2, 0, false, 5], [5, 2, false, 10], [6, 5, true, 12]] as const) {
+      const all = layout(town(ring(rest, stuck, fire), { listedAt: 1_000_000 }), [], 1_000_000, false);
+      const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
+      expect(outside).toHaveLength(12 * count);
+      for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(0.5 - 1e-9);
+    }
+    // At a door of two resting and three ended the ended read as a row of their own: 0.75 from each other and from the resting.
+    const light = layout(town(ring(2, 0, false), { listedAt: 1_000_000 }), [], 1_000_000, false);
+    const door = [...of(light, "lead")].filter((f) => f.pose === "rest" && f.cwd === "/work/p0");
+    expect(door).toHaveLength(5);
+    for (const [i, f] of door.entries()) for (const g of door.slice(i + 1)) if (f.ended || g.ended) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(0.75 - 1e-9);
   });
 
   test("past_the_doorways_places_a_crowd_stands_again_a_little_off_never_on_the_same_spot", async () => {

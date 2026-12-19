@@ -123,6 +123,8 @@ leaves it and the session keeps running; `/exit` doesn't leave, it opens Claude'
 the size of the terminal that opened or was resized last, so resize yours if it gets too narrow, and close the
 panel and open it again if the one in Funtown looks wrong.
 
+A session you began in your own terminal and want to go on here: type `/exit` in its terminal. Its character stays by its house's door, greyed, for 12 hours, and its panel then has a box for your next message and a Continue here button (not `/bg`, which would give it a new id).
+
 If `claude` in your shell is something else (a function or alias that refuses to run, say), put the command's name,
 one word, in `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME` names another file). Funtown reads it each time the
 page loads and never runs it; anything but one word of letters, digits, `_`, `.` and `-` is logged and ignored.

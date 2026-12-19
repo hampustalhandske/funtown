@@ -125,12 +125,17 @@ export class FakeClaude {
   }
   /** Empties the list and the `--bg` and `stop` records and clears every failure switch. */
   reset(): this {
-    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "version-fail", "bg-fail", "bg-unlisted", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
+    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "list-queue.json", "version-fail", "bg-fail", "bg-unlisted", "bg-first", "bg-delay", "resume-copy", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
     return this.list([]);
   }
   /** Sets what `agents --json` prints. */
   list(sessions: Listed[]): this {
     this.put("list.json", JSON.stringify(sessions));
+    return this;
+  }
+  /** Makes the next `agents --json` calls print `lists` one per call (a null one fails), then the last list from then on. */
+  queueLists(...lists: (Listed[] | null)[]): this {
+    this.put("list-queue.json", JSON.stringify(lists));
     return this;
   }
   /** Sets the exact text `agents --json` prints. */
@@ -168,6 +173,27 @@ export class FakeClaude {
   failBg(on = true, stderr = "bg failed\n"): this {
     this.flag("bg-fail", on);
     if (on) this.put("bg-fail", stderr);
+    return this;
+  }
+  /**
+   * Makes `--resume <id> --bg` start a copy under a new id, as Claude does while the session is open elsewhere, printing
+   * `stderr` (`{old}` and `{new}` replaced by the two short ids); null turns it off.
+   */
+  copyResume(stderr: string | null = "note: session {old} is open in another Claude Code process, so this started a copy as {new}. The original conversation is unchanged.\n"): this {
+    this.flag("resume-copy", stderr !== null);
+    if (stderr !== null) this.put("resume-copy", stderr);
+    return this;
+  }
+  /** Makes `--bg` print `text` on stdout before its id; null turns it off. */
+  bgFirst(text: string | null): this {
+    this.flag("bg-first", text !== null);
+    if (text !== null) this.put("bg-first", text);
+    return this;
+  }
+  /** Makes `--bg` wait `ms` after listing its session before it prints its id (0 turns it off). */
+  delayBg(ms: number): this {
+    this.flag("bg-delay", ms > 0);
+    if (ms > 0) this.put("bg-delay", String(ms));
     return this;
   }
   /** Makes `stop` fail without removing anything. */
@@ -221,7 +247,7 @@ export class FakeClaude {
     this.flag("attach-modes", on);
     return this;
   }
-  /** The `--bg` calls so far: cwd, argv, the names of the Claude and AI_AGENT variables each saw and its TERM_PROGRAM. */
+  /** The `--bg` calls so far (`--resume <id> --bg` too): cwd, argv, the names of the Claude and AI_AGENT variables each saw and its TERM_PROGRAM. */
   started(): { cwd: string; argv: string[]; env: string[]; termProgram?: string }[] {
     const f = join(this.dir, "started.json");
     return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : [];

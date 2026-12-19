@@ -81,15 +81,24 @@ const reasonOf = (err: unknown): string => {
   return typeof code === "number" ? `claude exited with code ${code}` : `claude failed (${code})`;
 };
 
+/** A `claude` call's failure: its reason (`reasonOf`) and whether the call was killed at its time limit, so it may have done its work anyway. */
+export class ClaudeError extends Error {
+  readonly timedOut: boolean;
+  constructor(message: string, timedOut: boolean) {
+    super(message);
+    this.timedOut = timedOut;
+  }
+}
+
 /**
- * Runs `claude` with `args` (never through a shell) and gives its stdout; kills it after `timeout` ms. Rejects with
- * `reasonOf` alone.
+ * Runs `claude` with `args` (never through a shell) and gives its stdout and stderr; kills it after `timeout` ms. Rejects
+ * with a `ClaudeError`.
  */
-async function run(claude: string, args: string[], cwd?: string, timeout = 30_000): Promise<string> {
+async function run(claude: string, args: string[], cwd?: string, timeout = 30_000): Promise<{ stdout: string; stderr: string }> {
   try {
-    return (await execFileAsync(claude, args, { env: claudeEnv(), cwd, timeout })).stdout;
+    return await execFileAsync(claude, args, { env: claudeEnv(), cwd, timeout });
   } catch (err) {
-    throw new Error(reasonOf(err));
+    throw new ClaudeError(reasonOf(err), (err as { killed?: boolean }).killed === true);
   }
 }
 
@@ -108,7 +117,7 @@ export async function checkVersion(claude: string): Promise<Town["claude"]> {
   let reason: string;
   let version: string | null = null;
   try {
-    version = /^(\d+\.\d+\.\d+)/.exec((await run(claude, ["--version"])).trim())?.[1] ?? null;
+    version = /^(\d+\.\d+\.\d+)/.exec((await run(claude, ["--version"])).stdout.trim())?.[1] ?? null;
     if (version && !older(version, MIN_VERSION)) return { version, problems: [] };
     reason = version ? `Claude Code ${version} is older than ${MIN_VERSION}` : "`claude --version` printed no version";
   } catch (err) {
@@ -119,7 +128,7 @@ export async function checkVersion(claude: string): Promise<Town["claude"]> {
 
 /** The sessions `claude agents --json` lists; rejects when the call fails or its output isn't a list of sessions. */
 export async function listAgents(claude: string): Promise<Listed[]> {
-  const list: unknown = JSON.parse(await run(claude, ["agents", "--json"]));
+  const list: unknown = JSON.parse((await run(claude, ["agents", "--json"])).stdout);
   const valid = (s: Partial<Listed> | null) => typeof s?.sessionId === "string" && typeof s.cwd === "string";
   if (!Array.isArray(list) || !list.every(valid)) throw new Error("output is not a list of sessions");
   return list;
@@ -146,10 +155,31 @@ export async function startBackground(
   if (model) args.push("--model", model);
   if (Object.keys(withEnv).length > 0) args.push("--settings", JSON.stringify(withEnv));
   if (as.prompt !== undefined) args.push(as.prompt);
-  const out = await run(claude, args, cwd, ms);
-  const id = /\b[0-9a-f]{8}\b/.exec(out)?.[0];
-  if (!id) throw new Error(`claude --bg printed no session id: ${out.trim()}`);
-  return id;
+  return (await runBackground(claude, args, cwd, ms)).id;
+}
+
+/**
+ * Runs a `claude --bg` call with `args` in `cwd` for at most `ms` and gives the short id it printed, the first match of
+ * `idIn`'s group 1 (by default any word of 8 hex digits), and its stderr.
+ */
+async function runBackground(claude: string, args: string[], cwd: string, ms: number, idIn = /\b([0-9a-f]{8})\b/): Promise<{ id: string; stderr: string }> {
+  const { stdout, stderr } = await run(claude, args, cwd, ms);
+  const id = idIn.exec(stdout)?.[1];
+  if (!id) throw new Error(`claude --bg printed no session id: ${stdout.trim()}`);
+  return { id, stderr };
+}
+
+/**
+ * Continues the session `sessionId` in the background in `cwd` with `message` as its next prompt, the last argument, one
+ * word: `claude --resume <id> --bg` with a lead's settings (see `leadSettings`) and no model, so it goes on with what
+ * Claude resumes it on. Gives the short id of its `backgrounded · <id>` line, which is the session id's first 8 characters
+ * unless Claude started a copy, and the `note:` line of its stderr when it printed one. The call may take `ms`; rejects
+ * with the reason (a `ClaudeError` when `claude` itself failed).
+ */
+export async function resumeBackground(claude: string, cwd: string, sessionId: string, statusLine: string[], message: string, ms: number) {
+  const args = ["--resume", sessionId, "--bg", "--settings", JSON.stringify(leadSettings(statusLine)), message];
+  const { id, stderr } = await runBackground(claude, args, cwd, ms, /backgrounded · ([0-9a-f]{8})\b/);
+  return { id, note: stderr.split("\n").map((l) => l.trim()).find((l) => l.startsWith("note:")) };
 }
 
 /** Runs `claude stop` on the background session with this short id; rejects with the reason. */

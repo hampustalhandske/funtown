@@ -153,7 +153,11 @@ export type House = {
   added?: boolean;
   /** True once a session has been listed here since the server started. */
   seen?: boolean;
+  /** Its terminal sessions that left the list less than 12 h ago (see `EndedSessions`), newest first; absent when none. */
+  ended?: EndedSession[];
 };
+/** A terminal session that left the list: its name as shown, its own folder, when the list first lacked it (server clock, ms) and its newest letter's `at`. */
+export type EndedSession = { sessionId: string; name: string; cwd: string; endedAt: number; letter?: number };
 /** How much a decision can cost if it goes wrong; `unstated` is shown as "not stated". */
 export type Level = "low" | "medium" | "high" | "unstated";
 /** A card's severity: where the level came from (`rule` Funtown's permission rule, `agent` a header word or a plan's "How serious" line, `kind` a plan's default) and why, in one line. */

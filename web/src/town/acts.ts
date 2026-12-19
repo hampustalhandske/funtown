@@ -46,10 +46,10 @@ const ON_GROUND: Prop[] = ["bench", "crate"];
 /**
  * What `act` holds or works at, with the Queen's note when she has one for it: on the slip a folk holds, or on the parcel it
  * carries. With `laid` its slip lies on the table (see `atTable`), out of its paws, and her note with it. A `seated` folk
- * works at its station's furniture, so it has none of the props that stand on the ground.
+ * works at its station's furniture, so it has none of the props that stand on the ground. An `ended` session rests with no letter.
  */
-export function propsFor(act: Act, note: boolean, laid = false, seated = false): Prop[] {
-  const props = PROPS[act].filter((p) => !(laid && p === "slip") && !(seated && ON_GROUND.includes(p)));
+export function propsFor(act: Act, note: boolean, { laid = false, seated = false, ended = false }: { laid?: boolean; seated?: boolean; ended?: boolean } = {}): Prop[] {
+  const props = PROPS[act].filter((p) => !(laid && p === "slip") && !(seated && ON_GROUND.includes(p)) && !(ended && p === "letter"));
   return note && props.includes("slip") ? [...props, "note"] : note && props.includes("parcel") ? [...props, "parcel-note"] : props;
 }
 

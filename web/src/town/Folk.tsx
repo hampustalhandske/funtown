@@ -174,16 +174,18 @@ type AnimalProps = {
   held?: ReactNode;
   /** How high the stool it sits on is, in world units: it sits there working its act with its arms, without what stands on the ground. */
   seat?: number;
+  /** Every colour of it faded toward grey: an ended session. */
+  faded?: boolean;
 };
 
 /** One of the animal folk in `costume` (the lead's clothes in `colour`) acting `act`, at its parent's place; drawn by the layer. */
-export function Animal({ costume, colour, act, seed, note = false, laid = false, held, seat = 0 }: AnimalProps) {
+export function Animal({ costume, colour, act, seed, note = false, laid = false, held, seat = 0, faded = false }: AnimalProps) {
   const { animal, hat, clothes } = costume;
   // The clothes come as a fresh list with each layout, so the rig is rebuilt only when what they name changes.
   const wear = clothes.join();
   const rig = useMemo(
-    () => rigOf({ animal, hat, clothes: wear === "" ? [] : (wear.split(",") as Costume["clothes"]) }, colour, seed, propsFor(act, note, laid, seat > 0)),
-    [animal, hat, wear, colour, seed, act, note, laid, seat],
+    () => rigOf({ animal, hat, clothes: wear === "" ? [] : (wear.split(",") as Costume["clothes"]) }, colour, seed, propsFor(act, note, { laid, seated: seat > 0, ended: faded }), faded),
+    [animal, hat, wear, colour, seed, act, note, laid, seat, faded],
   );
   const [group, hand] = useEntry(rig, act, (seed % 1000) / 100, held !== undefined, seat);
   return (
