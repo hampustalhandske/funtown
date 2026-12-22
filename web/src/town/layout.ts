@@ -1,5 +1,6 @@
 import type { Character, EndedSession, House, Parcel, Town } from "../../../server/types.ts";
 import { colourFor } from "./kit/palette.ts";
+import { hatWidth } from "./rig.ts";
 import { costumeOf, type Costume } from "./folk.ts";
 import type { InPlaced } from "./interior.ts";
 import { CASTLE_TURN } from "./hill.ts";
@@ -75,29 +76,47 @@ const inFront = (lot: Pick<Lot, "at" | "facing">, across: number, forward: numbe
 };
 
 /**
+ * How far apart two figures outside a house stand: the captain's cap, the lead's hat, as wide across as `hatWidth` measures it
+ * from the hat's own parts, and 0.05 more, so no two hats touch. A change to the cap changes this, never a typed number.
+ */
+export const DOOR_SPACING = hatWidth(costumeOf(undefined, true).hat) + 0.05;
+/** How far in front of the door the strip's two lines are: `NEAR` by the wall, `FAR` out in front. */
+const [NEAR, FAR] = [0.25, 0.85];
+/** How far along the strip a place is from the nearest on the other line, so that the two are `DOOR_SPACING` apart. */
+const ALONG = Math.sqrt(DOOR_SPACING ** 2 - (FAR - NEAR) ** 2);
+/** The across of the strip's place out in front of the door, which the others are laid out from. */
+const FRONT = 0.25;
+/** A place of the strip, `along` its length from the one in front of the door and on the line `forward`, in the house's frame. */
+const strip = (along: number, forward: number): [number, number] => [DOOR.across + FRONT + along, DOOR.forward + forward];
+
+/**
  * The places outside a house, in its frame (across, forward; see `houseToWorld`), all within the strip of ground in front of the
- * door that is dry and on its own lot at every lot of the ring. Its stuck sit on the step: one left of the door, one out in
- * front of it. Its resting leads stand right of the door, three side by side. The thrower of a handled fire, and the stuck and
- * resting the step and the porch have no room for, take the places of the `rows` in turn: the second row out in front first,
- * then the ends of the first. The ended sessions of the house stand last, each in the place of the strip (the porch, the step and the
- * first round of the rows) farthest from everyone already outside, and only where that is at least 0.5 from all of them: a full door
- * draws none. Every other place is at least 0.5 from every other, which makes room for five stuck, six resting and a
- * thrower at once, the most the strip holds at that spacing (it is about 3.8 wide by the door and 2 wide out in front, where
- * the next lot, the shore or the line comes near at some lot of the ring). A larger crowd stands in the rows again, each round
- * a little off along the row's own `again` (`again`). Its parcels lie left of the door. Everything that works is inside, at the
- * door.
+ * door that is dry and on its own lot at every lot of the ring: about 3.7 wide and 0.7 deep, so its places zigzag between its two
+ * lines, `ALONG` further along from each to the next, which keeps every two at least `DOOR_SPACING` apart. The strip holds six,
+ * the first places, and each figure takes the first free one of its own order: the stuck the one left of the door and the one in
+ * front of it first, the resting the three side by side by the wall first. The thrower of a handled fire takes `thrower`. Past
+ * those six, whoever is outside stands in the `rows`, each between the first places and in turn, then again from the first, each
+ * round a little off along the row's own `again`, so a crowd overlaps only past six. The ended sessions of the house stand last,
+ * each in the place of the strip or of the first round of the rows farthest from everyone already outside, and only where that is
+ * at least `DOOR_SPACING` from all of them: a full door draws none. Its parcels lie left of the door. Everything that works is
+ * inside, at the door.
  */
 const DOORWAY = {
-  stuck: [[DOOR.across - 0.45, DOOR.forward + 0.25], [DOOR.across, DOOR.forward + 0.88]],
-  rest: { across: DOOR.across + 0.45, forward: DOOR.forward + 0.3, step: 0.5, room: 3 },
+  places: [
+    strip(-ALONG, NEAR), strip(ALONG, NEAR), strip(3 * ALONG, NEAR), // the porch: three side by side by the wall, the first left of the door
+    strip(-ALONG - DOOR_SPACING, NEAR), strip(0, FAR), strip(2 * ALONG, FAR), // the one beyond the porch, the one in front of the door, the one out beside it
+  ],
+  stuck: [4, 0, 3, 5, 1, 2],
+  rest: [0, 1, 2, 5, 3, 4],
+  thrower: 5,
   rows: [
-    { at: [DOOR.across + 1.0, DOOR.forward + 0.88], again: [-0.4, 0] },
-    { at: [DOOR.across + 0.5, DOOR.forward + 0.88], again: [-0.4, 0] },
-    { at: [DOOR.across + 1.5, DOOR.forward + 0.88], again: [-0.4, 0] },
-    { at: [DOOR.across + 2.0, DOOR.forward + 0.88], again: [-0.4, 0] },
-    { at: [DOOR.across + 1.95, DOOR.forward + 0.3], again: [-0.4, 0] },
-    { at: [DOOR.across - 0.92, DOOR.forward + 0.44], again: [0.4, 0] },
-    { at: [DOOR.across + 2.4, DOOR.forward + 0.04], again: [-0.28, 0.28] },
+    { at: strip(ALONG, FAR), again: [-0.4, 0] },
+    { at: strip(2 * ALONG, NEAR), again: [0.4, 0] },
+    { at: strip(0, NEAR), again: [-0.4, 0] },
+    { at: strip(-ALONG - DOOR_SPACING / 2, NEAR), again: [-0.4, 0] },
+    { at: strip(0.95, 0.55), again: [0.4, 0] },
+    { at: strip(-0.75, 0.55), again: [0.4, 0] },
+    { at: strip(1.75, 0.55), again: [-0.4, 0] },
   ],
   parcel: { across: DOOR.across - 1.0, forward: DOOR.forward - 0.1, step: 0.55 },
 } as const;
@@ -115,28 +134,19 @@ const again = (k: number): [number, number] => {
 
 /** How many ended sessions a house's door shows: the newest. */
 const ENDED_SHOWN = 3;
-/** The least distance between two figures outside a house. */
-const APART = 0.5;
 
 /**
  * Where an ended session of `lot`'s house stands among `outside`, those already standing outside it: of every place the doorway
- * has once, the one farthest from the nearest of them (the first on a tie), and only when that is at least `APART` from all of them.
+ * has once, the one farthest from the nearest of them (the first on a tie), and only when that is at least `DOOR_SPACING` from all of them.
  * Null when the door has no such place left.
  */
 const endedPlace = (lot: Pick<Lot, "at" | "facing">, outside: Spot[]): Spot | null => {
-  const { stuck, rest, rows } = DOORWAY;
-  const places = [
-    ...Array.from({ length: rest.room }, (_, k) => porch(lot, k)),
-    ...stuck.map(([across, forward]) => inFront(lot, across, forward)),
-    ...rows.map(({ at }) => inFront(lot, ...at)),
-  ];
+  const places = [...DOORWAY.places, ...DOORWAY.rows.map(({ at }) => at)].map(([across, forward]) => inFront(lot, across, forward));
   const room = (p: Spot) => Math.min(Infinity, ...outside.map((o) => Math.hypot(p.x - o.x, p.z - o.z)));
   const best = places.reduce((a, p) => (room(p) > room(a) ? p : a));
-  return room(best) >= APART - 1e-9 ? best : null;
+  return room(best) >= DOOR_SPACING - 1e-9 ? best : null;
 };
 
-/** The k-th resting lead by a house's door: three right of the door, side by side, the first close by. */
-const porch = (lot: Pick<Lot, "at" | "facing">, k: number) => inFront(lot, DOORWAY.rest.across + DOORWAY.rest.step * k, DOORWAY.rest.forward);
 /** The k-th parcel at a house's door: three in a row left of it, the rest in rows in front of them. */
 const doorstep = (lot: Lot, k: number) => {
   const { across, forward, step } = DOORWAY.parcel;
@@ -177,18 +187,23 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
    */
   const settle = (house: House, i: number | "yard", leads: House["leads"], colour: string, asLeads: boolean, ended: EndedSession[] = []) => {
     const lot = i === "yard" ? { at: YARD_AT, facing: CASTLE_TURN } : lots[i];
-    // A handled fire takes one thrower, the house's first working lead, who takes the rows' first place.
+    // A handled fire takes one thrower, the house's first working lead, who takes the strip's place for it.
     const handled = i !== "yard" && fireOf(house, now, loud) === "handled" && asLeads && leads.some((l) => l.stage === "working");
     let thrower = handled;
     const first = placed.length;
-    // How many are placed in the yard, on the porch, on the step, and in the rows, which take whoever the porch and the step have no room for.
-    const count = { yard: 0, rest: 0, stuck: 0, row: handled ? 1 : 0 };
-    const row = () => again(count.row++);
+    // How many are placed in the yard and in the rows, and which of the strip's first places are taken: the rows take whoever the strip has no room for.
+    const count = { yard: 0, row: 0 };
+    const taken = new Set<number>(handled ? [DOORWAY.thrower] : []);
+    const firstFree = (order: readonly number[]): Spot => {
+      const free = order.find((k) => !taken.has(k));
+      if (free !== undefined) taken.add(free);
+      return inFront(lot, ...(free === undefined ? again(count.row++) : DOORWAY.places[free]));
+    };
     const spotOf = (pose: FolkPose): Spot => {
       if (i === "yard") return yardSpot(count.yard++);
-      if (pose === "bucket") return inFront(lot, ...DOORWAY.rows[0].at);
-      if (pose === "stuck") return inFront(lot, ...(count.stuck < DOORWAY.stuck.length ? DOORWAY.stuck[count.stuck++] : row()));
-      if (pose === "rest") return count.rest < DOORWAY.rest.room ? porch(lot, count.rest++) : inFront(lot, ...row());
+      if (pose === "bucket") return inFront(lot, ...DOORWAY.places[DOORWAY.thrower]);
+      if (pose === "stuck") return firstFree(DOORWAY.stuck);
+      if (pose === "rest") return firstFree(DOORWAY.rest);
       return doorOf(lot);
     };
     const put = (kind: "lead" | "hat", c: Character, lead: string, terminalOnly: boolean) => {

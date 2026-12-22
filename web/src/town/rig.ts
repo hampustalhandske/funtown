@@ -1,8 +1,8 @@
-import { Color, Euler, Quaternion, Vector3 } from "three";
+import { Box3, Color, Euler, Quaternion, Vector3 } from "three";
 import { GOLD, shade } from "./colours.ts";
-import type { Animal, Clothing, Costume } from "./folk.ts";
+import type { Animal, Clothing, Costume, FolkHat } from "./folk.ts";
 import { hatParts, propParts, type Prop } from "./folk-dress.ts";
-import { FOLK_SCALE, RigBuilder, type Joint, type Rig } from "./folk-parts.ts";
+import { FOLK_SCALE, geometryOf, RigBuilder, type Joint, type Rig } from "./folk-parts.ts";
 import { rng } from "./noise.ts";
 
 /** Each animal's build: body, head and leg sizes, its fur (a cat's is picked by its seed) and its belly. */
@@ -163,4 +163,18 @@ export function hatRig(hat: Costume["hat"], colour: string): Rig {
   for (const p of b.parts) p.joint = "root";
   const joints: Record<Joint, Vector3> = { root: origin, head: origin, armL: origin, armR: origin, legL: origin, legR: origin };
   return { parts: b.parts, joints, hands: { L: origin, R: origin }, sitDrop: 0 };
+}
+
+/**
+ * How wide `hat` is across the ground in the town's units: the widest of its parts, taken from the hat's own part shapes at the
+ * folk's scale, so a change to the hat changes this.
+ */
+export function hatWidth(hat: FolkHat): number {
+  const box = new Box3();
+  for (const part of hatRig(hat, "#ffffff").parts) {
+    const geometry = geometryOf(part.kind);
+    if (geometry.boundingBox === null) geometry.computeBoundingBox();
+    box.union(geometry.boundingBox!.clone().applyMatrix4(part.local));
+  }
+  return Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * FOLK_SCALE;
 }
