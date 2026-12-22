@@ -953,6 +953,27 @@ describe("the steward's word on a card", () => {
     expect(text).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f]/);
   });
 
+  it.each([
+    ["with_a_task_says_what_it_was_sent_to_do_after_the_who_line", true],
+    ["without_a_task_has_no_sent_to_line", false],
+  ])("a_subagents_brief_%s", async (_, withTask) => {
+    const p = paths();
+    const { fake } = reused(p, []);
+    const s = await startSteward(p, fake);
+    await townWhere(s.url, (t) => houseAt(t, p.project)?.leads.length === 1);
+    const agent = { agent_id: "w1", agent_type: "general-purpose" };
+    if (withTask) {
+      await post(s.url, ev("PostToolUse", { cwd: p.project, tool_name: "Agent", tool_input: { subagent_type: "general-purpose", description: "Research usage lag", prompt: "secret prompt" }, tool_response: { agentId: "w1" } }));
+    }
+    await post(s.url, ev("SubagentStart", { cwd: p.project, ...agent }));
+    const card = await cardFrom(s, p, { ...bash(p), ...agent });
+    expect(await askWord(s, card.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
+    const [text] = pastes(fake.attachInput(SHORT));
+    expect(text).toContain(`Who: general-purpose-1 (general-purpose), a subagent of alpha, in the project app (${p.project})\n${withTask ? "Sent to: Research usage lag\n" : ""}Kind: permission`);
+    expect(text).not.toContain("secret prompt");
+  });
+
   it("a_plans_brief_names_approve_as_the_agents_pick_as_the_card_does", async () => {
     // Breaks if the brief she reads says the plan has no pick while the card's ribbon is on Approve.
     const p = paths();

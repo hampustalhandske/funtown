@@ -199,15 +199,17 @@ A worker's task
 
 ### 4. A worker's task (ticket 4)
 
-- **Source.** The lead's `PreToolUse` on `Agent`: `tool_input.description`, `subagent_type` and an optional `model`.
-  Its `PostToolUse`: `tool_response.agentId`, equal to SubagentStart's `agent_id`.
-- **Join.** The town keeps each session's Agent calls not joined yet (tool use id, type, description, model). At
-  SubagentStart, the subagent takes the oldest unjoined call of the same session whose `subagent_type` equals its
-  `agent_type` (a background agent's PostToolUse comes at launch, a foreground one's only at its end, so the order
-  join is what shows the task while it works). The call's PostToolUse corrects it: the subagent with that `agentId`
-  gets that call's task, and one that had taken it by order takes the call the corrected one held. A PostToolUse that
-  comes before its SubagentStart joins the call to that `agentId` ahead. A ghost agent never takes a call. Unjoined
-  calls are dropped after `unlistedMs`, and with their session.
+- **Source.** The lead's `PostToolUse` on `Agent`: `tool_input.description` and an optional `model`, and
+  `tool_response.agentId`, equal to SubagentStart's `agent_id`.
+- **Join.** The PostToolUse join alone, because of first test 4: SubagentStarts came reversed against their
+  PreToolUses in 4 of 6 rounds, so an order join would put the wrong task on most pairs, while every call's
+  PostToolUse came within 6 ms of the SubagentStarts with its `agentId`. The subagent that `agentId` names gets that
+  call's task, the panel showing it from then on. A PostToolUse that comes before its SubagentStart is kept for that
+  `agentId` and joins when the subagent is first heard; one whose subagent isn't heard within `unlistedMs` is
+  dropped, and with its session. The join comes before the stale check, so two calls' PostToolUses arriving in either
+  order both join. A ghost agent never takes a call. Every call in the first tests came back `async_launched`; a
+  foreground agent (not seen in this version) would show its task only at its end. Until then, no task: it shows as
+  today.
 - **State.** A subagent's `task?: { description, model? }`: the description as written, cut at 80 characters with an
   ellipsis (as the phase file's text is cut), never the prompt; `model` only when the call names one, as written.
 - **Page.**
@@ -220,7 +222,7 @@ A worker's task
   - With no `task`, everything shows as today.
 - **The Queen's brief** adds "Sent to: <description>" after its Who line on a subagent's card.
 - The town shows no words (unchanged).
-- Beaten: the PostToolUse join alone (comes only at a foreground agent's end); showing the prompt (long, may hold
+- Beaten: the join by order at SubagentStart (first test 4: the order is not kept); showing the prompt (long, may hold
   anything); a model guessed from the agent definition (Funtown doesn't read Claude's folder).
 
 ### 5. ADRs, contracts and words on this branch
@@ -252,7 +254,8 @@ session, and only to this Mac.
 4. Take A for her mark; her picks read from `Q<n>:` lines with exact matching; her ribbon never chooses a tile.
 5. No mark on permissions.
 6. Plain sentences written by the server, the failed reply shown.
-7. The worker join by order at SubagentStart, corrected by `agentId`; the description as written, cut at 80.
+7. The worker join by order at SubagentStart, corrected by `agentId`; the description as written, cut at 80. Changed
+   by first test 4: the PostToolUse join alone.
 8. Door spacing from the rig's widest hat.
 9. The stale house phase file left to specs 2 and the workflow; the 5-minute age chip left out.
 
@@ -262,7 +265,7 @@ session, and only to this Mac.
 2. The missing parts of an incomplete reply named in plain words, joined (08 gave "left out her pick (or why, or what
    to check first)").
 3. A worker's model line names the lead's Agents on model when it has one, since Agents on forces every agent's model.
-4. A PostToolUse that arrives before its SubagentStart joins ahead; the corrected join swaps calls.
+4. A PostToolUse that arrives before its SubagentStart joins ahead.
 5. First test 6 below (the same `resets_at` across sessions), since the numbers rule compares resets.
 6. The Map's status line and `usage.ts` lines in CLAUDE.md change with the Event line, since they name the count rule.
 
@@ -290,9 +293,10 @@ session, and only to this Mac.
   - Usage: posts of an unlisted session move `stats.usage`; a restart, then one post: it moves.
   - Word: each failure gives its plain `reason`; an incomplete reply keeps its `letter`; a ready word carries `picks`;
     the error log keeps the technical reason.
-  - Task: two Agent PreToolUses of one type, two SubagentStarts: each subagent's `task` in order; PostToolUses in the
-    other order swap them; a PostToolUse before its SubagentStart; a ghost agent takes none; a call with no `model`;
-    a long description cut at 80; unjoined calls dropped after `unlistedMs`.
+  - Task: two Agent calls of one type whose SubagentStarts come in the other order: each subagent's `task` is the
+    call its PostToolUse names; a PostToolUse before its SubagentStart; one stamped before the lead's last event; a
+    ghost agent takes none; a call with no `model`; a long description cut at 80; a PostToolUse whose subagent never
+    starts dropped after `unlistedMs`.
 - **Seam 4, the pages** (Playwright; prior art `tests/e2e/queen.spec.ts`, `tests/e2e/cards.spec.ts`,
   `tests/e2e/panel.spec.ts`, `tests/e2e/workview` rows in `phase-list.spec.ts`), only what the others can't catch:
   - a three-question card with a ready word: the purple ribbons on the named tiles, both ribbons on an agreed tile,

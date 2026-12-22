@@ -16,6 +16,8 @@ export type HookEvent = {
   tool_name?: string;
   tool_input?: Record<string, unknown>;
   tool_use_id?: string;
+  /** On a PostToolUse: what the tool gave back; an Agent call's carries the started subagent's `agentId`. */
+  tool_response?: unknown;
   /** On a PermissionRequest: the rules Claude Code offers to always allow, as sent. */
   permission_suggestions?: unknown;
   /** The session's permission mode ("plan", "default", ...); on most events but not SessionStart or SubagentStart. */
@@ -46,6 +48,23 @@ function runningAgents(tasks: HookEvent["background_tasks"], except?: string): n
 /** The ids of a hook event's `background_tasks` that are subagents still running or pending. */
 function runningIds(tasks: HookEvent["background_tasks"]): Set<string> {
   return new Set((tasks ?? []).filter((t) => t.type === "subagent" && (t.status === "running" || t.status === "pending")).map((t) => t.id));
+}
+
+/** The longest task description a subagent shows. */
+const MAX_TASK = 80;
+
+/**
+ * The subagent an Agent call's PostToolUse names (`tool_response.agentId`) and the task that call gives it (its
+ * description cut at MAX_TASK, its `model` only when named), or undefined for any other event or one without both.
+ */
+function launchedTask(event: HookEvent): { agentId: string; task: NonNullable<Character["task"]> } | undefined {
+  if (event.hook_event_name !== "PostToolUse" || event.tool_name !== "Agent") return undefined;
+  const response = event.tool_response;
+  const agentId = typeof response === "object" && response !== null ? (response as Record<string, unknown>).agentId : undefined;
+  const { description, model } = event.tool_input ?? {};
+  if (typeof agentId !== "string" || agentId === "" || typeof description !== "string") return undefined;
+  const cut = description.length > MAX_TASK ? `${description.slice(0, MAX_TASK - 1)}…` : description;
+  return { agentId, task: typeof model === "string" && model !== "" ? { description: cut, model } : { description: cut } };
 }
 
 function waitingOn(n: number): string {
@@ -160,6 +179,8 @@ export class TownState {
   private letterCount = 0;
   // unique per start, so letter ids never repeat across restarts
   private readonly idPrefix = randomUUID();
+  // session id + agent id -> the task an Agent call's PostToolUse gave a subagent not heard yet, and when (Date.now())
+  private tasks = new Map<string, { task: NonNullable<Character["task"]>; at: number }>();
   // session id + agent id of the subagents whose handback report is already their letter
   private handedBack = new Map<string, true>();
   // session ids whose failed turn the list reported and the journal already holds, while the list keeps saying failed
@@ -226,6 +247,8 @@ export class TownState {
     const key = `${sid}\0${event.agent_id ?? ""}`;
     // Before the stale check: a PreToolUse stamped before its own PermissionRequest still pairs with it.
     this.endAsks(event, sid, at ?? Date.now());
+    // Before it too: two calls' PostToolUses come within milliseconds and may arrive in either order.
+    this.joinTask(event, sid);
     if (typeof at === "number") {
       if (at < (this.lastAt.get(key) ?? -Infinity)) return false;
       this.lastAt.set(key, at);
@@ -447,7 +470,7 @@ export class TownState {
 
   /**
    * Forgets hook data that has waited longer than `unlistedMs` for its session to be listed (a never-listed session's
-   * letter with it), the letters of sessions that left the list once over 7 days old, and ended sessions over 12 hours old.
+   * letter with it), the tasks kept as long for a subagent not heard yet, the letters of sessions that left the list once over 7 days old, and ended sessions over 12 hours old.
    */
   expire(): void {
     const now = Date.now();
@@ -455,6 +478,7 @@ export class TownState {
     for (const [sid, letter] of this.newestLetter) if (!this.listed.has(sid) && now - letter.at > LETTER_KEEP_MS) this.newestLetter.delete(sid);
     for (const sid of this.leftLetters) if (this.listed.has(sid) || !this.newestLetter.has(sid)) this.leftLetters.delete(sid);
     for (const [sid, at] of this.heard) if (now - at > this.unlistedMs) this.forget(sid);
+    for (const [key, { at }] of this.tasks) if (now - at > this.unlistedMs) this.tasks.delete(key);
   }
 
   /** The listed lead with this session id, or undefined. */
@@ -607,7 +631,7 @@ export class TownState {
     this.waitingSince.delete(sessionId);
     if (!this.leftLetters.has(sessionId)) this.newestLetter.delete(sessionId);
     this.failedSeen.delete(sessionId);
-    this.dropSession(sessionId, [this.agentCounts, this.lastAt, this.calls, this.handedBack]);
+    this.dropSession(sessionId, [this.agentCounts, this.lastAt, this.calls, this.handedBack, this.tasks]);
   }
 
   /** Removes the entries of `maps` whose key starts with this session's id. */
@@ -734,9 +758,21 @@ export class TownState {
         activity: null,
         step: null,
       };
+      const known = this.tasks.get(`${lead.id}\0${id}`);
+      if (known) agent.task = known.task;
+      this.tasks.delete(`${lead.id}\0${id}`);
       lead.subagents.push(agent);
     }
     return agent;
+  }
+
+  /** Gives the subagent an Agent call's PostToolUse names that call's task, or keeps it for when the subagent is first heard. */
+  private joinTask(event: HookEvent, sid: string): void {
+    const launched = launchedTask(event);
+    if (!launched) return;
+    const sub = this.heardLead(sid).subagents.find((a) => a.id === launched.agentId);
+    if (sub) sub.task = launched.task;
+    else this.tasks.set(`${sid}\0${launched.agentId}`, { task: launched.task, at: Date.now() });
   }
 
   private nextNumber(key: string): number {

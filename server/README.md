@@ -38,6 +38,17 @@ answer in 5 minutes, her session left the list, her turn ended in an error, or a
 parts), which the page shows as it is; the technical cause goes to the error log as `server steward`. A reply that
 left out a part keeps its `letter` on the failed word so the page can show it as she wrote it.
 
+## A worker's task
+
+`town.ts` gives a subagent its `task` from the Agent call that started it: the call's PostToolUse carries
+`tool_input.description` and `model` and `tool_response.agentId`, which equals the subagent's SubagentStart
+`agent_id`. That join is the only one: a live test (Claude Code 2.1.355) saw two calls' SubagentStarts in the other
+order in 4 of 6 rounds, so their order says nothing, while every PostToolUse came within 6 ms of them. A PostToolUse
+that comes first is kept for its `agentId` until the subagent is heard, at most `unlistedMs`, and dropped with its
+session. It joins before the stale check, so two calls' PostToolUses in either order both join. The description is cut
+at 80 characters, the prompt never kept, and `model` is set only when the call names one. The brief `card-request.ts`
+makes for the Queen adds "Sent to: <description>" after Who on a worker's card.
+
 ## Holds
 
 `holds.ts` keeps the cards; `tool-calls.ts` the open tool calls they pair with. Every ask of a listed session (a question, a plan or a permission) arrives as a

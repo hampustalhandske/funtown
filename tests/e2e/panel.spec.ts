@@ -161,3 +161,39 @@ test("a_new_session_does_not_take_over_a_panel_opened_after_it_was_started", asy
   await expect(page.getByRole("dialog", { name: "fresh-one details" })).toHaveCount(0);
   await expect(panel).toBeVisible();
 });
+
+test("a_worker_with_a_task_shows_it_on_its_row_and_as_its_panels_title_with_its_name_and_model_under_it", async ({ page }) => {
+  // Catches a worker's panel and row that say only "general-purpose-2" while its task is known.
+  const sub = (id: string, name: string, task?: unknown) => ({ id, name, stage: "working", activity: "Read", step: "Read", role: "general-purpose", ...(task ? { task } : {}) });
+  const withTasks = structuredClone(town);
+  withTasks.houses[0]!.leads[0]!.subagents = [
+    sub("x1", "general-purpose-1", { description: "Research usage lag", model: "sonnet" }),
+    sub("x2", "general-purpose-2", { description: "Fix the coin" }),
+    sub("x3", "general-purpose-3"),
+  ];
+  // Agents on forces every agent's model, whatever the call named.
+  Object.assign(withTasks.houses[1]!.leads[0]!, {
+    subagents: [sub("y1", "general-purpose-1", { description: "Read the logs", model: "sonnet" })],
+    started: { recipe: "Review", agentsModel: "haiku" },
+  });
+  await open(page, undefined, withTasks);
+  const rows = page.locator('ul[aria-label="lead-1 subagents"] .character');
+  await expect(rows.filter({ hasText: "general-purpose-1" }).locator(".task")).toHaveText("Research usage lag");
+  await expect(rows.filter({ hasText: "general-purpose-3" }).locator(".task")).toHaveCount(0);
+
+  const titled = async (rowsOf: string, name: string, title: string, line: string) => {
+    await page.locator(`ul[aria-label="${rowsOf} subagents"] .character`).filter({ hasText: name }).click();
+    const panel = page.getByRole("dialog", { name: `${name} details` });
+    await expect(panel.getByRole("heading", { level: 2 })).toHaveText(title);
+    await expect(panel.locator(".task-of")).toHaveText(line);
+    await page.keyboard.press("Escape");
+  };
+  await titled("lead-1", "general-purpose-1", "Research usage lag", "general-purpose-1 · on Sonnet");
+  await titled("lead-1", "general-purpose-2", "Fix the coin", "general-purpose-2 · on its agent's model");
+  await titled("lead-2", "general-purpose-1", "Read the logs", "general-purpose-1 · on Haiku");
+
+  await page.locator('ul[aria-label="lead-1 subagents"] .character').filter({ hasText: "general-purpose-3" }).click();
+  const plain = page.getByRole("dialog", { name: "general-purpose-3 details" });
+  await expect(plain.getByRole("heading", { level: 2 })).toHaveText("general-purpose-3");
+  await expect(plain.locator(".task-of")).toHaveCount(0);
+});

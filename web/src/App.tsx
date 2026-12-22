@@ -110,7 +110,7 @@ function CharacterRow({
   worktree?: string;
   onSelect: (id: string) => void;
 }) {
-  const { name, stage, needs, letter, role, tags } = character;
+  const { name, stage, needs, letter, role, tags, task } = character;
   // The session's kind in words: a marked terminal session says terminal-only, whose asks stay in its terminal.
   const kind = !("kind" in character) ? null : character.kind === "background" ? "background" : terminalOnly ? "terminal-only" : "terminal";
   const quiet = leftToTerminal(character, terminalOnly);
@@ -119,12 +119,13 @@ function CharacterRow({
       type="button"
       className={`character ${quiet ? "quiet" : stage}`}
       data-stage={stage}
-      aria-label={[name, kind, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
+      aria-label={[name, task?.description, kind, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
       onClick={() => onSelect(character.id)}>
       <span className="avatar" aria-hidden="true">{avatar}</span>
       <span className="body">
         <span className="line">
           <span className="name">{name}</span>
+          {task && <span className="task">{task.description}</span>}
           {kind && <span className="kind">{kind}</span>}
           <span className="stage"><StageLabel stage={stage} quiet={quiet} /></span>
           {worktree && <span className="badge worktree">{worktree}</span>}
@@ -495,6 +496,12 @@ function startedWords({ recipe, model, agentsModel }: NonNullable<Lead["started"
   return `${recipe} · Run on ${name(model)} · Agents on ${name(agentsModel)}`;
 }
 
+/** A worker's line under its task: its name and the model it runs on, the lead's Agents on model over the call's. */
+function taskOfWords(name: string, task: NonNullable<Character["task"]>, agentsModel: string | undefined): string {
+  const model = agentsModel ?? task.model;
+  return `${name} · on ${model ? model[0]!.toUpperCase() + model.slice(1) : "its agent's model"}`;
+}
+
 /**
  * Details of one character of `lead` in `house`: stage, need, its cards, a steward's `review` fetched by its letter id
  * (so a later letter never hides it), its letters, its subagents (for a lead) and a button that focuses its terminal.
@@ -582,7 +589,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
         </button>
         {/* the lines scroll above the buttons, which stay at the column's bottom */}
         <div className="lines">
-          <h2>{character.name}</h2>
+          <h2>{character.task?.description ?? character.name}</h2>
+          {character.task && <p className="task-of">{taskOfWords(character.name, character.task, lead.started?.agentsModel)}</p>}
           <p><StageLabel stage={character.stage} quiet={quiet} /></p>
           {character.stage === "needs_you" && character.needs && <p>{waitWords(character.needs, quiet)}</p>}
           {(character.role || character.tags?.length) && (

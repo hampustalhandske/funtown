@@ -31,6 +31,12 @@ export type Character = {
   edit?: "test" | "code";
   /** A subagent's: the station its phase file's `stations` map gives its name, else its agent type, else that type's last part after a `:`; absent when none matches and for a lead. */
   station?: Station;
+  /**
+   * A subagent's: what the Agent call that started it was sent to do, from that call's PostToolUse (whose
+   * `tool_response.agentId` names it): `description` as written, cut at 80 characters with an ellipsis, and `model`
+   * only when the call names one, as written. Never the prompt. Absent until that PostToolUse and for a lead.
+   */
+  task?: { description: string; model?: string };
 };
 /** A lead's end-of-turn message or a subagent's result. */
 export type Letter = {

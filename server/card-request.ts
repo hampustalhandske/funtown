@@ -64,14 +64,16 @@ function fixedLines(card: Card): string[] {
 
 /**
  * The decision brief of `card` from lead `lead` listed in `house`, as plain text: who asks and
- * where, the ask, each option with where it leads, the agent's pick, the severity with its source
+ * where (and what a subagent was sent to do), the ask, each option with where it leads, the agent's pick, the severity with its source
  * and reason, the goal facts of `phase`, and the raw `tool_input`, cut at INPUT_CHARS with a note.
  */
 export function brief(card: Card, lead: Lead | undefined, house: string, phase: PhaseFile | undefined): string {
   const agent = card.agent === null ? undefined : lead?.subagents.find((a) => a.id === card.agent);
   const leadName = lead?.name ?? card.lead;
   const who = agent ? `${agent.name}${agent.role ? ` (${agent.role})` : ""}, a subagent of ${leadName}` : leadName;
-  const lines = [`Who: ${who}, in the project ${basename(house)} (${card.cwd})`, `Kind: ${card.kind}`];
+  const lines = [`Who: ${who}, in the project ${basename(house)} (${card.cwd})`];
+  if (agent?.task) lines.push(`Sent to: ${agent.task.description}`);
+  lines.push(`Kind: ${card.kind}`);
   lines.push(...(card.kind === "question" ? questionLines(card) : fixedLines(card)));
   const { level, source, reason } = card.severity;
   lines.push(`Severity: ${shown(level)}; source: ${source}; reason: ${reason}`);

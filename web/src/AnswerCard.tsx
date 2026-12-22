@@ -536,8 +536,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   return (
     <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}${byMark ? " left" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
       <p className="who">
-        <b>{asker.name}</b>
-        {asker.role && ` (${asker.role})`} · {project}
+        {asker.task ? <><b>{asker.task.description}</b> ({asker.name})</> : <><b>{asker.name}</b>{asker.role && ` (${asker.role})`}</>} · {project}
         {under && ` · under ${under}`} · {done ? "waited" : "waiting"} {waited(card.at, done ? closed.at : now)}
       </p>
       {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} left={byMark} subagent={card.agent !== null} hideButton={done && !byMark} />}
