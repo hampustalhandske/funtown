@@ -44,3 +44,17 @@ We weighed two other ways:
   (every start of the background server), and an uninstall leaves a hand-edited one alone.
 - Cheap to reverse: `uninstall-hooks` restores the user's command, and leads keep working as they
   did under ADR 0009.
+
+## Amended (fourth stretch, 2026-12-22)
+
+Spec `stretch4-fixes`. The coins lagged: a reply of a session Funtown doesn't list moved nothing,
+and a lead waiting on its agents posted nothing, since its request count leaves their requests out.
+
+- In place of "The script starts its detached posting copy only when the session's request count
+  changed": the script starts its posting copy when the session's request count or either window's
+  used percentage or reset time changed since its last post, and the server takes a window by its
+  numbers (a later reset, or the same reset and no more left), not by the request count. An idle
+  refresh repeats its numbers and still costs one Node start and no post.
+- In place of "the server takes no reading from a session it doesn't list": the server takes a
+  usage reading from any session that posts, listed or not, by its numbers (a later reset, or the
+  same reset and no more left); it keeps nothing else of an unlisted session's post.

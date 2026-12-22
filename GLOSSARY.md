@@ -195,6 +195,12 @@ Her second opinion on one card, asked for by the user: Pick, Why and Check first
 answers the card.
 _Avoid_: suggestion, recommendation (the agent's pick is the recommendation)
 
+**Queen's pick**:
+The option her word names, marked on its tile with a purple ribbon at the top left, opposite the
+agent's green one; one per question, both on a tile when they agree. It never chooses the tile:
+Enter still sends the agent's pick.
+_Avoid_: Queen's choice, her recommendation
+
 **Ask the Queen**:
 The user's act that sends one card to her for her word.
 
@@ -358,6 +364,12 @@ folder up to its repo top, always fresh in a linked worktree and, anywhere else,
 after the session started. When it changes to another step the lead walks to the board and draws
 the next leg of the trail.
 _Avoid_: current phase
+
+**Worker's task**:
+What a worker was sent to do: its lead's Agent call's description, as written and cut at 80
+characters, with the model the call named. It titles the worker's panel and leads its row and its
+card's who line; never its prompt.
+_Avoid_: job, assignment, prompt
 
 **Minimum stay**:
 The 20 s a worker stays at a station before it moves to another; a change in between waits, and
