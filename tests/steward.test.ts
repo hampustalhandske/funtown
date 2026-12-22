@@ -806,7 +806,7 @@ describe("the steward's word on a card", () => {
     expect(stewardLines(p)).toEqual([]);
   });
 
-  it("a_reply_without_all_three_labels_fails_the_word_naming_them_with_one_log_line_and_only_then_may_it_be_asked_again", async () => {
+  it("a_reply_without_all_three_labels_fails_the_word_in_plain_words_keeping_the_reply_with_the_technical_reason_in_the_log_and_only_then_may_it_be_asked_again", async () => {
     const p = paths();
     const { fake } = reused(p, []);
     const s = await startSteward(p, fake);
@@ -815,7 +815,13 @@ describe("the steward's word on a card", () => {
     await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
     await stewardStop(s.url, p, SID, "I would allow it.");
     const failed = wordOf(await townWhere(s.url, (t) => wordOf(t, card.id)?.state === "failed"), card.id);
-    expect(failed).toEqual({ state: "failed", reason: "the reply lacks Pick, Why, Check first" });
+    const [letter] = (await stewardLetters(s)).letters;
+    expect(letter.text).toBe("I would allow it.");
+    expect(failed).toEqual({
+      state: "failed",
+      reason: "She answered, but left out her pick, why and what to check first, so nothing is marked on the options. Her reply is below as she wrote it.",
+      letter: letter.id,
+    });
     expect(stewardLines(p).map((l) => l.message)).toEqual([`reply on card ${card.id} lacks Pick, Why, Check first`]);
     await sleep(600);
     expect(pastes(fake.attachInput(SHORT))).toHaveLength(1);
@@ -823,9 +829,27 @@ describe("the steward's word on a card", () => {
     expect(await askWord(s, card.id)).toBe(204);
     await until(() => pastes(fake.attachInput(SHORT)).length === 2, 8000);
     await stewardStop(s.url, p, SID, "Pick: Allow\nWhy: It only reads.");
-    const again = wordOf(await townWhere(s.url, (t) => wordOf(t, card.id)?.reason === "the reply lacks Check first"), card.id);
-    expect(again).toEqual({ state: "failed", reason: "the reply lacks Check first" });
+    const again = wordOf(await townWhere(s.url, (t) => wordOf(t, card.id)?.reason?.includes("left out what to check first") === true), card.id);
+    expect(again).toMatchObject({ state: "failed", reason: "She answered, but left out what to check first. Her reply is below as she wrote it." });
     expect(stewardLines(p)).toHaveLength(2);
+  }, 15_000);
+
+  it("a_reply_missing_only_its_pick_or_its_why_names_just_that_and_says_nothing_is_marked_only_for_the_pick", async () => {
+    const p = paths();
+    const { fake } = reused(p, []);
+    const s = await startSteward(p, fake);
+    const card = await cardFrom(s, p);
+    expect(await askWord(s, card.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
+    await stewardStop(s.url, p, SID, "Why: It only reads.\nCheck first: nothing");
+    const noPick = wordOf(await townWhere(s.url, (t) => wordOf(t, card.id)?.state === "failed"), card.id);
+    expect(noPick?.reason).toBe("She answered, but left out her pick, so nothing is marked on the options. Her reply is below as she wrote it.");
+
+    expect(await askWord(s, card.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 2, 8000);
+    await stewardStop(s.url, p, SID, "Pick: Allow\nCheck first: nothing");
+    const noWhy = wordOf(await townWhere(s.url, (t) => wordOf(t, card.id)?.reason?.includes("why") === true), card.id);
+    expect(noWhy?.reason).toBe("She answered, but left out why. Her reply is below as she wrote it.");
   }, 15_000);
 
   it("a_stop_failure_on_a_word_fails_it_at_once_rather_than_leaving_it_writing", async () => {
@@ -837,7 +861,8 @@ describe("the steward's word on a card", () => {
     await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
     expect(await post(s.url, ev("StopFailure", { cwd: p.stewardDir, error: "rate_limit" }, SID))).toBe(204);
     const t = await townWhere(s.url, (x) => wordOf(x, card.id)?.state === "failed");
-    expect(wordOf(t, card.id)).toEqual({ state: "failed", reason: "the steward's turn failed" });
+    expect(wordOf(t, card.id)).toEqual({ state: "failed", reason: "Her turn ended in an error, so no answer came." });
+    expect(stewardLines(p).map((l) => l.message)).toEqual([`the steward's turn failed on card ${card.id}`]);
   });
 
   it("a_word_being_written_fails_when_the_steward_leaves_the_list_rather_than_staying_writing", async () => {
@@ -849,7 +874,8 @@ describe("the steward's word on a card", () => {
     await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
     fake.list([lead]);
     const t = await townWhere(s.url, (x) => wordOf(x, card.id)?.state === "failed");
-    expect(wordOf(t, card.id)).toEqual({ state: "failed", reason: "the steward left the list" });
+    expect(wordOf(t, card.id)).toEqual({ state: "failed", reason: "Her session closed before she answered." });
+    expect(stewardLines(p).map((l) => l.message)).toEqual([`the steward left the list before her word on card ${card.id}`]);
   });
 
   it("asking_for_a_word_lifts_the_pause_the_users_own_prompt_set_and_the_word_goes_before_the_review_held_back", async () => {
@@ -977,6 +1003,37 @@ describe("the steward's word on a card", () => {
     expect(noToken.status).toBe(403);
   }, 15_000);
 
+  it("a_ready_word_on_a_question_or_plan_card_carries_the_options_it_picks_and_one_on_a_permission_card_none", async () => {
+    const p = paths();
+    const BG = "b0000001-0000-4000-8000-000000000000";
+    const { steward } = reused(p, []);
+    const fake = fakeClaude().list([listedBg(BG, p.project, { name: "beta" }), steward("idle")]).prs(p.project, []);
+    const s = await startSteward(p, fake);
+    await townWhere(s.url, (t) => houseAt(t, p.project)?.leads.length === 1);
+    const questions = [
+      { question: "Ship?", options: [{ label: "One PR (Recommended)" }, { label: "Two PRs" }] },
+      { question: "Coins?", options: [{ label: "Listed only" }, { label: "Any session" }, { label: "Leave it" }] },
+    ];
+    const ask = await cardFrom(s, p, ev("PermissionRequest", { cwd: p.project, tool_name: "AskUserQuestion", tool_input: { questions } }, BG));
+    expect(await askWord(s, ask.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
+    await stewardStop(s.url, p, SID, "app · card\nPick:\nQ1: One PR\nQ2: Somewhere else\nWhy: x\nCheck first: nothing");
+    const ready = wordOf(await townWhere(s.url, (t) => wordOf(t, ask.id)?.state === "ready"), ask.id);
+    expect(ready).toMatchObject({ state: "ready", picks: [[0], null] });
+
+    const planned = await cardFrom(s, p, ev("PermissionRequest", { cwd: p.project, tool_name: "ExitPlanMode", tool_input: { plan: "Goal: ship it" } }, BG));
+    expect(await askWord(s, planned.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 2, 8000);
+    await stewardStop(s.url, p, SID, "app · card\nPick: Keep planning\nWhy: x\nCheck first: nothing");
+    expect(wordOf(await townWhere(s.url, (t) => wordOf(t, planned.id)?.state === "ready"), planned.id)).toMatchObject({ picks: [[1]] });
+
+    const bash = await cardFrom(s, p, ev("PermissionRequest", { cwd: p.project, tool_name: "Bash", tool_input: { command: "npm test" } }, BG));
+    expect(await askWord(s, bash.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 3, 8000);
+    await stewardStop(s.url, p, SID, WORD);
+    expect(wordOf(await townWhere(s.url, (t) => wordOf(t, bash.id)?.state === "ready"), bash.id)).not.toHaveProperty("picks");
+  }, 25_000);
+
   it("a_word_with_no_reply_in_five_minutes_fails_with_one_log_line_and_the_next_request_goes", async () => {
     const p = paths();
     const { fake } = reused(p, [pr(7)]);
@@ -996,7 +1053,7 @@ describe("the steward's word on a card", () => {
 
       vi.setSystemTime(pasted + 5 * 60_000);
       const t = await townWhere(s.url, (x) => wordOf(x, card.id)?.state === "failed");
-      expect(wordOf(t, card.id)).toEqual({ state: "failed", reason: "no reply in 5 minutes" });
+      expect(wordOf(t, card.id)).toEqual({ state: "failed", reason: "She didn't answer within 5 minutes." });
       await until(() => pastes(fake.attachInput(SHORT)).length === 2, 8000);
       expect(pastes(fake.attachInput(SHORT))[1]).toBe(filled(pr(7)));
       expect(stewardLines(p).map((l) => l.message)).toEqual([`no word on card ${card.id} after 5 min`]);

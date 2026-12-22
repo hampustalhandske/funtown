@@ -90,3 +90,16 @@ export function askOf(card: Card, questions: { question: string }[]): string {
   if (subject === undefined) return card.tool === "Bash" ? "Run a Bash command" : `Use ${card.tool}`;
   return `${card.tool} ${subject.startsWith(`${card.cwd}/`) ? subject.slice(card.cwd.length + 1) : subject}`;
 }
+
+/**
+ * The lines under her word about her picks: that they are marked on the options with a purple ribbon, or for each
+ * question that matched nothing that her pick is no option of it (`picks` as the State's `word.picks`, absent for none).
+ * A card of one question gets the singular lines.
+ */
+export function pickLines(picks: (number[] | null)[] | undefined): string[] {
+  if (!picks?.length) return [];
+  const one = picks.length === 1;
+  const missed = picks.flatMap((p, i) => (p === null ? [i + 1] : []));
+  if (missed.length === 0) return [one ? "Her pick is marked on its option with a purple ribbon." : "Her picks are marked on the options with a purple ribbon."];
+  return missed.map((n) => (one ? "Her pick isn't one of the options: read her word." : `Her pick for question ${n} isn't one of the options: read her word.`));
+}

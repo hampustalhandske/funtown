@@ -24,6 +24,20 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - Files in `~/.funtown/`: projects, journal, answers, error log, run file. Tests point each one at a temp folder.
 - The page's own meta tags: `app.ts` puts the token and the attach name in each HTML page it serves; `attach-name.ts` reads the name fresh from `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME`), one safe word, else `claude` and a `server attach-name` log line.
 
+## The Queen's word
+
+`steward.ts` pastes the brief `card-request.ts` makes into the steward's session and reads her reply at her Stop. A reply
+holding the labels `Pick:`, `Why:` and `Check first:` makes the word `ready` with her letter's id and, on a question or
+plan card, `picks`: `picksOf` in `brief-parts.ts` (the page imports it too) reads the text between `Pick:` and `Why:`
+(a card of several questions: each question's `Q<n>:` line) and gives, per question, the indexes of the options whose
+labels it names, or null. Matching is exact (marks around the label, a full stop and case aside), else the one label
+the text holds whole; two or none give null, never a guess. A permission card's word has no `picks`.
+
+A word that fails carries its `reason` in plain words (`WORD_FAILS` and `incompleteReason` in `card-request.ts`: no
+answer in 5 minutes, her session left the list, her turn ended in an error, or a reply that left out some of its three
+parts), which the page shows as it is; the technical cause goes to the error log as `server steward`. A reply that
+left out a part keeps its `letter` on the failed word so the page can show it as she wrote it.
+
 ## Holds
 
 `holds.ts` keeps the cards; `tool-calls.ts` the open tool calls they pair with. Every ask of a listed session (a question, a plan or a permission) arrives as a

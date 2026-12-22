@@ -13,6 +13,27 @@ export const ASKABLE: readonly Word["state"][] = ["idle", "failed"];
 /** The labels a reply must hold, each followed by a colon, to count as the steward's word: the three parts `steward-card.md` asks for. */
 export const WORD_LABELS = ["Pick", "Why", "Check first"];
 
+/** What the word's `reason` says for each way it fails other than an incomplete reply: the user's words, never the technical cause (that goes to the error log). */
+export const WORD_FAILS = {
+  timeout: `She didn't answer within ${WORD_MS / 60_000} minutes.`,
+  left: "Her session closed before she answered.",
+  error: "Her turn ended in an error, so no answer came.",
+  silent: "Her turn ended without an answer.",
+} as const;
+
+/** What each label of `WORD_LABELS` is called when a reply lacks it. */
+const PART_WORDS: Record<string, string> = { Pick: "her pick", Why: "why", "Check first": "what to check first" };
+
+/**
+ * The word's `reason` for a reply that lacks the labels `missing`: what she left out in plain words, joined with commas
+ * and "and", that nothing is marked on the options when her pick is among them, and that her reply is shown as written.
+ */
+export function incompleteReason(missing: string[]): string {
+  const parts = missing.map((label) => PART_WORDS[label] ?? label.toLowerCase());
+  const left = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
+  return `She answered, but left out ${left}${missing.includes("Pick") ? ", so nothing is marked on the options" : ""}. Her reply is below as she wrote it.`;
+}
+
 const shown = (level: Level) => (level === "unstated" ? "not stated" : level);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 

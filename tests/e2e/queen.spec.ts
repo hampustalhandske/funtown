@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { stubStream } from "./stream.ts";
-import { asker, asks, cardIn, HIGH, implementer, ledger, MEDIUM, NOW, permission, settle } from "./briefs.ts";
+import { asker, asks, cardIn, EXTRAS, HIGH, implementer, ledger, MEDIUM, MEDIUM_PLAN, NOW, permission, planned, question, settle, tile } from "./briefs.ts";
 
 // The Queen's slot on a card: her word from the card's `word` field, asked for by the button or Q. The page's clock is
 // paused once the list is in, so the 1 s arm and the 1.5 s undo window pass only on `clock.runFor`.
@@ -117,23 +117,153 @@ test("a_ready_word_shows_her_letter_fetched_by_id_as_written_with_no_raw_html", 
   expect(lines).toEqual(["Pick", "Why", "Check first"]);
 });
 
-test("a_ready_word_never_marks_her_pick_on_the_options", async ({ page }) => {
-  // Catches Funtown dressing her advice as the agent's pick (ADR 0003): the ribbon stays on the agent's option alone.
+test("a_ready_word_with_no_picks_marks_nothing_on_the_options_and_says_nothing_about_ribbons", async ({ page }) => {
+  // Catches a Queen's ribbon drawn from a word that carries no `picks` (an old frame, a word the server could not read): no mark is the safe failure.
   await open(page, town([withWord({ state: "ready", letter: "w1" })], queen("idle")));
   const brief = await cardIn(page, "csv-export");
   await expect(slot(brief)).toContainText("Pick: Migrate now");
   await expect(brief.locator(".ribbon")).toHaveCount(1);
   await expect(brief.locator(".tile").filter({ hasText: "Keep both" }).locator(".ribbon")).toHaveText("Agent's pick");
+  await expect(slot(brief)).not.toContainText("ribbon");
   await expect(brief.locator(".tile.on")).toHaveCount(1);
   await expect(brief.locator(".tile.on")).toContainText("Keep both");
 });
 
-test("a_failed_word_shows_why_and_only_then_offers_ask_again", async ({ page }) => {
-  // Catches a failure with no reason, and a retry that is not one deliberate press.
-  const { words } = await open(page, town([withWord({ state: "failed", reason: "no reply in 5 minutes" })], queen("idle")));
+// Three questions with the agent's pick on the first option of each: Q1 she agrees, Q2 she picks the second option, Q3
+// her pick is not one of the options.
+const FOCUS3 = question("medium: Focus", "Which focus should we take?", ["Asks", "Play", "Houses"]);
+const ORDER3 = question("medium: Order", "Which goes first?", ["Fixes", "Alongside", "Parallel"]);
+const SIZE3 = question("low: Size", "How many specs?", ["Five", "Seven", "Nine"]);
+const three = (word: Record<string, unknown>) => asks([FOCUS3, ORDER3, SIZE3], ["medium", "medium", "low"], [0, 0, 0], { word });
+const ribbon = (brief: Locator, label: string, which: "Queen's pick" | "Agent's pick") => tile(brief, label).locator(".ribbon", { hasText: which });
+const PICKED = { state: "ready", letter: "w1", picks: [[0], [1], null] };
+
+test("her_picks_wear_a_purple_ribbon_at_the_top_left_of_their_tiles_one_per_question_beside_the_agents_green_one", async ({ page }) => {
+  // Catches a pick on the wrong question's tile, a missing ribbon where both agree, and the two ribbons sharing a side.
+  await open(page, town([three(PICKED)], queen("idle")));
   const brief = await cardIn(page, "csv-export");
-  await expect(slot(brief)).toContainText("No word from the Queen");
-  await expect(slot(brief)).toContainText("no reply in 5 minutes");
+  await expect(ribbon(brief, "Asks", "Queen's pick")).toBeVisible();
+  await expect(ribbon(brief, "Asks", "Agent's pick")).toBeVisible();
+  await expect(ribbon(brief, "Alongside", "Queen's pick")).toBeVisible();
+  await expect(ribbon(brief, "Fixes", "Agent's pick")).toBeVisible();
+  await expect(brief.locator(".ribbon.queens")).toHaveCount(2);
+  await expect(brief.locator(".ribbon:not(.queens)")).toHaveCount(3);
+  // Left and right: her ribbon ends left of the tile's middle, the agent's starts right of it, both on its top edge.
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const both = tile(brief, "Asks");
+  const [t, q, a] = [await box(both), await box(both.locator(".ribbon.queens")), await box(both.locator(".ribbon:not(.queens)"))];
+  expect(q.x + q.width).toBeLessThan(t.x + t.width / 2);
+  expect(a.x).toBeGreaterThan(t.x + t.width / 2);
+  expect(q.y).toBeLessThan(t.y);
+  await expect(both.locator(".ribbon.queens")).toHaveCSS("background-color", "rgb(107, 74, 138)");
+  await expect(both.locator(".ribbon:not(.queens)")).not.toHaveCSS("background-color", "rgb(107, 74, 138)");
+});
+
+test("a_tile_she_picked_is_described_to_a_screen_reader_as_the_queens_pick", async ({ page }) => {
+  // Catches a ribbon that is only colour.
+  await open(page, town([three(PICKED)], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(brief.getByRole("radio", { name: "Alongside" })).toHaveAccessibleDescription(/The Queen's pick/);
+  await expect(brief.getByRole("radio", { name: "Parallel" })).not.toHaveAccessibleDescription(/The Queen's pick/);
+});
+
+test("her_slot_names_the_question_her_pick_is_no_option_of_and_does_not_claim_all_are_marked", async ({ page }) => {
+  // Catches a slot that claims all picks are marked when one question matched nothing.
+  await open(page, town([three(PICKED)], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(slot(brief)).toContainText("Her pick for question 3 isn't one of the options: read her word.");
+  await expect(slot(brief)).not.toContainText("Her pick for question 1");
+  await expect(slot(brief)).not.toContainText("Her picks are marked on the options");
+});
+
+test("her_slot_says_her_picks_are_marked_when_every_question_matched", async ({ page }) => {
+  // Catches a slot that says nothing about where to look.
+  await open(page, town([three({ state: "ready", letter: "w1", picks: [[0], [1], [2]] })], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(slot(brief)).toContainText("Her picks are marked on the options with a purple ribbon.");
+  await expect(slot(brief)).not.toContainText("isn't one of the options");
+});
+
+test("a_one_question_card_has_the_singular_line_for_her_pick", async ({ page }) => {
+  // Catches the several-questions wording on a card that has one.
+  await open(page, town([withWord({ state: "ready", letter: "w1", picks: [[2]] })], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(slot(brief)).toContainText("Her pick is marked on its option with a purple ribbon.");
+  await expect(ribbon(brief, "Migrate now", "Queen's pick")).toBeVisible();
+});
+
+test("a_one_question_card_whose_pick_matched_nothing_says_so_and_marks_nothing", async ({ page }) => {
+  // Catches a mark drawn from a pick that matched nothing.
+  await open(page, town([withWord({ state: "ready", letter: "w1", picks: [null] })], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(slot(brief)).toContainText("Her pick isn't one of the options: read her word.");
+  await expect(brief.locator(".ribbon.queens")).toHaveCount(0);
+});
+
+test("a_multi_select_question_marks_every_option_she_named", async ({ page }) => {
+  // Catches only the first of her options being marked.
+  await open(page, town([asks([EXTRAS], ["low"], [null], { word: { state: "ready", letter: "w1", picks: [[0, 1]] } })], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(ribbon(brief, "Card limit", "Queen's pick")).toBeVisible();
+  await expect(ribbon(brief, "Fraud score", "Queen's pick")).toBeVisible();
+});
+
+test("her_pick_on_a_plan_is_marked_on_keep_planning_beside_the_agents_on_approve", async ({ page }) => {
+  // Catches a plan with no mark for her.
+  const plan = { ...planned(MEDIUM_PLAN), word: { state: "ready", letter: "w1", picks: [[1]] } };
+  await open(page, town([plan], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(ribbon(brief, "Keep planning", "Queen's pick")).toBeVisible();
+  await expect(ribbon(brief, "Approve", "Agent's pick")).toBeVisible();
+  await expect(brief.locator(".ribbon.queens")).toHaveCount(1);
+});
+
+test("a_permission_card_has_no_ribbon_with_her_word_ready", async ({ page }) => {
+  // Catches a ribbon on a card whose answers are buttons.
+  const card = permission({ command: "npm test" }, { level: "medium", reason: "Funtown's rule: unknown command", source: "rule" });
+  await open(page, town([{ ...card, word: { state: "ready", letter: "w1" } }], queen("idle"), [asker({ stage: "working", subagents: [implementer] })]));
+  const brief = await cardIn(page, "implementer-1");
+  await expect(slot(brief)).toContainText("Pick: Migrate now");
+  await expect(brief.locator(".ribbon")).toHaveCount(0);
+});
+
+test("her_ribbon_never_chooses_a_tile_and_enter_after_the_arm_sends_the_agents_picks", async ({ page }) => {
+  // Catches Funtown answering from her word (ADR 0003): her picks are marked, the tiles stay on the agent's.
+  const { answers } = await open(page, town([three(PICKED)], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(ribbon(brief, "Alongside", "Queen's pick")).toBeVisible();
+  await expect(brief.locator(".tile.on")).toHaveCount(3);
+  await expect(tile(brief, "Alongside")).not.toHaveClass(/\bon\b/);
+  await page.clock.runFor(1000);
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(1500);
+  await expect.poll(() => answers).toEqual([{
+    card: "q1", decision: "allow", answers: { [FOCUS3.question]: "Asks", [ORDER3.question]: "Fixes", [SIZE3.question]: "Five" },
+  }]);
+});
+
+test("a_failed_word_with_no_reply_says_so_in_one_plain_line_and_offers_ask_again", async ({ page }) => {
+  // Catches the technical wording, a title that blames an incomplete reply, and a retry that is not one deliberate press.
+  const { words } = await open(page, town([withWord({ state: "failed", reason: "She didn't answer within 5 minutes." })], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(slot(brief)).toContainText("No answer from the Queen");
+  await expect(slot(brief)).toContainText("She didn't answer within 5 minutes.");
+  await expect(slot(brief)).not.toContainText("incomplete");
+  await slot(brief).getByRole("button", { name: "Ask again" }).click();
+  await expect.poll(() => words).toEqual([{ card: "q1" }]);
+});
+
+test("an_incomplete_reply_is_titled_so_says_what_she_left_out_shows_her_reply_as_written_and_offers_ask_again", async ({ page }) => {
+  // Catches an incomplete reply thrown away, and the two failures sharing a title.
+  const reason = "She answered, but left out her pick, so nothing is marked on the options. Her reply is below as she wrote it.";
+  const { fetched, words } = await open(page, town([withWord({ state: "failed", reason, letter: "w1" })], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  await expect(slot(brief)).toContainText("The Queen's answer came back incomplete");
+  await expect(slot(brief)).not.toContainText("No answer from the Queen");
+  await expect(slot(brief)).toContainText(reason);
+  await expect(slot(brief)).toContainText("Pick: Migrate now");
+  expect([...new Set(fetched)]).toEqual(["?lead=st1&id=w1"]);
+  await expect(brief.locator(".ribbon.queens")).toHaveCount(0);
   await slot(brief).getByRole("button", { name: "Ask again" }).click();
   await expect.poll(() => words).toEqual([{ card: "q1" }]);
 });
@@ -200,7 +330,7 @@ test("space_in_the_asking_window_sends_the_ask_at_once", async ({ page }) => {
 
 test("q_on_a_failed_word_asks_again", async ({ page }) => {
   // Catches a retry that needs the mouse.
-  const { words } = await open(page, town([withWord({ state: "failed", reason: "no reply in 5 minutes" })], queen("idle")));
+  const { words } = await open(page, town([withWord({ state: "failed", reason: "She didn't answer within 5 minutes." })], queen("idle")));
   const brief = await cardIn(page, "csv-export");
   await page.clock.runFor(1000);
   await expect(brief.getByRole("button", { name: "Ask again" }).locator("kbd")).toHaveText("Q");
