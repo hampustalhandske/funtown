@@ -30,6 +30,8 @@ const FEATURES = [
   "New session (claude --bg)",
 ];
 const STATUS_LINE_SCRIPT = join(import.meta.dirname, "..", "hooks", "funtown-status-line.ts");
+/** How often (seconds) Claude Code runs a status line that Funtown sets, besides after each request; `install.ts` uses it too. */
+export const REFRESH_S = 30;
 
 /**
  * The settings a lead's `claude --bg` gets: no worktree, and a status line that runs our script,
@@ -37,12 +39,14 @@ const STATUS_LINE_SCRIPT = join(import.meta.dirname, "..", "hooks", "funtown-sta
  * command, `userCommand` (a program and its arguments; empty = none). Claude Code runs
  * `command` in its own shell, so each word is single-quoted: whatever a word holds, it stays
  * one word and none of it runs. Replaces the user's own `statusLine` for that session only;
- * their settings are never read.
+ * their settings are never read. `refreshInterval` (seconds) makes Claude Code also run it on a
+ * timer: without it a lead's status line runs only after the lead's own requests, so it stays
+ * silent while the lead only waits on its agents. A run with nothing new posts nothing.
  */
 export function leadSettings(userCommand: string[]) {
   return {
     worktree: { bgIsolation: "none" },
-    statusLine: { type: "command", command: ["node", ...[STATUS_LINE_SCRIPT, ...userCommand].map(shellQuote)].join(" ") },
+    statusLine: { type: "command", command: ["node", ...[STATUS_LINE_SCRIPT, ...userCommand].map(shellQuote)].join(" "), refreshInterval: REFRESH_S },
   };
 }
 

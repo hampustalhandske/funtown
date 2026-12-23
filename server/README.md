@@ -49,6 +49,16 @@ session. It joins before the stale check, so two calls' PostToolUses in either o
 at 80 characters, the prompt never kept, and `model` is set only when the call names one. The brief `card-request.ts`
 makes for the Queen adds "Sent to: <description>" after Who on a worker's card.
 
+## Usage readings
+
+`usage.ts` keeps the two windows behind `stats.usage`. A `StatusLine` post on `/events` with a non-empty string
+`session_id` is a reading from any session, listed or not, and never reaches the town, the holds or the steward. Each
+window is taken alone by its numbers: when none is held, or the held one resets earlier, or at the same time with no
+more `left`; taking it sets `at` to now. A stale repeat loses by its numbers, so the module keeps no per-session memory,
+its `requests` and `funtown.at` decide nothing, and the first post after a restart counts. A lead's `--bg` status line
+(`leadSettings` in `agents.ts`) carries `refreshInterval: 30`, so Claude Code also runs it every 30 s and a lead that
+only waits on its agents still posts its new numbers; the script posts only when a number changed.
+
 ## Holds
 
 `holds.ts` keeps the cards; `tool-calls.ts` the open tool calls they pair with. Every ask of a listed session (a question, a plan or a permission) arrives as a

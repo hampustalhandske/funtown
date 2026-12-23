@@ -29,7 +29,7 @@ export async function expectLeadSettings(arg: string, words: string[] = []): Pro
   const settings = JSON.parse(arg);
   expect(settings).toEqual({
     worktree: { bgIsolation: "none" },
-    statusLine: { type: "command", command: expect.any(String) },
+    statusLine: { type: "command", command: expect.any(String), refreshInterval: 30 },
   });
   expect(await wordsOf(settings.statusLine.command)).toEqual([STATUS_LINE_SCRIPT, ...words]);
 }

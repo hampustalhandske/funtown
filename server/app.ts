@@ -245,7 +245,7 @@ export async function startServer(opts: {
   const prRunning = new Map<string, Promise<void>>();
   const prAbort = new AbortController();
   const prFailing = new Set<string>();
-  const usage = createUsage({ unlistedMs, listed: (session) => town.cwds().has(session), changed: () => broadcast() });
+  const usage = createUsage({ changed: () => broadcast() });
   const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
   // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
@@ -443,7 +443,6 @@ export async function startServer(opts: {
       } else {
         town.expire();
       }
-      usage.expire();
       const listed = town.cwds();
       const cwds = houseCwds();
       const phases = new Map<string, PhaseFile>();

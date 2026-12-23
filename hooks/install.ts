@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { REFRESH_S } from "../server/agents.ts";
 import { isObject } from "../server/json.ts";
 import { shellQuote } from "../server/shell-quote.ts";
 
@@ -39,6 +40,8 @@ const isWrapped = (statusLine: unknown) =>
  * The status line that runs Funtown's script on the user's own `command`, with the other fields of `own` kept. A
  * `/bin/sh` line, so a moved checkout or a missing `node` falls through to the user's command alone, and every
  * inserted word is one quoted word. The user's command is a shell string, so it runs through `/bin/sh -c`.
+ * It runs on a timer of `REFRESH_S` seconds, or the user's own `refreshInterval` when that is a shorter positive number,
+ * so a session that only waits on its agents still posts its new numbers.
  */
 function wrapStatusLine(own: unknown): Record<string, unknown> {
   const fields = isObject(own) ? own : {};
@@ -46,7 +49,9 @@ function wrapStatusLine(own: unknown): Record<string, unknown> {
   const user = typeof fields.command === "string" && fields.command.trim() !== "" ? `/bin/sh -c ${shellQuote(fields.command)}` : undefined;
   const runScript = `[ -f ${script} ] && command -v node >/dev/null 2>&1 && exec node ${script}`;
   const command = user ? `${runScript} ${user}; exec ${user} ${STATUS_LINE_MARK}` : `${runScript}; exit 0 ${STATUS_LINE_MARK}`;
-  return { ...fields, type: "command", command };
+  const theirs = fields.refreshInterval;
+  const refreshInterval = typeof theirs === "number" && theirs > 0 ? Math.min(theirs, REFRESH_S) : REFRESH_S;
+  return { ...fields, type: "command", command, refreshInterval };
 }
 
 /**

@@ -1,8 +1,8 @@
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { realDir, refusedUrl } from "./helpers.ts";
-import { hangingServer, input, recordingServer, run, serve } from "./status-line.ts";
+import { realDir, refusedUrl, sleep } from "./helpers.ts";
+import { hangingServer, input, recordingServer, run, serve, startScript } from "./status-line.ts";
 
 /** Loaded into the script's own Node (not its poster's): the process started at `start` ms (between two, as Node gives it), and its clock is 100 ms later when first read, and 1 ms more at each read after. */
 const startingAt = (start: number) => ({
@@ -104,6 +104,8 @@ const postedFile = () => join(realDir(), "posted.json");
 /** The counts the script wrote to `file`. */
 const posted = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 const HOUR = 3_600_000;
+/** The windows of `input` as the script keeps them in the posted-counts file. */
+const WINDOWS = { fiveHour: { used: 41, resets: 1_900_000_000 }, sevenDay: { used: 12, resets: 1_900_500_000 } };
 
 it("status_line_posts_a_session_once_for_the_same_request_count_and_again_for_a_new_one", async () => {
   // Breaks if an idle session's refresh posts again, or a new count is held back by the old one.
@@ -141,7 +143,7 @@ it("status_line_reads_and_writes_the_file_FUNTOWN_POSTED_names", async () => {
   const file = join(realDir(), "elsewhere", "counts.json");
   const before = Date.now();
   await run(url, JSON.stringify(input), [], { env: { FUNTOWN_POSTED: file } });
-  expect(posted(file)).toEqual({ "sess-1": { requests: 7, at: expect.any(Number) } });
+  expect(posted(file)).toEqual({ "sess-1": { requests: 7, ...WINDOWS, at: expect.any(Number) } });
   expect(posted(file)["sess-1"].at).toBeGreaterThanOrEqual(before);
   expect(readdirSync(join(file, ".."))).toEqual(["counts.json"]); // no temporary file left behind
 });
@@ -178,5 +180,64 @@ it("status_line_drops_entries_older_than_24_h_when_it_writes_and_keeps_fresher_o
     fresh: { requests: 2, at: now - 23 * HOUR },
   }));
   await run(url, JSON.stringify(input), [], { env: { FUNTOWN_POSTED: file } });
-  expect(posted(file)).toEqual({ fresh: { requests: 2, at: now - 23 * HOUR }, "sess-1": { requests: 7, at: expect.any(Number) } });
+  expect(posted(file)).toEqual({ fresh: { requests: 2, at: now - 23 * HOUR }, "sess-1": { requests: 7, ...WINDOWS, at: expect.any(Number) } });
+});
+
+/** `input` with its count at `requests` and its windows replaced by `rate_limits`. */
+const withNumbers = (requests: number, rate_limits: Record<string, unknown>) => JSON.stringify({ ...input, prompt_cache: { requests }, rate_limits });
+
+it("status_line_posts_a_changed_window_with_the_same_request_count", async () => {
+  // Breaks if only the count decides: a lead that waits on its agents keeps its count while its windows move, and those numbers would never reach the coin.
+  const { url, got } = await recordingServer();
+  const env = { FUNTOWN_POSTED: postedFile() };
+  const seven = { used_percentage: 12, resets_at: 1_900_500_000 };
+  const runs = [
+    { five_hour: { used_percentage: 41, resets_at: 1_900_000_000 }, seven_day: seven },
+    { five_hour: { used_percentage: 41, resets_at: 1_900_000_000 }, seven_day: seven },
+    { five_hour: { used_percentage: 42, resets_at: 1_900_000_000 }, seven_day: seven },
+    { five_hour: { used_percentage: 42, resets_at: 1_900_018_000 }, seven_day: seven },
+    { five_hour: { used_percentage: 42, resets_at: 1_900_018_000 }, seven_day: { ...seven, used_percentage: 13 } },
+  ];
+  for (const limits of runs) expect(await run(url, withNumbers(7, limits), [], { env })).toMatchObject({ code: 0, lines: [] });
+  expect(got.map((g) => JSON.parse(g.body).rate_limits)).toEqual([runs[0], runs[2], runs[3], runs[4]]);
+});
+
+it("status_line_with_a_command_starts_no_posting_copy_when_nothing_changed", async () => {
+  // Breaks if a timer run of an idle session with the user's own command still starts a second Node that posts: ADR 0012's cost promise.
+  const { url, got } = await recordingServer();
+  const env = { FUNTOWN_POSTED: postedFile() };
+  await run(url, JSON.stringify(input), ["echo", "line"], { env });
+  const s = startScript(url, ["echo", "line"], { env });
+  s.child.stdin!.end(JSON.stringify(input));
+  expect(await new Promise((r) => s.child.on("close", r))).toBe(0);
+  expect(s.out().toString()).toBe("line\n");
+  await sleep(300);
+  expect(s.ended()).toEqual(["command"]);
+  expect(got).toHaveLength(1);
+});
+
+it("status_line_posts_once_for_an_entry_the_older_script_wrote_with_only_a_count", async () => {
+  // Breaks if a count alone is read as "numbers unchanged": the first numbers after the update would wait for the next reply.
+  const { url, got } = await recordingServer();
+  const file = postedFile();
+  writeFileSync(file, JSON.stringify({ "sess-1": { requests: 7, at: Date.now() } }));
+  for (let i = 0; i < 2; i++) await run(url, JSON.stringify(input), [], { env: { FUNTOWN_POSTED: file } });
+  expect(got).toHaveLength(1);
+  expect(posted(file)["sess-1"]).toEqual({ requests: 7, ...WINDOWS, at: expect.any(Number) });
+});
+
+it("status_line_posts_nothing_when_a_window_disappears_and_keeps_its_last_numbers", async () => {
+  // Breaks if a window Claude Code drops at its reset counts as a change, or the dropped window's numbers are forgotten so that the same ones coming back post again.
+  const { url, got } = await recordingServer();
+  const file = postedFile();
+  const env = { FUNTOWN_POSTED: file };
+  const both = { five_hour: { used_percentage: 41, resets_at: 1_900_000_000 }, seven_day: { used_percentage: 12, resets_at: 1_900_500_000 } };
+  await run(url, withNumbers(7, both), [], { env });
+  await run(url, withNumbers(7, { seven_day: both.seven_day }), [], { env });
+  await run(url, withNumbers(7, {}), [], { env });
+  await run(url, withNumbers(7, both), [], { env });
+  expect(got).toHaveLength(1);
+  await run(url, withNumbers(8, { seven_day: both.seven_day }), [], { env });
+  expect(got).toHaveLength(2);
+  expect(posted(file)["sess-1"]).toEqual({ requests: 8, ...WINDOWS, at: expect.any(Number) });
 });

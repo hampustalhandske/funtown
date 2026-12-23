@@ -154,6 +154,14 @@ A worker's task
   out-of-order check and its expiry go, since a stale or out-of-order post loses by its numbers. A `requests` or
   `funtown.at` that is missing or malformed no longer drops the reading. The server keeps nothing else of an unlisted
   session's post.
+- **Timer** (added after first test 1, the user's decision of 2026-12-23). A lead's `--bg` status line
+  (`leadSettings` in `server/agents.ts`) and the wrapper `install-hooks` writes into the user's Claude settings carry
+  `refreshInterval: 30` (seconds), or the user's own `refreshInterval` when it is a smaller positive number;
+  `uninstall-hooks` restores the user's `statusLine` exactly as recorded, with or without their own `refreshInterval`.
+  Claude Code then runs the status line every 30 s besides after each request, so a lead that only waits on its agents
+  still posts its new numbers. A timer run with nothing new posts nothing, by the post script's rule above. ADR 0012's
+  cost line now reads: one short Node run per session every 30 s, and the user's own status line command runs that
+  often too.
 - The page's coin rules (`usageCoin`: the dash and "reset" badge once `now >= resetsAt`, grey after 30 minutes with
   the age) don't change.
 - Beaten: keep the count rule and add a timer (posts nothing new: Claude Code gives numbers only after a response);
@@ -316,6 +324,10 @@ haiku` on the subscription login, never the paid API. A result that differs chan
 
 1. **Ticket 2:** does a lead's status line run with changed `rate_limits` while only its subagents work, on the
    installed Claude Code? If not, cause B has no fix inside ADR 0012; the numbers rule still ships, and the PR says so.
+   Result (2026-12-22, Claude Code 2.1.355): no, as installed a lead's status line did not run for 5 min 38 s while
+   only its agents worked. With `statusLine.refreshInterval` 10 it ran every 10 s and its `rate_limits` changed while
+   its request count stayed. So ticket 2 adds a 30 s timer (section 2, Timer); whether a `--bg` session honours it is
+   live check 1's.
    (Live check 1 repeats it at length.)
 2. **Ticket 2:** a window reset against the dash and "reset" badge: a session open past a reset posts a new window,
    and the coin leaves the dash at that post. Watched when a reset falls inside the build; else noted as not seen.

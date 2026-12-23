@@ -10,3 +10,8 @@ it("the_status_line_command_quotes_the_script_path_so_a_space_a_quote_or_shell_c
     expect(await wordsOf(`node ${shellQuote(path)}`)).toEqual([path]);
   }
 });
+
+it("a_leads_status_line_runs_every_30_s_so_it_posts_new_numbers_while_the_lead_only_waits_on_its_agents", () => {
+  // Breaks if the timer is left out: Claude Code then runs a lead's status line only after its own requests, silent for minutes while its agents work.
+  expect(leadSettings([]).statusLine.refreshInterval).toBe(30);
+});
