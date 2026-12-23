@@ -84,6 +84,8 @@
       .kind { margin-left: 0.4rem; font-size: 0.8rem; color: #666; }
       /* A worker's task on its row, after its name. */
       .character .task { margin-left: 0.4rem; }
+      /* A name is never broken at its hyphens ("general-purpose-" then "1"), on a row or in a worker's panel. */
+      .character .name, .task-of .whole { white-space: nowrap; }
       .terminal { box-sizing: border-box; height: 24rem; background: #000; margin-top: 0.5rem; }
       /* The space around the screen, on xterm's element alone: that has the class terminal too, so a padding in the rule above stands twice, and
          the fit takes off only xterm's, which draws the last column and row outside the box. */

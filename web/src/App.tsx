@@ -496,10 +496,10 @@ function startedWords({ recipe, model, agentsModel }: NonNullable<Lead["started"
   return `${recipe} · Run on ${name(model)} · Agents on ${name(agentsModel)}`;
 }
 
-/** A worker's line under its task: its name and the model it runs on, the lead's Agents on model over the call's. */
-function taskOfWords(name: string, task: NonNullable<Character["task"]>, agentsModel: string | undefined): string {
+/** The model a worker runs on, for the line under its task: the lead's Agents on model over the call's, capitalised. */
+function modelWords(task: NonNullable<Character["task"]>, agentsModel: string | undefined): string {
   const model = agentsModel ?? task.model;
-  return `${name} · on ${model ? model[0]!.toUpperCase() + model.slice(1) : "its agent's model"}`;
+  return model ? model[0]!.toUpperCase() + model.slice(1) : "its agent's model";
 }
 
 /**
@@ -590,7 +590,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
         {/* the lines scroll above the buttons, which stay at the column's bottom */}
         <div className="lines">
           <h2>{character.task?.description ?? character.name}</h2>
-          {character.task && <p className="task-of">{taskOfWords(character.name, character.task, lead.started?.agentsModel)}</p>}
+          {character.task && <p className="task-of"><span className="whole">{character.name}</span> · on {modelWords(character.task, lead.started?.agentsModel)}</p>}
           <p><StageLabel stage={character.stage} quiet={quiet} /></p>
           {character.stage === "needs_you" && character.needs && <p>{waitWords(character.needs, quiet)}</p>}
           {(character.role || character.tags?.length) && (

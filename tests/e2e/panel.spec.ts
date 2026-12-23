@@ -197,3 +197,31 @@ test("a_worker_with_a_task_shows_it_on_its_row_and_as_its_panels_title_with_its_
   await expect(plain.getByRole("heading", { level: 2 })).toHaveText("general-purpose-3");
   await expect(plain.locator(".task-of")).toHaveCount(0);
 });
+
+test("at_390_px_a_workers_name_never_breaks_at_its_hyphen_on_its_row_or_in_its_panel", async ({ page }) => {
+  // Catches "general-purpose-" on one line and "1 Research usage lag" on the next, on a phone-wide work view.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const withTask = structuredClone(town);
+  withTask.houses[0]!.leads[0]!.subagents = [
+    { id: "x1", name: "general-purpose-12", stage: "working", activity: "Read", step: "Read", role: "general-purpose", task: { description: "Research why the usage coins lag behind", model: "sonnet" } } as never,
+  ];
+  await open(page, undefined, withTask);
+  /** How many lines the text `text` inside `el` takes. */
+  const lines = (el: Element, text: string) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const at = n.textContent!.indexOf(text);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(n, at);
+      range.setEnd(n, at + text.length);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    }
+    return -1;
+  };
+  const row = page.locator('ul[aria-label="lead-1 subagents"] .character');
+  expect(await row.evaluate(lines, "general-purpose-12")).toBe(1);
+  await row.click();
+  const panel = page.getByRole("dialog", { name: "general-purpose-12 details" });
+  expect(await panel.locator(".task-of").evaluate(lines, "general-purpose-12")).toBe(1);
+});
