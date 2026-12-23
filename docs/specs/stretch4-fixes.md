@@ -190,7 +190,8 @@ A worker's task
 - **On the State:** `word.picks?: (number[] | null)[]`, one entry per question in order (a plan has one), each the
   matched option indexes or null; only on a `ready` word of a question or plan card; a permission card gets none.
 - **On the card:** each picked tile gets a "Queen's pick" ribbon at its top left in the Queen's purple (#6b4a8a, her slot's `--queen`),
-  the agent's green one staying at its top right; the tile is described by the words "The Queen's pick" for screen
+  the agent's green one staying at its top right (on a tile too narrow for both in full, such as a low card's row of
+  three, they read "Queen" and "Agent"); the tile is described by the words "The Queen's pick" for screen
   readers. The ribbon never chooses the tile, never moves the current question, and Enter, 1 to 4 and Send are
   unchanged (ADR 0003, amended). Her ready slot adds one line under her word: "Her picks are marked on the options
   with a purple ribbon." when every question matched (one pick: "Her pick is marked on its option with a purple

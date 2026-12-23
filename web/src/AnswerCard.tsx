@@ -196,7 +196,8 @@ function Clamp({ as: El, className, lines, id, children }: { as: ElementType; cl
 /**
  * One question's options as tiles: label, then where it leads (cut at `cut` lines when given); the agent's pick wears a
  * green ribbon at the top right and the options the Queen's word picked (`queen`, indexes) a purple one at the top left,
- * which a screen reader gets as "The Queen's pick" in the tile's description. A ribbon never chooses a tile. With
+ * which a screen reader gets as "The Queen's pick" in the tile's description; on a tile too narrow for both in full they
+ * read "Queen" and "Agent" (card.css). A ribbon never chooses a tile. With
  * `numbered`, the first four carry their number key's keycap; `off` turns the tiles off.
  */
 function Tiles({ options, pick, queen, chosen, multi, cut, numbered = false, off = false, onToggle }: {
@@ -218,11 +219,11 @@ function Tiles({ options, pick, queen, chosen, multi, cut, numbered = false, off
           />
           {queen?.includes(i) && (
             <>
-              <span className="ribbon queens" aria-hidden="true">Queen's pick</span>
+              <span className="ribbon queens" aria-hidden="true">Queen<span className="ribbon-tail">'s pick</span></span>
               <span hidden id={`${id}-q${i}`}>The Queen's pick</span>
             </>
           )}
-          {pick === i && <span className="ribbon">Agent's pick</span>}
+          {pick === i && <span className="ribbon">Agent<span className="ribbon-tail">'s pick</span></span>}
           <span className="lab">
             {numbered && i < NUMBER_KEYS && <kbd aria-hidden="true">{i + 1}</kbd>}
             {shownLabel(option.label)}

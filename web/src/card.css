@@ -88,6 +88,14 @@
   font-size: 0.64rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
 /* The Queen's ribbon: the same shape at the tile's top left, in her purple (`--queen`, which her slot wears too). */
 .answer-card .ribbon.queens { right: auto; left: 0.6rem; background: var(--queen); }
+/* A tile too narrow for both ribbons in full (a low card's row of three or four) shortens them to "Queen" and "Agent". */
+.answer-card .tile { container: tile / inline-size; }
+@container tile (max-width: 13rem) {
+  /* Hidden from sight only, so a screen reader still hears "Agent's pick". */
+  .answer-card .tile:has(.ribbon.queens) .ribbon-tail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .answer-card .tile:has(.ribbon.queens) .ribbon { right: 0.3rem; }
+  .answer-card .tile:has(.ribbon.queens) .ribbon.queens { right: auto; left: 0.3rem; }
+}
 .answer-card .tile.other { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.65rem; border-style: dashed; color: var(--muted); font-size: 0.85rem; cursor: text; }
 .answer-card .tile.other input { flex: 1; min-width: 0; padding: 0.15rem 0.4rem; border: 0; border-radius: 0.3rem; background: transparent; font: inherit; color: var(--ink); }
 

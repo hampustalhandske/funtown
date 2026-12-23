@@ -469,3 +469,18 @@ test("enter_still_sends_the_agents_pick_when_her_word_is_ready", async ({ page }
   await expect.poll(() => answers).toEqual([{ card: "q1", decision: "allow", answers: { [MEDIUM.question]: "Keep both (Recommended)" } }]);
 });
 
+
+test("both_ribbons_on_a_narrow_tile_of_a_low_cards_row_never_cover_each_other", async ({ page }) => {
+  // Catches the agent's green ribbon laid over her purple one on a tile a third of the panel wide, so hers read "QUEEN'".
+  const low = asks([FOCUS3, ORDER3, SIZE3].map((q) => ({ ...q, header: q.header.replace("medium", "low") })), ["low", "low", "low"], [0, 0, 0], { word: { state: "ready", letter: "w1", picks: [[0], [0], [0]] } });
+  await open(page, town([low], queen("idle")));
+  const brief = await cardIn(page, "csv-export");
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  for (const label of ["Asks", "Fixes", "Five"]) {
+    const both = tile(brief, label);
+    const [t, q, a] = [await box(both), await box(both.locator(".ribbon.queens")), await box(both.locator(".ribbon:not(.queens)"))];
+    expect(t.width, `${label} sits in a row of three`).toBeLessThan(200);
+    expect(q.x + q.width, `${label}: her ribbon ends before the agent's starts`).toBeLessThan(a.x);
+    expect(a.x + a.width, `${label}: the agent's ribbon stays on the tile`).toBeLessThanOrEqual(t.x + t.width);
+  }
+});
