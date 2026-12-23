@@ -8,10 +8,8 @@ import { onHill, onPlateau, onStair } from "../../web/src/town/hill.ts";
 import { landHeight, LIGHTHOUSE, SQUARE } from "../../web/src/town/island.ts";
 import { FOOT_PLACES } from "../../web/src/town/line.ts";
 import { doorOf, footprintOf, worldToHouse } from "../../web/src/town/houses.ts";
-import { hatRig, hitOf } from "../../web/src/town/rig.ts";
-import { FOLK_SCALE, geometryOf } from "../../web/src/town/folk-parts.ts";
-import { costumeOf } from "../../web/src/town/folk.ts";
-import { Box3 } from "three";
+import { hatWidth, hitOf } from "../../web/src/town/rig.ts";
+import { FOLK_SCALE } from "../../web/src/town/folk-parts.ts";
 
 const house = (project: string, leads: Lead[], parcels?: Parcel[]): House => houseOf(project, leads, { parcels });
 const parcel = (number: number, checks: Parcel["checks"] = "none"): Parcel => parcelOf(number, { checks });
@@ -193,7 +191,9 @@ describe("layout", () => {
       const out = (p: { x: number; z: number }) => (p.x - b.at.x) * Math.sin(b.facing) + (p.z - b.at.z) * Math.cos(b.facing);
       const mine = folk.filter((f) => f.cwd === b.cwd);
       for (const f of mine) expect(f.facing, `${f.id} faces out from its house`).toBeCloseTo(b.facing);
-      for (const f of mine.filter((f) => f.pose === "stuck")) expect(dist(f.at, door), `${f.id} on its own doorstep`).toBeLessThan(0.9);
+      // A stuck worker in a hat wider than the cap (the implementer's hard hat) beside the stuck lead in front of the door
+      // takes the place beyond the porch, so no two hats touch: still at its own door.
+      for (const f of mine.filter((f) => f.pose === "stuck")) expect(dist(f.at, door), `${f.id} on its own doorstep`).toBeLessThan(f.hat === "captain" ? 0.9 : 1.35);
       for (const f of mine.filter((f) => f.pose === "rest")) expect(dist(f.at, door), `${f.id} by its door`).toBeLessThan(1);
       for (const f of mine.filter((f) => f.pose === "inside")) expect(dist(f.at, door), `${f.id} inside, at its own door`).toBeLessThan(1e-9);
       for (const p of parcels.filter((p) => p.cwd === b.cwd)) expect(out(p.at), `parcel ${p.number} outside the front wall`).toBeGreaterThan(1.1);
@@ -251,20 +251,36 @@ describe("layout", () => {
     }
   });
 
-  test("the_doors_spacing_is_the_widest_hats_width_plus_a_little_read_from_the_rig_not_typed", async () => {
-    // Catches a typed spacing that a wider hat would leave behind: the width is measured here from the hat's own parts, at the
-    // folk's scale, with its own boxes, and the spacing must clear it by 0.05 (an upper bound keeps it from being just huge).
-    const hat = costumeOf(undefined, true).hat;
-    const box = new Box3();
-    for (const part of hatRig(hat, "#ffffff").parts) {
-      const geometry = geometryOf(part.kind);
-      geometry.computeBoundingBox();
-      box.union(geometry.boundingBox!.clone().applyMatrix4(part.local));
+  test("a_hats_width_is_read_from_its_parts_at_the_folks_scale", async () => {
+    // Catches a width measured wrong: the straw hat's widest part is its brim, a cylinder of radius 0.5.
+    expect(hatWidth("straw")).toBeCloseTo(2 * 0.5 * FOLK_SCALE, 6);
+  });
+
+  test("the_doors_grid_is_the_captains_cap_plus_a_little_so_six_resting_captains_fit", async () => {
+    // Catches a typed spacing that a change to the cap would leave behind.
+    expect(DOOR_SPACING).toBeCloseTo(hatWidth("captain") + 0.05, 9);
+  });
+
+  /** Every role a subagent outside a house can have, one per hat it wears (`undefined` is the plain cap). */
+  const ROLES = [undefined, "implementer", "test-writer", "explorer", "Plan", "general-purpose", "ui-reviewer", "code-reviewer"];
+  /** How far apart two figures of one door's first places must stand: the wider of their two hats, and 0.05. */
+  const apart = (f: { hat: Parameters<typeof hatWidth>[0] }, g: { hat: Parameters<typeof hatWidth>[0] }) => Math.max(hatWidth(f.hat), hatWidth(g.hat)) + 0.05;
+
+  test("no_two_hats_touch_at_a_door_for_every_pair_of_hats_that_can_stand_outside", async () => {
+    // Catches one spacing for every hat: two stuck workers in straw hats, or a straw hat beside a resting captain, would
+    // overlap at the captain's spacing. Each pair stands at least the wider of its two hats plus 0.05 apart.
+    const stuck = (id: string, role: string | undefined) => char(id, needs(31, { needs: "stuck", reason: "x", role }));
+    for (const [i, a] of ROLES.entries()) {
+      for (const b of ROLES.slice(i)) {
+        const twoStuck = place(town([house("p", [lead("l", {}, [stuck("a", a), stuck("b", b)])])]));
+        const withResting = place(town([house("p", [lead("l", needs(10, { needs: "turn ended" }), [stuck("b", b)])])]));
+        for (const all of [twoStuck, withResting]) {
+          const folk = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
+          expect(folk.length, `${a} and ${b}`).toBeGreaterThanOrEqual(2);
+          for (const [k, f] of folk.entries()) for (const g of folk.slice(k + 1)) expect(dist(f.at, g.at), `${a} and ${b}: ${f.id} (${f.hat}) and ${g.id} (${g.hat})`).toBeGreaterThanOrEqual(apart(f, g) - 1e-9);
+        }
+      }
     }
-    const widest = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * FOLK_SCALE;
-    expect(widest).toBeGreaterThan(0.7);
-    expect(DOOR_SPACING).toBeGreaterThanOrEqual(widest + 0.05 - 1e-9);
-    expect(DOOR_SPACING).toBeLessThan(widest + 0.06);
   });
 
   test("at_every_lot_of_the_ring_the_first_places_of_a_door_are_a_hats_width_apart_two_stuck_three_resting_and_a_thrower", async () => {
@@ -278,7 +294,8 @@ describe("layout", () => {
     const all = layout(town(houses, { listedAt: 1_000_000 }), [], 1_000_000, false);
     const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
     expect(outside).toHaveLength(12 * 6);
-    for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1).filter((g) => g.cwd === f.cwd)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(DOOR_SPACING - 1e-9);
+    // One door's figures a hat's width apart; a neighbour's at least 0.5 away, so no two crowds of the ring meet.
+    for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual((g.cwd === f.cwd ? DOOR_SPACING : 0.5) - 1e-9);
   });
 
   test("resting_leads_at_one_door_never_touch_up_to_the_most_the_first_places_hold_and_then_stand_in_the_rows_again", async () => {
@@ -315,7 +332,8 @@ describe("layout", () => {
       const all = layout(town(ring(rest, stuck, fire), { listedAt: 1_000_000 }), [], 1_000_000, false);
       const outside = [...of(all, "lead"), ...of(all, "hat")].filter((f) => f.pose !== "inside");
       expect(outside, `${rest} resting, ${stuck} stuck, fire ${fire}`).toHaveLength(12 * count);
-      for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1).filter((g) => g.cwd === f.cwd)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual(DOOR_SPACING - 1e-9);
+      // One door's figures a hat's width apart; a neighbour's at least 0.5 away, so no two crowds of the ring meet.
+      for (const [i, f] of outside.entries()) for (const g of outside.slice(i + 1)) expect(dist(f.at, g.at), `${f.id} and ${g.id}`).toBeGreaterThanOrEqual((g.cwd === f.cwd ? DOOR_SPACING : 0.5) - 1e-9);
     }
   });
 
