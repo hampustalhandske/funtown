@@ -171,7 +171,7 @@ test("her_slot_names_the_question_her_pick_is_no_option_of_and_does_not_claim_al
   // Catches a slot that claims all picks are marked when one question matched nothing.
   await open(page, town([three(PICKED)], queen("idle")));
   const brief = await cardIn(page, "csv-export");
-  await expect(slot(brief)).toContainText("Her pick for question 3 isn't one of the options: read her word.");
+  await expect(slot(brief)).toContainText("Her pick for question 3 isn't marked: read her word.");
   await expect(slot(brief)).not.toContainText("Her pick for question 1");
   await expect(slot(brief)).not.toContainText("Her picks are marked on the options");
 });
@@ -181,7 +181,7 @@ test("her_slot_says_her_picks_are_marked_when_every_question_matched", async ({ 
   await open(page, town([three({ state: "ready", letter: "w1", picks: [[0], [1], [2]] })], queen("idle")));
   const brief = await cardIn(page, "csv-export");
   await expect(slot(brief)).toContainText("Her picks are marked on the options with a purple ribbon.");
-  await expect(slot(brief)).not.toContainText("isn't one of the options");
+  await expect(slot(brief)).not.toContainText("isn't marked");
 });
 
 test("a_one_question_card_has_the_singular_line_for_her_pick", async ({ page }) => {
@@ -196,7 +196,7 @@ test("a_one_question_card_whose_pick_matched_nothing_says_so_and_marks_nothing",
   // Catches a mark drawn from a pick that matched nothing.
   await open(page, town([withWord({ state: "ready", letter: "w1", picks: [null] })], queen("idle")));
   const brief = await cardIn(page, "csv-export");
-  await expect(slot(brief)).toContainText("Her pick isn't one of the options: read her word.");
+  await expect(slot(brief)).toContainText("Her pick isn't marked: read her word.");
   await expect(brief.locator(".ribbon.queens")).toHaveCount(0);
 });
 
