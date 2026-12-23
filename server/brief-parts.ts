@@ -54,9 +54,13 @@ function named(labels: string[], said: string, multi: boolean): number[] | null 
   return held.size === 1 ? [...held] : null;
 }
 
+/** A line that starts her Pick part: "Pick:" after any list number, quote or Markdown marks, with the marks after it. */
+const PICK = /^[\s>*_-]*(?:\d+\.\s*)?[*_]*Pick[*_]*:[*_]*/gm;
+
 /**
  * The options the Queen's word `text` picks on `card`: one entry per question in order (a plan has one), each the
- * matched option indexes or null; undefined for a permission card. Her pick is the part after `Pick:` up to `Why:`.
+ * matched option indexes or null; undefined for a permission card. Her pick is the part after the last line that starts
+ * with `Pick:` (her reply ends with her own three parts, so an earlier one is quoted) up to `Why:`.
  * On a card of several questions each question's text is its own `Q<n>:` line and a question with none gets null; else
  * it is the whole part.
  */
@@ -66,9 +70,9 @@ export function picksOf(card: Pick<Card, "kind" | "input">, text: string): (numb
   const questions = asked
     ? asked.map((q) => ({ multi: q.multiSelect === true, labels: (q.options ?? []).map((o) => (typeof o?.label === "string" ? o.label : "")) }))
     : [{ multi: false, labels: PLAN_LABELS }];
-  const from = text.indexOf("Pick:");
-  if (from < 0) return questions.map(() => null);
-  const rest = text.slice(from + "Pick:".length);
+  const from = [...text.matchAll(PICK)].at(-1);
+  if (from === undefined) return questions.map(() => null);
+  const rest = text.slice(from.index + from[0].length);
   const why = rest.indexOf("Why:");
   const part = why < 0 ? rest : rest.slice(0, why);
   if (questions.length === 1) return [named(questions[0].labels, part, questions[0].multi)];

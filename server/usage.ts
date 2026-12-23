@@ -1,8 +1,9 @@
 import { isObject } from "./json.ts";
 import type { UsageWindow } from "./types.ts";
 
-/** Claude Code's two usage windows, by the key it gives each under `rate_limits` and by the name the State gives it. */
-export const WINDOWS = [["five_hour", "fiveHour"], ["seven_day", "sevenDay"]] as const;
+const HOUR = 3_600_000;
+/** Claude Code's two usage windows, by the key it gives each under `rate_limits`, by the name the State gives it, and by its length in ms. */
+export const WINDOWS = [["five_hour", "fiveHour", 5 * HOUR], ["seven_day", "sevenDay", 7 * 24 * HOUR]] as const;
 
 /**
  * The usage windows the sessions' status line events bring, for the stats panel.
@@ -18,12 +19,15 @@ export const WINDOWS = [["five_hour", "fiveHour"], ["seven_day", "sevenDay"]] as
 export function createUsage(opts: { changed: () => void }) {
   const windows: { fiveHour?: UsageWindow; sevenDay?: UsageWindow } = {};
 
-  /** The window `raw` (`{ used_percentage, resets_at }` as Claude Code gives it) as the State holds it, or undefined when it is invalid or has reset. */
-  const windowOf = (raw: unknown, now: number): UsageWindow | undefined => {
+  /**
+   * The window `raw` (`{ used_percentage, resets_at }` as Claude Code gives it) as the State holds it, or undefined when it is
+   * invalid, has reset, or resets more than its `length` and an hour from now.
+   */
+  const windowOf = (raw: unknown, now: number, length: number): UsageWindow | undefined => {
     if (!isObject(raw)) return undefined;
     const { used_percentage: used, resets_at: resets } = raw;
     if (typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 100) return undefined;
-    if (typeof resets !== "number" || Number.isNaN(new Date(resets * 1000).getTime()) || resets * 1000 <= now) return undefined;
+    if (typeof resets !== "number" || !Number.isFinite(resets) || resets * 1000 <= now || resets * 1000 > now + length + HOUR) return undefined;
     return { left: Math.round(100 - used), resetsAt: resets * 1000, at: now };
   };
 
@@ -35,8 +39,8 @@ export function createUsage(opts: { changed: () => void }) {
       if (typeof session !== "string" || session === "" || !isObject(limits)) return;
       const now = Date.now();
       let changed = false;
-      for (const [key, name] of WINDOWS) {
-        const window = windowOf(limits[key], now);
+      for (const [key, name, length] of WINDOWS) {
+        const window = windowOf(limits[key], now, length);
         const held = windows[name];
         if (window === undefined) continue;
         if (held !== undefined && (window.resetsAt < held.resetsAt || (window.resetsAt === held.resetsAt && window.left > held.left))) continue;

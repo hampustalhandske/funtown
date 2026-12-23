@@ -80,6 +80,35 @@ describe("a worker's task", () => {
     expect(task.description.length).toBe(80);
   });
 
+  it("a_description_is_one_line_with_each_run_of_spaces_control_or_format_characters_one_space", async () => {
+    const { url } = await withLead();
+    await post(url, startOf("a1"));
+    await post(url, ev("PostToolUse", launched("a1", { description: " tidy\nthe\u0007 docs\t\u202eup\r\n " })));
+    expect((await subOf(url, "a1"))!.task).toEqual({ description: "tidy the docs up" });
+  });
+
+  it("a_long_description_is_cut_between_characters_never_inside_one", async () => {
+    const { url } = await withLead();
+    await post(url, startOf("a1"));
+    await post(url, ev("PostToolUse", launched("a1", { description: "\u{1F600}".repeat(81) })));
+    expect(((await subOf(url, "a1"))!.task as { description: string }).description).toBe(`${"\u{1F600}".repeat(79)}…`);
+  });
+
+  it("a_model_is_kept_only_as_one_short_word", async () => {
+    const { url } = await withLead();
+    const models = { a1: "claude-sonnet-4.5", a2: "m".repeat(41), a3: "sonnet\nhaiku" };
+    for (const [id, model] of Object.entries(models)) {
+      await post(url, startOf(id));
+      await post(url, ev("PostToolUse", launched(id, { description: `Task ${id}`, model })));
+    }
+    const l = await lead(url, (x) => x.subagents.filter((a) => a.task).length === 3);
+    expect(Object.fromEntries(l.subagents.map((a) => [a.id, a.task]))).toEqual({
+      a1: { description: "Task a1", model: "claude-sonnet-4.5" },
+      a2: { description: "Task a2" },
+      a3: { description: "Task a3" },
+    });
+  });
+
   it("a_ghost_agent_takes_no_call", async () => {
     const { url } = await withLead();
     await post(url, ev("PostToolUse", launched("g1", { description: "Research usage lag" })));

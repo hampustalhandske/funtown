@@ -33,8 +33,9 @@ export type Character = {
   station?: Station;
   /**
    * A subagent's: what the Agent call that started it was sent to do, from that call's PostToolUse (whose
-   * `tool_response.agentId` names it): `description` as written, cut at 80 characters with an ellipsis, and `model`
-   * only when the call names one, as written. Never the prompt. Absent until that PostToolUse and for a lead.
+   * `tool_response.agentId` names it): `description` on one line (each run of spaces, control or format characters one
+   * space), cut at 80 characters with an ellipsis, and `model` only when the call names one as one short word (letters,
+   * digits, `_ . -`, at most 40), as written. Never the prompt. Absent until that PostToolUse and for a lead.
    */
   task?: { description: string; model?: string };
 };

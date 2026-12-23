@@ -123,6 +123,17 @@ describe("the usage windows decided by their numbers", () => {
     expect(usage.windows().fiveHour?.left).toBe(0);
   });
 
+  it("skips_a_window_that_resets_more_than_its_own_length_and_an_hour_from_now", () => {
+    // Catches a reset far in the future being taken: it would win over every true reading until the server restarts.
+    const HOUR = 3600;
+    const { usage } = usageAt();
+    usage.reading(line("a", 1, { five_hour: win(10, at(6 * HOUR + 60)), seven_day: win(10, at(7 * 24 * HOUR + HOUR + 60)) }));
+    expect(usage.windows()).toEqual({});
+    usage.reading(line("a", 1, { five_hour: win(20, at(6 * HOUR - 60)), seven_day: win(20, at(7 * 24 * HOUR + HOUR - 60)) }));
+    expect(usage.windows().fiveHour?.left).toBe(80);
+    expect(usage.windows().sevenDay?.left).toBe(80);
+  });
+
   it("ignores_an_event_without_a_non_empty_string_session_id", () => {
     // Catches a post that names no session being taken as a reading.
     const { usage, changes } = usageAt();

@@ -53,18 +53,24 @@ function runningIds(tasks: HookEvent["background_tasks"]): Set<string> {
 
 /** The longest task description a subagent shows. */
 const MAX_TASK = 80;
+/** A model an Agent call names, kept only as one short word: `sonnet`, or a full model id. */
+const MODEL = /^[\w.-]{1,40}$/;
 
 /**
  * The subagent an Agent call's PostToolUse names (`tool_response.agentId`) and the task that call gives it (its
- * description cut at MAX_TASK, its `model` only when named), or undefined for any other event or one without both.
+ * description on one line, cut at MAX_TASK characters, its `model` only when it names one as one short word), or undefined
+ * for any other event or one without both.
  */
 function launchedTask(event: HookEvent): { agentId: string; task: NonNullable<Character["task"]> } | undefined {
   if (event.hook_event_name !== "PostToolUse" || event.tool_name !== "Agent") return undefined;
   const agentId = isObject(event.tool_response) ? event.tool_response.agentId : undefined;
   const { description, model } = event.tool_input ?? {};
   if (typeof agentId !== "string" || agentId === "" || typeof description !== "string") return undefined;
-  const cut = description.length > MAX_TASK ? `${description.slice(0, MAX_TASK - 1)}…` : description;
-  return { agentId, task: typeof model === "string" && model !== "" ? { description: cut, model } : { description: cut } };
+  // One line: each run of spaces, control or format characters is one space; then cut between characters, never inside one.
+  const chars = Array.from(description.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim());
+  if (chars.length === 0) return undefined;
+  const cut = chars.length > MAX_TASK ? `${chars.slice(0, MAX_TASK - 1).join("")}…` : chars.join("");
+  return { agentId, task: typeof model === "string" && MODEL.test(model) ? { description: cut, model } : { description: cut } };
 }
 
 function waitingOn(n: number): string {

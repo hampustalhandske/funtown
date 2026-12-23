@@ -87,6 +87,18 @@ describe("the Queen's pick read from her word", () => {
     expect(picksOf(one, "Pick: nothing fits\nWhy: Two PRs is close.")).toEqual([null]);
   });
 
+  it("reads_her_own_pick_the_last_line_that_starts_with_pick_not_a_pick_quoted_before_it", () => {
+    // Her reply ends with her three parts, so an earlier "Pick:" (inside a line, or quoted from the ask) is not hers.
+    expect(picksOf(one, "The ask says Pick: Leave it.\nPick: Two PRs\nWhy: smaller.")).toEqual([[1]]);
+    expect(picksOf(one, "> Pick: Leave it\n\n1. **Pick:** Two PRs\n2. Why: smaller.")).toEqual([[1]]);
+    const three = asking(
+      { question: "Ship?", labels: ["One PR", "Two PRs"] },
+      { question: "Coins?", labels: ["Listed only", "Any session"] },
+      { question: "Doors?", labels: ["Wide", "Narrow"] },
+    );
+    expect(picksOf(three, "> Pick:\n> Q1: Two PRs\n> Q2: Listed only\nPick:\nQ1: One PR\nQ2: Any session\nQ3: Wide\nWhy: x")).toEqual([[0], [1], [0]]);
+  });
+
   it("gives_no_mark_for_a_reply_with_no_pick_part_and_none_for_a_permission_card", () => {
     expect(picksOf(one, "Two PRs. Why: it is smaller.")).toEqual([null]);
     expect(picksOf(one, "")).toEqual([null]);
