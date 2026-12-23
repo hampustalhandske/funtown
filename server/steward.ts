@@ -320,7 +320,8 @@ export function createSteward(opts: {
           logError("steward", `the steward's turn failed on card ${card}`);
           words.set(card, { state: "failed", reason: WORD_FAILS.error });
         } else if (letter && missing.length === 0) {
-          const picks = picksOf(cards().find((c) => c.id === card) ?? { kind: "permission", input: {} }, letter.text);
+          const asked = cards().find((c) => c.id === card);
+          const picks = asked && picksOf(asked, letter.text);
           words.set(card, { state: "ready", letter: letter.id, ...(picks && { picks }) });
         } else {
           logError("steward", `reply on card ${card} lacks ${missing.join(", ")}`);

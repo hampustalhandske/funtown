@@ -2,13 +2,13 @@ import { isObject } from "./json.ts";
 import type { UsageWindow } from "./types.ts";
 
 /** Claude Code's two usage windows, by the key it gives each under `rate_limits` and by the name the State gives it. */
-const WINDOWS = [["five_hour", "fiveHour"], ["seven_day", "sevenDay"]] as const;
+export const WINDOWS = [["five_hour", "fiveHour"], ["seven_day", "sevenDay"]] as const;
 
 /**
  * The usage windows the sessions' status line events bring, for the stats panel.
  *
  * Any session's event is a reading, listed or not, and each window in it is decided alone by its numbers: it is taken when
- * no window is held, or the held one resets earlier, or at the same time with as much left or more. So a stale repeat
+ * no window is held, or the held one resets earlier, or at the same reset with no more left than the held one. So a stale repeat
  * (an idle session's status line, a post that came late) loses to newer numbers, and nothing about a session is kept:
  * the first event after a restart counts. Taking a window sets its `at` to now, so two sessions posting the same numbers
  * keep the coin's age fresh.

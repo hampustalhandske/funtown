@@ -3,6 +3,7 @@ import { basename, relative, resolve } from "node:path";
 import type { Listed } from "./agents.ts";
 import { EndedSessions, type ListedRow } from "./ended.ts";
 import type { Journal } from "./journal.ts";
+import { isObject } from "./json.ts";
 import { houseOf } from "./projects.ts";
 import { terminalOf } from "./terminal-apps.ts";
 import { askKey, askOf, endsAsk, SIBLING_MS } from "./tool-calls.ts";
@@ -59,8 +60,7 @@ const MAX_TASK = 80;
  */
 function launchedTask(event: HookEvent): { agentId: string; task: NonNullable<Character["task"]> } | undefined {
   if (event.hook_event_name !== "PostToolUse" || event.tool_name !== "Agent") return undefined;
-  const response = event.tool_response;
-  const agentId = typeof response === "object" && response !== null ? (response as Record<string, unknown>).agentId : undefined;
+  const agentId = isObject(event.tool_response) ? event.tool_response.agentId : undefined;
   const { description, model } = event.tool_input ?? {};
   if (typeof agentId !== "string" || agentId === "" || typeof description !== "string") return undefined;
   const cut = description.length > MAX_TASK ? `${description.slice(0, MAX_TASK - 1)}…` : description;

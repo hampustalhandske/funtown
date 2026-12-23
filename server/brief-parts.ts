@@ -30,18 +30,8 @@ export function standing({ phase, steps }: { phase: string; steps?: string[] }):
 /** What a plan card offers, in the order its tiles show them. */
 export const PLAN_LABELS = ["Approve", "Keep planning"];
 
-/** Marks around a pick that are not part of the label: spaces, quotes and backticks. */
-const WRAP = /^[\s"'`\u2018\u2019\u201c\u201d]+|[\s"'`\u2018\u2019\u201c\u201d]+$/g;
-/** `text` without the marks around it and a final full stop, in lower case, so two spellings of a label compare equal. */
-function bare(text: string): string {
-  let was: string;
-  let now = text;
-  do {
-    was = now;
-    now = now.replace(WRAP, "").replace(/\.$/, "");
-  } while (now !== was);
-  return now.toLowerCase();
-}
+/** `text` without the spaces, quotes and backticks around it and a final full stop, in lower case, so two spellings of a label compare equal. */
+const bare = (text: string) => text.replace(/^[\s"'`\u2018\u2019\u201c\u201d]+|[\s"'`\u2018\u2019\u201c\u201d.]+$/g, "").toLowerCase();
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
