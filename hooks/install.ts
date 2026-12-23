@@ -80,7 +80,7 @@ function strip(settings: Settings, created?: InstallRecord): void {
 
 /** Says on stderr that the status line is Funtown's wrapper and is left as it is: without the install record the user's own command can't be known. */
 const warnUnrecorded = () =>
-  console.error("The status line in these settings is Funtown's wrapper and there is no record of your own, so it is left as it is: set it by hand.");
+  console.error("The status line in these settings is Funtown's wrapper and there is no record of your own, so it is left as it is, maybe not refreshed every 30 s: set it by hand.");
 
 const [action, flag, custom, ...extra] = process.argv.slice(2);
 const usage = "usage: install.ts install|uninstall [--settings <path>]";

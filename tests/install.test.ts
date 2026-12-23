@@ -337,7 +337,7 @@ it.each([
   ["none", undefined, 30],
   ["a_longer_one", 60, 30],
   ["a_shorter_one", 7, 7],
-  ["one_that_is_not_a_positive_number", "5", 30],
+  ["one_that_is_not_positive", -1, 30],
 ])("install_runs_the_wrapped_status_line_every_30_s_or_more_often_when_the_users_own_has_%s_and_uninstall_restores_theirs", (_name, theirs, wanted) => {
   // Breaks if the wrapper doesn't refresh on a timer (a lead waiting on its agents would post nothing for minutes), slows a user's faster timer, or leaves the timer behind on uninstall.
   const mine: Record<string, unknown> = { ...own, refreshInterval: theirs };
@@ -391,7 +391,7 @@ it.each(["install", "uninstall"] as const)("%s_with_a_wrapped_status_line_and_no
   rmSync(s.state);
   const after = s.run(action);
   expect(after.statusLine).toEqual(wrapped);
-  expect(s.stderr()).toMatch(/status line.*Funtown's wrapper.*no record.*set it by hand/s);
+  expect(s.stderr()).toMatch(/status line.*Funtown's wrapper.*no record.*not refreshed every 30 s.*set it by hand/s);
   expect(s.stderr().trim().split("\n")).toHaveLength(1);
 });
 

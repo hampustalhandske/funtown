@@ -6,6 +6,7 @@ import { claudeEnv } from "../server/agents.ts";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 import { writeAtomic } from "../server/files.ts";
 import { isObject, parseObject } from "../server/json.ts";
+import { WINDOWS } from "../server/usage.ts";
 
 // A lead Funtown started runs this as its status line. Claude Code gives it the session's
 // state as JSON on stdin and shows whatever it prints. It tells the local server the session
@@ -29,7 +30,7 @@ type Fields = Record<string, unknown>;
 
 const DAY = 86_400_000;
 
-/** The last posted numbers in the file, `{ [session]: { requests, fiveHour?, sevenDay?, at } }` (each window `{ used, resets }`) with `at` the ms they were posted; empty when it is missing, can't be read or isn't a JSON object. */
+/** The last posted numbers in the file, `{ [session]: { requests, five_hour?, seven_day?, at } }` (each window `{ used_percentage?, resets_at? }` as `windowsOf` gives it) with `at` the ms they were posted; empty when it is missing, can't be read or isn't a JSON object. */
 function readPosted(): Fields {
   try {
     return parseObject(readFileSync(postedPath, "utf8"));
@@ -43,14 +44,14 @@ const requestsOf = (input: Fields) => pick(input.prompt_cache, ["requests"])?.re
 
 const NUMBERS = ["used_percentage", "resets_at"];
 
+/** Claude Code's two windows, by their key under `rate_limits`, in the input and in the posted-counts file. */
+const WINDOW_KEYS = WINDOWS.map(([key]) => key);
+
 /** The two usage windows in the script's input, each `{ used_percentage, resets_at }` with only the fields Claude Code gave, and only when it gave one of them. */
 function windowsOf(input: Fields): Fields {
   const limits = isObject(input.rate_limits) ? input.rate_limits : {};
-  return pick({ five_hour: pick(limits.five_hour, NUMBERS), seven_day: pick(limits.seven_day, NUMBERS) }, ["five_hour", "seven_day"]) ?? {};
+  return pick(Object.fromEntries(WINDOW_KEYS.map((key) => [key, pick(limits[key], NUMBERS)])), WINDOW_KEYS) ?? {};
 }
-
-/** Claude Code's two windows, by their key in the input and in the posted-counts file. */
-const FILE_KEYS = [["five_hour", "fiveHour"], ["seven_day", "sevenDay"]] as const;
 
 /**
  * Notes the numbers of `bytes`, the script's input, and says whether they are new: its session
@@ -75,18 +76,10 @@ function noteNumbers(bytes: Buffer): boolean {
   const windows = windowsOf(input);
   const known = readPosted();
   const last = known[session];
-  const entry: Fields = { requests };
-  let changed = !isObject(last) || last.requests !== requests;
-  for (const [key, name] of FILE_KEYS) {
-    const given = windows[key];
-    const before = isObject(last) ? last[name] : undefined;
-    if (!isObject(given)) {
-      if (before !== undefined) entry[name] = before;
-      continue;
-    }
-    entry[name] = { used: given.used_percentage, resets: given.resets_at };
-    if (!isObject(before) || before.used !== given.used_percentage || before.resets !== given.resets_at) changed = true;
-  }
+  const before = isObject(last) ? last : {};
+  // A window the input leaves out keeps its last numbers on file.
+  const entry: Fields = { requests, ...pick(before, WINDOW_KEYS), ...windows };
+  const changed = !isObject(last) || last.requests !== requests || WINDOW_KEYS.some((key) => JSON.stringify(entry[key]) !== JSON.stringify(before[key]));
   if (!changed) return false;
   const time = Date.now();
   const kept = Object.entries(known).filter(([, e]) => isObject(e) && typeof e.at === "number" && e.at > time - DAY);

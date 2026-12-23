@@ -104,8 +104,8 @@ const postedFile = () => join(realDir(), "posted.json");
 /** The counts the script wrote to `file`. */
 const posted = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 const HOUR = 3_600_000;
-/** The windows of `input` as the script keeps them in the posted-counts file. */
-const WINDOWS = { fiveHour: { used: 41, resets: 1_900_000_000 }, sevenDay: { used: 12, resets: 1_900_500_000 } };
+/** The windows of `input` as the script keeps them in the posted-counts file: as Claude Code gave them. */
+const WINDOWS = { five_hour: { used_percentage: 41, resets_at: 1_900_000_000 }, seven_day: { used_percentage: 12, resets_at: 1_900_500_000 } };
 
 it("status_line_posts_a_session_once_for_the_same_request_count_and_again_for_a_new_one", async () => {
   // Breaks if an idle session's refresh posts again, or a new count is held back by the old one.
