@@ -46,7 +46,8 @@ Door spacing
 
 1. As a user, I want resting leads at one door never to overlap, so that I can count them at a glance.
 2. As a user, I want a crowded door to stand in its rows as today, so that a busy house still reads as busy.
-3. As a user, I want the spacing to follow the widest hat, so that a new hat never brings the overlap back.
+3. As a user, I want any two figures in a door's first places to stand at least the wider of their two hats apart, so
+   that no two hats touch and a new hat never brings the overlap back.
 4. As a user, I want every doorway place on dry ground and its own lot at every lot of the ring, as today.
 
 Usage coins
@@ -78,8 +79,8 @@ The Queen's pick
 20. As a user, I want her ribbon never to choose a tile and Enter still to send the agent's pick, so that asking her
     never changes what my keys send.
 21. As a user, I want her slot to say her picks are marked on the options, so that I know where to look.
-22. As a user, I want her slot to say when her pick for a question isn't one of the options, so that I read her word
-    there instead of trusting a missing ribbon.
+22. As a user, I want her slot to say when her pick for a question isn't marked (she named no option, or two on a
+    single choice), so that I read her word there instead of trusting a missing ribbon.
 23. As a user, I want a wrong mark to be impossible, so that a loose reading never marks a tile she didn't name.
 24. As a screen reader user, I want the tile to say "The Queen's pick", so that the ribbon isn't only colour.
 
@@ -128,26 +129,32 @@ A worker's task
 
 ### 1. Door spacing (ticket 1)
 
-- The spacing is the widest hat's diameter in world units plus 0.05, computed from the rig's hat parts at the folk's
-  scale, not typed. It replaces `APART` and the porch's `step`; the `rows` are re-laid at that spacing in the same
-  shape (the second row out in front first, then the ends of the first).
+- The six first places are laid at the captain's cap's width in world units plus 0.05 (`DOOR_SPACING`), computed from
+  the rig's hat parts at the folk's scale, not typed, so six resting captains fit. It replaces `APART` and the porch's
+  `step`; the `rows` are re-laid from that spacing in the same shape (the second row out in front first, then the ends
+  of the first).
+- Any two figures in the first places stand at least the wider of their own two hats' widths plus 0.05 apart
+  (`hatWidth`): a figure takes the first free place of its order that keeps that from everyone already there, so a
+  stuck worker in a straw hat (or the implementer's hard hat, a little wider than the cap) skips a place too near
+  another. Whoever finds no such place stands in the rows, where figures may overlap.
 - The doorway's comment loses "room for five stuck, six resting and a thrower" and says what the strip holds at the
-  new spacing. A larger crowd stands in the rows again, each round a little off, as today; overlap only past that
-  count. No count sign: the town has no words.
-- Ended sessions' placement keeps its rule with the new spacing in place of 0.5.
+  new spacing. A larger crowd stands in the rows again, each round a little off, as today. No count sign: the town has
+  no words.
+- Ended sessions' placement keeps its rule with the same pairwise spacing in place of 0.5.
 - Beaten: a larger typed number (goes stale with the next hat); shrinking the cap (changes the look the user chose).
 
 ### 2. Usage readings decided by their numbers, from any posting session (ticket 2)
 
-- **Post script.** The posted-counts file keeps per session its last posted `requests` and, per window, its
-  `used_percentage` and `resets_at`, with `at` as today. The script posts (and starts its detached copy) when the
-  count or any of those four numbers differs from the last posted ones. A window present before and absent now is no
+- **Post script.** The posted-counts file keeps per session its last posted `requests` and each window as Claude Code
+  gave it (`{ requests, five_hour?, seven_day?, at }`, each window `{ used_percentage, resets_at }`), with `at` as
+  today. The script posts (and starts its detached copy) when the count or any of those four numbers differs from the
+  last posted ones. A window present before and absent now is no
   change (Claude Code drops a window at its reset). An entry with only a count (written by the old script) counts as
   numbers unknown, so it posts once. An idle refresh repeats its numbers, so it costs one Node start and no post:
   ADR 0012's cost promise holds. The 24 h pruning, the atomic write and "a file it can't read counts as empty" stay.
 - **Server.** A `StatusLine` event with a non-empty string `session_id` is a usage reading, from any session,
   listed or not (fix A). Each window is taken alone, by its numbers: valid as today (`used_percentage` 0 to 100, a
-  `resets_at` in the future), and then taken when no window is held, or the held one's `resetsAt` is earlier, or the
+  `resets_at` in the future), and no further ahead than the window's length and an hour, and then taken when no window is held, or the held one's `resetsAt` is earlier, or the
   same and the new `left` is lower or equal. Taking it sets `at` to now, so two sessions posting the same numbers
   keep the coin's age fresh. `left` stays `Math.round(100 - used)`.
 - The count no longer gates a reading. The usage module keeps no per-session memory: the count map, its
@@ -173,11 +180,12 @@ A worker's task
 - **Her reply's shape** (`steward-card.md`): the Pick part reads "1. Pick: the label of the option you would take,
   as written. On a card of several questions, one line per question under Pick, each `Q<n>: <label>`." The three
   labels stay, so the word's required labels don't change.
-- **Reading it** (a pure `picksOf(card, text)` beside the card's brief): the Pick part is the text after `Pick:` up
-  to `Why:`. Each question's text is its `Q<n>:` line, or the whole part on a one-question card or a plan. A match is
+- **Reading it** (a pure `picksOf(card, text)` beside the card's brief): the Pick part is the text after the last line
+  that starts with `Pick:` (after any list number, quote or Markdown marks; her reply ends with her own three parts, so
+  an earlier one is quoted) up to `Why:`. Each question's text is its `Q<n>:` line, or the whole part on a one-question card or a plan. A match is
   an option label, " (Recommended)" dropped, equal to the text after trimming spaces, quotes, backticks and a final
-  full stop, case ignored; else the one label the text holds whole, bounded by non-letters (none or two: no match). A
-  multi-select question marks each label the text holds whole. A plan matches Approve or Keep planning. A question
+  full stop, case ignored; else the one label the text holds whole, bounded by non-letters and not only inside a longer label it also holds (none or two: no
+  match). A multi-select question marks each label the text holds whole. A plan matches Approve or Keep planning. A question
   with no `Q<n>:` line on a card of several gets no match.
 - **On the State:** `word.picks?: (number[] | null)[]`, one entry per question in order (a plan has one), each the
   matched option indexes or null; only on a `ready` word of a question or plan card; a permission card gets none.
@@ -186,14 +194,15 @@ A worker's task
   readers. The ribbon never chooses the tile, never moves the current question, and Enter, 1 to 4 and Send are
   unchanged (ADR 0003, amended). Her ready slot adds one line under her word: "Her picks are marked on the options
   with a purple ribbon." when every question matched (one pick: "Her pick is marked on its option with a purple
-  ribbon."), and for each question that matched nothing, "Her pick for question <n> isn't one of the options: read
-  her word." (on a one-question card: "Her pick isn't one of the options: read her word.").
+  ribbon."), and for each question that matched nothing (she named no option, or two on a single choice), "Her pick for
+  question <n> isn't marked: read her word." (on a one-question card: "Her pick isn't marked: read her word.").
 - **A failed word in plain words.** The steward module writes the plain sentence as the word's `reason` and logs the
   technical one (`server steward`). Titles: "No answer from the Queen"; for an incomplete reply, "The Queen's answer
   came back incomplete". Lines:
   - no reply in 5 minutes: "She didn't answer within 5 minutes."
   - the steward left the list: "Her session closed before she answered."
   - her turn failed: "Her turn ended in an error, so no answer came."
+  - her turn ended with no reply to read: "Her turn ended without an answer."
   - a reply missing parts: "She answered, but left out her pick, so nothing is marked on the options. Her reply is
     below as she wrote it." The missing parts are named in plain words: "her pick", "why", "what to check first",
     joined with commas and "and"; "so nothing is marked on the options" only when the pick is missing. The failed
@@ -218,8 +227,10 @@ A worker's task
   order both join. A ghost agent never takes a call. Every call in the first tests came back `async_launched`; a
   foreground agent (not seen in this version) would show its task only at its end. Until then, no task: it shows as
   today.
-- **State.** A subagent's `task?: { description, model? }`: the description as written, cut at 80 characters with an
-  ellipsis (as the phase file's text is cut), never the prompt; `model` only when the call names one, as written.
+- **State.** A subagent's `task?: { description, model? }`: the description on one line (each run of spaces, control
+  or format characters one space), cut at 80 characters, never inside one, with an ellipsis (as the phase file's text
+  is cut), never the prompt; `model` only when the call names one as one short word (letters, digits, `_ . -`, at most
+  40), as written.
 - **Page.**
   - The subagent's panel title is the description, with "<name> · on <Model>" under it (the model capitalised), "on
     its agent's model" when the call named none. When the lead has `started.agentsModel` (Agents on forces every
@@ -264,7 +275,9 @@ session, and only to this Mac.
 6. Plain sentences written by the server, the failed reply shown.
 7. The worker join by order at SubagentStart, corrected by `agentId`; the description as written, cut at 80. Changed
    by first test 4: the PostToolUse join alone.
-8. Door spacing from the rig's widest hat.
+8. Door spacing from the rig's widest hat. Changed in the end review (the build lead's call, 2026-12-23): the first
+   places are laid by the captain's cap, and any two figures in them stand at least the wider of their own two hats
+   apart, so six resting captains still fit and a wider hat gets its room.
 9. The stale house phase file left to specs 2 and the workflow; the 5-minute age chip left out.
 
 ### Beyond decision 08, added here
@@ -276,6 +289,9 @@ session, and only to this Mac.
 4. A PostToolUse that arrives before its SubagentStart joins ahead.
 5. First test 6 below (the same `resets_at` across sessions), since the numbers rule compares resets.
 6. The Map's status line and `usage.ts` lines in CLAUDE.md change with the Event line, since they name the count rule.
+7. From the end review: her slot's line for an unmatched question says "isn't marked" (it may have named two options,
+   not none); the posted-counts file keeps each window as Claude Code gave it; and the failed word's words gain "Her
+   turn ended without an answer." for a turn that ended with no reply to read.
 
 ## Testing Decisions
 
@@ -283,9 +299,11 @@ session, and only to this Mac.
   words, the places at a door. No test of a map's contents or of how a call is stored.
 - **Seam 1, pure rules** (Vitest; prior art `tests/town/layout.test.ts`, `tests/usage.test.ts`,
   `tests/steward.test.ts`'s brief tests):
-  - Layout: every pair of doorway places (porch, step, first round of the rows) at least the spacing apart, the
-    spacing at least the widest hat plus 0.05, on dry ground and its own lot at every lot of the ring; a crowd past
-    the strip's count stands in the rows again, each round off.
+  - Layout: every pair of figures in a door's six first places at least the wider of their two hats plus 0.05 apart,
+    for every pair of hats that can stand outside; the grid the captain's cap plus 0.05, checked against `hatWidth`,
+    and `hatWidth` checked once against a hat of known size; every place on dry ground and its own lot at every lot of
+    the ring, and a neighbour's figures at least 0.5 away; a crowd past the first places stands in the rows again, each
+    round off. Only the first places keep the spacing: the rows may overlap.
   - Usage: a later reset wins; the same reset with less left wins, with equal left refreshes `at`, with more left
     loses; an earlier reset loses; an unlisted session's reading counts; the first event of a session counts (no
     count needed); a malformed window is skipped alone; a reset in the past is skipped; a fractional

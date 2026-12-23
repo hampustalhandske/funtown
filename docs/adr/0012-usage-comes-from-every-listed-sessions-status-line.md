@@ -66,3 +66,5 @@ and a lead waiting on its agents posted nothing, since its request count leaves 
   user's `statusLine` as recorded, with or without their own `refreshInterval`. Cost: one short
   Node run per session every 30 s, which posts nothing unless a number changed, and the user's own
   status line command runs that often too.
+- The title's and the file name's "listed" is kept so that links to this ADR still work; since this
+  amendment it no longer holds: usage comes from every session's status line, listed or not.
