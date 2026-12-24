@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ElementType, type KeyboardEvent, type ReactNode } from "react";
-import { planTop } from "../../server/brief-parts.ts";
+import { PLAN_LABELS, planTop } from "../../server/brief-parts.ts";
 import type { Card, Character, Closed, House, Lead, Restorable } from "../../server/types.ts";
-import { askOf, closedFoot, goalOf, isHeavy, SEVERITY, shownLabel, stakesOf, topicOf, unsentWords, wordsOf } from "./brief.ts";
+import { askOf, closedFoot, goalOf, isHeavy, pickLines, SEVERITY, shownLabel, stakesOf, topicOf, unsentWords, wordsOf } from "./brief.ts";
 import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
 import { useArmed, useKey, useUndo } from "./keys.ts";
 import { useNow, waited } from "./needs.tsx";
@@ -26,8 +26,8 @@ const LANDING = new Map(Object.entries({
 
 /** A plan's two answers, the first being the agent's pick (it proposed the plan). */
 const PLAN_OPTIONS: Option[] = [
-  { label: "Approve", description: "The agent leaves plan mode and starts editing." },
-  { label: "Keep planning", description: "Your note goes back; nothing is edited." },
+  { label: PLAN_LABELS[0], description: "The agent leaves plan mode and starts editing." },
+  { label: PLAN_LABELS[1], description: "Your note goes back; nothing is edited." },
 ];
 
 /** What the key line says when Enter or a number key won't act, by the reason (the rest are built from the card's questions). */
@@ -98,11 +98,21 @@ const QUEEN_WAITING = {
   writing: { title: "The Queen is writing", line: "Usually under a minute." },
 } as const;
 
+/** Her letter `id` of the steward `lead`, as she wrote it. */
+const Reply = ({ lead, id }: { lead: string; id: string }) => (
+  <LazyBoundary>
+    <Suspense fallback={null}>
+      <LetterById lead={lead} id={id} className="q-word" />
+    </Suspense>
+  </LazyBoundary>
+);
+
 /**
  * The Queen's slot on a card: the button to ask her, or where her word is, or the word itself (fetched by its letter
  * id, as written). `asking` is the undo window of an ask; `steward` is her listed session, which tells "starting" (none
- * yet) from "busy" (a queued word waits behind her work) and "queued" (she is listed and not working). Her pick is
- * never marked on the options.
+ * yet) from "busy" (a queued word waits behind her work) and "queued" (she is listed and not working). A ready word
+ * says where her picks are marked (the tiles wear them) and for which question they are no option; a failed word that
+ * came back with her reply, an incomplete one, shows it as she wrote it.
  */
 function QueenSlot({ word, asking, steward, error, posting, cap, onAsk }: {
   word: NonNullable<Card["word"]>; asking: boolean; steward?: Lead; error: string | null; posting: boolean; cap: boolean; onAsk: () => void;
@@ -136,21 +146,15 @@ function QueenSlot({ word, asking, steward, error, posting, cap, onAsk }: {
       {state === "ready" && (
         <>
           <p className="q-title">The Queen's word</p>
-          {steward && word.letter ? (
-            <LazyBoundary>
-              <Suspense fallback={null}>
-                <LetterById lead={steward.id} id={word.letter} className="q-word" />
-              </Suspense>
-            </LazyBoundary>
-          ) : (
-            <p className="q-line">Her session has gone, so her word can't be shown.</p>
-          )}
+          {steward && word.letter ? <Reply lead={steward.id} id={word.letter} /> : <p className="q-line">Her session has gone, so her word can't be shown.</p>}
+          {pickLines(word.picks).map((line) => <p key={line} className="q-line">{line}</p>)}
         </>
       )}
       {state === "failed" && (
         <>
-          <p className="q-title">No word from the Queen</p>
+          <p className="q-title">{word.letter ? "The Queen's answer came back incomplete" : "No answer from the Queen"}</p>
           {word.reason && <p className="q-line">{word.reason}</p>}
+          {steward && word.letter && <Reply lead={steward.id} id={word.letter} />}
           {ask("Ask again")}
         </>
       )}
@@ -191,10 +195,13 @@ function Clamp({ as: El, className, lines, id, children }: { as: ElementType; cl
 
 /**
  * One question's options as tiles: label, then where it leads (cut at `cut` lines when given); the agent's pick wears a
- * ribbon. With `numbered`, the first four carry their number key's keycap; `off` turns the tiles off.
+ * green ribbon at the top right and the options the Queen's word picked (`queen`, indexes) a purple one at the top left,
+ * which a screen reader gets as "The Queen's pick" in the tile's description; on a tile too narrow for both in full they
+ * read "Queen" and "Agent" (card.css). A ribbon never chooses a tile. With
+ * `numbered`, the first four carry their number key's keycap; `off` turns the tiles off.
  */
-function Tiles({ options, pick, chosen, multi, cut, numbered = false, off = false, onToggle }: {
-  options: Option[]; pick: number | null; chosen: string[]; multi: boolean; cut?: number; numbered?: boolean; off?: boolean; onToggle: (label: string) => void;
+function Tiles({ options, pick, queen, chosen, multi, cut, numbered = false, off = false, onToggle }: {
+  options: Option[]; pick: number | null; queen?: number[] | null; chosen: string[]; multi: boolean; cut?: number; numbered?: boolean; off?: boolean; onToggle: (label: string) => void;
 }) {
   const id = useId();
   return (
@@ -205,12 +212,18 @@ function Tiles({ options, pick, chosen, multi, cut, numbered = false, off = fals
             type={multi ? "checkbox" : "radio"}
             name={id}
             aria-label={shownLabel(option.label)}
-            aria-describedby={option.description ? `${id}-${i}` : undefined}
+            aria-describedby={[option.description && `${id}-${i}`, queen?.includes(i) && `${id}-q${i}`].filter(Boolean).join(" ") || undefined}
             checked={chosen.includes(option.label)}
             disabled={off}
             onChange={() => onToggle(option.label)}
           />
-          {pick === i && <span className="ribbon">Agent's pick</span>}
+          {queen?.includes(i) && (
+            <>
+              <span className="ribbon queens" aria-hidden="true">Queen<span className="ribbon-tail">'s pick</span></span>
+              <span hidden id={`${id}-q${i}`}>The Queen's pick</span>
+            </>
+          )}
+          {pick === i && <span className="ribbon">Agent<span className="ribbon-tail">'s pick</span></span>}
           <span className="lab">
             {numbered && i < NUMBER_KEYS && <kbd aria-hidden="true">{i + 1}</kbd>}
             {shownLabel(option.label)}
@@ -430,6 +443,8 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   useKey("4", numberKey(3), numbered);
   useKey("d", () => setRaw((shown) => !shown), keys);
   const enterCap = armed && <kbd aria-hidden="true">Enter</kbd>;
+  /** The options her ready word picked, per question: marked on the tiles, never chosen. */
+  const queensPick = card.word?.state === "ready" ? card.word.picks : undefined;
   /** The Queen's slot, when her word is on for this card. */
   const slot = card.word && (!done || card.word.state === "ready") && (
     <QueenSlot word={card.word} asking={asking !== null} steward={steward} error={wordError} posting={posting} cap={askArmed} onAsk={() => void ask()} />
@@ -522,8 +537,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   return (
     <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}${byMark ? " left" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
       <p className="who">
-        <b>{asker.name}</b>
-        {asker.role && ` (${asker.role})`} · {project}
+        {asker.task ? <><b>{asker.task.description}</b> ({asker.name})</> : <><b>{asker.name}</b>{asker.role && ` (${asker.role})`}</>} · {project}
         {under && ` · under ${under}`} · {done ? "waited" : "waiting"} {waited(card.at, done ? closed.at : now)}
       </p>
       {facts.alsoIn && <TerminalLine {...facts.alsoIn} lead={card.lead} left={byMark} subagent={card.agent !== null} hideButton={done && !byMark} />}
@@ -563,7 +577,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
                   {q.question} <small>· {[topicOf(q.header), SEVERITY[card.questions?.[i]?.level ?? "unstated"].word].filter(Boolean).join(" · ")}</small>
                 </legend>
               )}
-              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && (questions.length === 1 || i === current)} off={done} onToggle={(label) => toggle(i, label)} />
+              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} queen={queensPick?.[i]} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && (questions.length === 1 || i === current)} off={done} onToggle={(label) => toggle(i, label)} />
               <label className="tile other">
                 Other
                 <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} readOnly={done} onFocus={() => setCurrent(i)} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
@@ -579,7 +593,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
           ) : (
             <Clamp as="p" className="plantop" lines={cut}>{plan}</Clamp>
           )}
-          <Tiles options={PLAN_OPTIONS} pick={0} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} off={done} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
+          <Tiles options={PLAN_OPTIONS} pick={0} queen={queensPick?.[0]} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} off={done} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
           {!approve && <textarea className="note" aria-label="Note to the agent" placeholder="Your note to the agent (optional)" rows={2} readOnly={done} value={note} onChange={(e) => setNote(e.target.value)} />}
         </>
       )}

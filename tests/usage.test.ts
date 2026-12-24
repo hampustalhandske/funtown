@@ -1,8 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { ev, fakeClaude, hold, leadsOf, listed, listedBg, post, projectsPath, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
-import type { FakeClaude } from "./fake-claude.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createUsage } from "../server/usage.ts";
+import { ev, hold, leadsOf, listed, listedBg, post, realDir, sleep, start, townWhere, type Json } from "./helpers.ts";
 import type { Town } from "../server/types.ts";
 
 /** Seconds since the epoch, as Claude Code writes `resets_at`; `fromNow` is in seconds. */
@@ -32,199 +30,155 @@ async function withLeads(ids: string[], more: Parameters<typeof start>[0] = {}) 
   return { ...s, cwd };
 }
 
-describe("a lead's status line reading", () => {
-  it("counts_a_first_reply_after_the_start_event_that_came_before_the_lead_was_listed_with_times_in_ms_and_left_rounded", async () => {
-    // Catches a start event that is not remembered before the 2 s poll lists the lead (its first reply would then only set the count), seconds not turned into milliseconds, and `left` not rounded.
-    const cwd = realDir();
-    const s = await start();
-    expect(await post(s.url, line("a1", undefined))).toBe(204);
-    s.fake.list([listed("a1", cwd)]);
-    await townWhere(s.url, (t) => leadsOf(t).length === 1);
-    const before = Date.now();
-    expect(await post(s.url, line("a1", 1, { five_hour: win(58.6, secs(3600)), seven_day: win(12.4, secs(86_400)) }))).toBe(204);
-    const usage = await usageOf(s.url);
-    expect(usage.fiveHour!.left).toBe(41);
-    expect(usage.fiveHour!.resetsAt % 1000).toBe(0);
-    expect(usage.fiveHour!.resetsAt).toBeGreaterThan(before + 3_500_000);
-    expect(usage.fiveHour!.resetsAt).toBeLessThan(Date.now() + 3_700_000);
-    expect(usage.sevenDay!.left).toBe(88);
-    expect(usage.sevenDay!.at).toBe(usage.fiveHour!.at);
-    expect(usage.fiveHour!.at).toBeGreaterThanOrEqual(before);
-    expect(usage.fiveHour!.at).toBeLessThanOrEqual(Date.now());
+/** A usage module with the clock at `at` ms, and how many times it said its windows changed. */
+function usageAt(at = 1_800_000_000_000) {
+  vi.useFakeTimers({ toFake: ["Date"], now: at });
+  let changes = 0;
+  const usage = createUsage({ changed: () => (changes += 1) });
+  return { usage, changes: () => changes, tick: (ms: number) => vi.setSystemTime(Date.now() + ms) };
+}
+afterEach(() => vi.useRealTimers());
+
+/** Seconds since the epoch of the fake clock, as Claude Code writes `resets_at`; `fromNow` is in seconds. */
+const at = (fromNow: number) => Math.floor(Date.now() / 1000) + fromNow;
+
+describe("the usage windows decided by their numbers", () => {
+  it("takes_a_window_that_resets_later_even_with_more_left_and_refuses_one_that_resets_earlier", () => {
+    // Catches a stale session's old window (before a reset) beating the new one, and a later reset refused because more is left in it.
+    const { usage } = usageAt();
+    usage.reading(line("a", 1, { five_hour: win(90, at(600)) }));
+    usage.reading(line("b", 1, { five_hour: win(5, at(18_600)) }));
+    expect(usage.windows().fiveHour?.left).toBe(95);
+    usage.reading(line("a", 2, { five_hour: win(91, at(600)) }));
+    expect(usage.windows().fiveHour?.left).toBe(95);
   });
 
-  it("keeps_a_first_reply_that_came_while_unlisted_out_of_the_numbers_and_counts_the_next_reply_but_not_a_re_run_of_it", async () => {
-    // Catches an unlisted session's windows being taken, a re-run of the dropped reply counting once the lead is listed, and a count that was not kept for it.
-    const cwd = realDir();
-    const s = await start();
-    expect(await post(s.url, line("a1", 0))).toBe(204);
-    expect(await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }))).toBe(204);
-    expect(await usageOf(s.url)).toEqual({});
-    s.fake.list([listed("a1", cwd)]);
-    await townWhere(s.url, (t) => leadsOf(t).length === 1);
-    expect(await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }))).toBe(204);
-    expect(await usageOf(s.url)).toEqual({});
-    expect(await post(s.url, line("a1", 2, { five_hour: win(20, secs(3600)) }))).toBe(204);
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(80);
+  it("takes_the_same_reset_with_less_left_refreshes_its_age_with_the_same_left_and_refuses_more_left", () => {
+    // Catches an idle session's repeat moving the coin back, two sessions with the same numbers letting the coin's age go grey, and a newer lower reading refused.
+    const { usage, changes, tick } = usageAt();
+    const resets = at(3600);
+    usage.reading(line("a", 1, { five_hour: win(30, resets) }));
+    const first = usage.windows().fiveHour!;
+    tick(1000);
+    usage.reading(line("b", 1, { five_hour: win(30, resets) }));
+    expect(usage.windows().fiveHour).toEqual({ ...first, at: first.at + 1000 });
+    tick(1000);
+    usage.reading(line("a", 1, { five_hour: win(29, resets) }));
+    expect(usage.windows().fiveHour).toEqual({ ...first, at: first.at + 1000 });
+    usage.reading(line("b", 1, { five_hour: win(31, resets) }));
+    expect(usage.windows().fiveHour).toEqual({ ...first, left: 69, at: first.at + 2000 });
+    expect(changes()).toBe(3);
   });
 
-  it("forgets_an_unlisted_sessions_count_after_the_unlisted_hook_data_time_so_its_next_reply_only_sets_the_count", async () => {
-    // Catches a count kept for ever (a re-run of an old reply would count) and a forgetting time that is not the server's unlisted-data option.
-    const cwd = realDir();
-    const s = await start({ unlistedMs: 300 });
-    expect(await post(s.url, line("a1", 0))).toBe(204);
-    await sleep(700);
-    s.fake.list([listed("a1", cwd)]);
-    await townWhere(s.url, (t) => leadsOf(t).length === 1);
-    expect(await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }))).toBe(204);
-    expect(await usageOf(s.url)).toEqual({});
-    expect(await post(s.url, line("a1", 2, { five_hour: win(20, secs(3600)) }))).toBe(204);
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(80);
+  it("takes_a_sessions_first_reading_with_no_count_or_start_time_and_a_lower_count_after_a_higher", () => {
+    // Catches a reading still gated by the request count (the first after a restart, or one whose count went down) or dropped for a missing or malformed `requests` or `funtown.at`.
+    const { usage } = usageAt();
+    usage.reading({ hook_event_name: "StatusLine", session_id: "a", rate_limits: { five_hour: win(10, at(3600)) } });
+    expect(usage.windows().fiveHour?.left).toBe(90);
+    usage.reading({ ...line("a", 9, { five_hour: win(20, at(3600)) }), requests: "x", funtown: "now" });
+    expect(usage.windows().fiveHour?.left).toBe(80);
+    usage.reading(line("a", 2, { five_hour: win(25, at(3600)) }, 0));
+    expect(usage.windows().fiveHour?.left).toBe(75);
   });
 
-  it("only_sets_the_starting_count_for_a_listed_leads_first_event_after_a_restart_and_counts_its_next_reply", async () => {
-    // Catches a restarted server taking a running lead's old numbers as new.
-    const s = await withLeads(["a1"]);
-    expect(await post(s.url, line("a1", 9, { five_hour: win(50, secs(3600)) }))).toBe(204);
-    expect(await usageOf(s.url)).toEqual({});
-    expect(await post(s.url, line("a1", 10, { five_hour: win(55, secs(3600)) }))).toBe(204);
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(45);
+  it("turns_seconds_into_ms_and_rounds_a_fractional_share", () => {
+    // Catches seconds not turned into milliseconds, and `left` not rounded.
+    const { usage } = usageAt();
+    usage.reading(line("a", 1, { five_hour: win(58.6, at(3600)), seven_day: win(12.4, at(86_400)) }));
+    expect(usage.windows()).toEqual({
+      fiveHour: { left: 41, resetsAt: at(3600) * 1000, at: Date.now() },
+      sevenDay: { left: 88, resetsAt: at(86_400) * 1000, at: Date.now() },
+    });
   });
 
-  it("changes_nothing_not_even_at_for_the_same_count_and_counts_a_lower_one", async () => {
-    // Catches a re-run that refreshes `at` (an old number would look fresh) and a count that has to go up (a resumed session starts again).
-    const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", 5));
-    await post(s.url, line("a1", 6, { five_hour: win(30, secs(3600)) }));
-    const first = (await usageOf(s.url)).fiveHour!;
-    await sleep(30);
-    await post(s.url, line("a1", 6, { five_hour: win(31, secs(3600)) }));
-    expect((await usageOf(s.url)).fiveHour).toEqual(first);
-    await post(s.url, line("a1", 2, { five_hour: win(40, secs(3600)) }));
-    const lower = (await usageOf(s.url)).fiveHour!;
-    expect(lower.left).toBe(60);
-    expect(lower.at).toBeGreaterThan(first.at);
-  });
-
-  it("ignores_an_event_older_than_the_sessions_last_one_count_included_and_takes_one_of_the_same_time", async () => {
-    // Catches a late post counting as a reading, or changing the count so that a re-run of the newer one counts.
-    const s = await withLeads(["a1"]);
-    const t = Date.now();
-    await post(s.url, line("a1", 1, undefined, t));
-    await post(s.url, line("a1", 3, { five_hour: win(20, secs(3600)) }, t + 20));
-    const newest = await usageOf(s.url);
-    expect(newest.fiveHour?.left).toBe(80);
-    expect(await post(s.url, line("a1", 2, { five_hour: win(10, secs(3600)) }, t + 19))).toBe(204);
-    expect(await usageOf(s.url)).toEqual(newest);
-    await post(s.url, line("a1", 3, { five_hour: win(30, secs(3600)) }, t + 30));
-    expect(await usageOf(s.url)).toEqual(newest);
-    await post(s.url, line("a1", 4, { five_hour: win(40, secs(3600)) }, t + 30));
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(60);
-  });
-
-  it("reads_an_absent_count_as_0_so_a_first_reply_with_requests_counts_and_one_without_after_requests_counts_too", async () => {
-    // Catches an absent count treated as unknown instead of 0.
-    const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", undefined));
-    await post(s.url, line("a1", 1, { five_hour: win(30, secs(3600)) }));
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(70);
-    await post(s.url, line("a1", undefined, { five_hour: win(40, secs(3600)) }));
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(60);
-  });
-
-  it("lets_an_idle_leads_re_run_leave_a_newer_reading_from_another_lead_alone_and_the_newest_counted_reading_win", async () => {
-    // Catches an idle lead's repeated numbers replacing another lead's newer ones.
-    const s = await withLeads(["a1", "b1"]);
-    await post(s.url, line("a1", 0));
-    await post(s.url, line("b1", 0));
-    await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)), seven_day: win(5, secs(86_400)) }));
-    await sleep(20);
-    await post(s.url, line("b1", 1, { five_hour: win(20, secs(3600)), seven_day: win(6, secs(86_400)) }));
-    const newest = await usageOf(s.url);
-    expect(newest.fiveHour?.left).toBe(80);
-    await sleep(20);
-    await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)), seven_day: win(5, secs(86_400)) }));
-    expect(await usageOf(s.url)).toEqual(newest);
-    await post(s.url, line("a1", 2, { five_hour: win(25, secs(3600)), seven_day: win(7, secs(86_400)) }));
-    const after = await usageOf(s.url);
-    expect(after.fiveHour?.left).toBe(75);
-    expect(after.sevenDay?.left).toBe(93);
-  });
-
-  it("keeps_a_window_a_counted_event_does_not_carry", async () => {
+  it("keeps_a_window_an_event_does_not_carry", () => {
     // Catches a window blanked because Claude Code left it out after a reset.
-    const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", 0));
-    await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)), seven_day: win(5, secs(86_400)) }));
-    const before = await usageOf(s.url);
-    await post(s.url, line("a1", 2, { seven_day: win(8, secs(86_400)) }));
-    const after = await usageOf(s.url);
-    expect(after.fiveHour).toEqual(before.fiveHour);
-    expect(after.sevenDay?.left).toBe(92);
-    await post(s.url, line("a1", 3));
-    expect(await usageOf(s.url)).toEqual(after);
+    const { usage } = usageAt();
+    usage.reading(line("a", 1, { five_hour: win(10, at(3600)), seven_day: win(5, at(86_400)) }));
+    const before = usage.windows();
+    usage.reading(line("a", 2, { seven_day: win(8, at(86_400)) }));
+    expect(usage.windows()).toEqual({ fiveHour: before.fiveHour, sevenDay: { ...before.sevenDay, left: 92 } });
+    usage.reading(line("a", 3));
+    usage.reading(line("a", 4, "nonsense" as unknown as Json));
+    expect(usage.windows().fiveHour).toEqual(before.fiveHour);
   });
 
-  it("stays_listed_when_a_poll_fails_so_its_reply_still_counts", async () => {
-    // Catches a failed session list making every lead unlisted.
-    const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", 0));
-    s.fake.failList();
-    await sleep(350);
-    await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }));
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(90);
-  });
-
-  it("ignores_a_window_that_is_invalid_or_has_already_reset_without_losing_the_other_one_and_still_takes_the_count", async () => {
+  it("skips_a_window_that_is_invalid_or_has_already_reset_alone", () => {
     // Catches one bad window dropping the whole event, and each bad value (range, type, a reset that is not positive, past or no date) being taken.
-    const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", 0));
     const bad: Json[] = [
-      win(-1, secs(3600)), win(100.5, secs(3600)), win("40" as unknown as number, secs(3600)), { used_percentage: null, resets_at: secs(3600) },
-      { resets_at: secs(3600) }, win(40, 0), win(40, -5), win(40, "x" as unknown as number), { used_percentage: 40 }, win(40, secs(-60)), "text" as unknown as Json,
+      win(-1, at(3600)), win(100.5, at(3600)), win("40" as unknown as number, at(3600)), { used_percentage: null, resets_at: at(3600) },
+      { resets_at: at(3600) }, win(40, 0), win(40, -5), win(40, "x" as unknown as number), { used_percentage: 40 }, win(40, at(-60)), "text" as unknown as Json,
       win(40, 8.64e12 + 1), // one second past the last time a Date can hold
     ];
-    let requests = 0;
     for (const window of bad) {
-      requests += 1;
-      expect(await post(s.url, line("a1", requests, { five_hour: window, seven_day: win(5, secs(86_400)) }))).toBe(204);
-      const usage = await usageOf(s.url);
-      expect(usage.fiveHour, JSON.stringify(window)).toBeUndefined();
-      expect(usage.sevenDay?.left).toBe(95);
+      const { usage } = usageAt();
+      usage.reading(line("a", 1, { five_hour: window, seven_day: win(5, at(86_400)) }));
+      expect(usage.windows().fiveHour, JSON.stringify(window)).toBeUndefined();
+      expect(usage.windows().sevenDay?.left).toBe(95);
     }
-    // the count was taken each time, so the next different count counts
-    expect(await post(s.url, line("a1", requests + 1, { five_hour: win(0, secs(3600)) }))).toBe(204);
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(100);
-    expect(await post(s.url, line("a1", requests + 2, { five_hour: win(100, secs(3600)) }))).toBe(204);
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(0);
-    expect(await post(s.url, line("a1", requests + 3, "nonsense" as unknown as Json))).toBe(204);
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(0);
+    const { usage } = usageAt();
+    usage.reading(line("a", 1, { five_hour: win(0, at(3600)) }));
+    expect(usage.windows().fiveHour?.left).toBe(100);
+    usage.reading(line("a", 2, { five_hour: win(100, at(3600)) }));
+    expect(usage.windows().fiveHour?.left).toBe(0);
   });
 
-  it("ignores_a_whole_event_with_an_invalid_session_id_requests_or_start_time_and_answers_204", async () => {
-    // Catches an invalid count or start time being taken as one, and a bad body answering 400 or 500.
-    const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", 0));
-    const win5 = { five_hour: win(10, secs(3600)) };
-    const good = line("a1", 1, win5);
-    const bad: Json[] = [
-      { ...good, session_id: undefined }, { ...good, session_id: 7 }, { ...good, session_id: "" },
-      { ...good, requests: -1 }, { ...good, requests: 1.5 }, { ...good, requests: "1" }, { ...good, requests: null },
-      { ...good, funtown: undefined }, { ...good, funtown: "now" }, { ...good, funtown: {} }, { ...good, funtown: { at: String(Date.now()) } }, { ...good, funtown: { at: null } },
-    ];
-    for (const event of bad) {
-      expect(await post(s.url, event), JSON.stringify(event)).toBe(204);
-      expect(await usageOf(s.url), JSON.stringify(event)).toEqual({});
-    }
-    // none of those moved the count off 0: a reply with requests 1 counts
-    await post(s.url, line("a1", 1, win5));
+  it("skips_a_window_that_resets_more_than_its_own_length_and_an_hour_from_now", () => {
+    // Catches a reset far in the future being taken: it would win over every true reading until the server restarts.
+    const HOUR = 3600;
+    const { usage } = usageAt();
+    usage.reading(line("a", 1, { five_hour: win(10, at(6 * HOUR + 60)), seven_day: win(10, at(7 * 24 * HOUR + HOUR + 60)) }));
+    expect(usage.windows()).toEqual({});
+    usage.reading(line("a", 1, { five_hour: win(20, at(6 * HOUR - 60)), seven_day: win(20, at(7 * 24 * HOUR + HOUR - 60)) }));
+    expect(usage.windows().fiveHour?.left).toBe(80);
+    expect(usage.windows().sevenDay?.left).toBe(80);
+  });
+
+  it("ignores_an_event_without_a_non_empty_string_session_id", () => {
+    // Catches a post that names no session being taken as a reading.
+    const { usage, changes } = usageAt();
+    for (const session_id of [undefined, 7, ""]) usage.reading({ ...line("a", 1, { five_hour: win(10, at(3600)) }), session_id });
+    usage.reading("text");
+    usage.reading(null);
+    expect(usage.windows()).toEqual({});
+    expect(changes()).toBe(0);
+  });
+});
+
+describe("a status line reading over HTTP", () => {
+  it("moves_the_numbers_for_a_session_that_is_not_listed_or_in_no_added_project", async () => {
+    // Catches a reading still kept to listed leads: a terminal session in another folder replies and the coin would stay behind `/usage`.
+    const s = await start();
+    expect(await post(s.url, line("stranger", 1, { five_hour: win(10, secs(3600)) }))).toBe(204);
     expect((await usageOf(s.url)).fiveHour?.left).toBe(90);
+    expect(await post(s.url, line("other", 3, { five_hour: win(20, secs(3600)) }))).toBe(204);
+    expect((await usageOf(s.url)).fiveHour?.left).toBe(80);
+    expect(leadsOf(await townWhere(s.url, () => true))).toEqual([]);
+  });
+
+  it("moves_the_numbers_at_the_first_post_after_a_restart", async () => {
+    // Catches a restarted server taking a running lead's first post only as its starting count.
+    const first = await withLeads(["a1"]);
+    await post(first.url, line("a1", 9, { five_hour: win(50, secs(3600)) }));
+    expect((await usageOf(first.url)).fiveHour?.left).toBe(50);
+    const again = await withLeads(["a1"]);
+    expect(await usageOf(again.url)).toEqual({});
+    expect(await post(again.url, line("a1", 9, { five_hour: win(52, secs(3600)) }))).toBe(204);
+    expect((await usageOf(again.url)).fiveHour?.left).toBe(48);
+  });
+
+  it("answers_204_to_an_event_of_any_shape", async () => {
+    // Catches a bad body answering 400 or 500.
+    const s = await start();
+    const good = line("a1", 1, { five_hour: win(10, secs(3600)) });
+    const bad: Json[] = [{ ...good, session_id: undefined }, { ...good, session_id: 7 }, { ...good, session_id: "" }, { ...good, rate_limits: "x" }];
+    for (const event of bad) expect(await post(s.url, event), JSON.stringify(event)).toBe(204);
+    expect(await usageOf(s.url)).toEqual({});
   });
 
   it("refuses_a_status_line_event_that_carries_an_origin_and_takes_nothing_from_it", async () => {
     // Catches the usage route being reachable from a web page.
     const s = await withLeads(["a1"]);
-    await post(s.url, line("a1", 0));
     expect(await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }), { origin: "http://evil.example" })).toBe(403);
     expect(await usageOf(s.url)).toEqual({});
   });
@@ -265,36 +219,5 @@ describe("a status line event beside the town's own events", () => {
     await post(s.url, line("a1", 0));
     await post(s.url, line("a1", 1, { five_hour: win(10, secs(3600)) }));
     expect(shown(await townWhere(s.url, () => true))).toBe(shown(before));
-  });
-});
-
-describe("the steward's reading", () => {
-  it("counts_from_the_steward_listed_outside_the_added_projects_but_not_from_a_session_that_is_not_shown", async () => {
-    // Catches the steward being left out of the readings, and a session in no added project being counted.
-    const root = realDir();
-    const project = join(root, "app");
-    mkdirSync(project);
-    const stewardDir = join(root, "funtown", "steward");
-    mkdirSync(stewardDir, { recursive: true });
-    const journal = join(root, "journal.jsonl");
-    const short = "5eed0001";
-    const sid = `${short}-0000-4000-8000-000000000000`;
-    writeFileSync(journal, JSON.stringify({ kind: "steward", at: Date.now() - 60_000, shortId: short }) + "\n");
-    const prompt = join(root, "steward.md");
-    writeFileSync(prompt, "Review {number}");
-    const projects = projectsPath();
-    writeFileSync(projects, JSON.stringify([project]));
-    const fake: FakeClaude = fakeClaude().list([listedBg(sid, stewardDir, { name: "steward" }), listed("other", realDir())]);
-    const s = await start({ fake, projects, stewardDir, stewardPrompt: prompt, stewardCardPrompt: prompt, journal });
-    await until(() => fake.sessions().length === 2);
-    await townWhere(s.url, (t) => leadsOf(t).some((l) => l.id === sid));
-    expect(leadsOf(await townWhere(s.url, () => true)).map((l) => l.id)).toEqual([sid]);
-
-    await post(s.url, line("other", 0));
-    await post(s.url, line("other", 1, { five_hour: win(10, secs(3600)) }));
-    expect(await usageOf(s.url)).toEqual({});
-    await post(s.url, line(sid, 0));
-    await post(s.url, line(sid, 1, { five_hour: win(10, secs(3600)) }));
-    expect((await usageOf(s.url)).fiveHour?.left).toBe(90);
   });
 });

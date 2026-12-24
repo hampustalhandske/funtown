@@ -24,6 +24,43 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - Files in `~/.funtown/`: projects, journal, answers, error log, run file. Tests point each one at a temp folder.
 - The page's own meta tags: `app.ts` puts the token and the attach name in each HTML page it serves; `attach-name.ts` reads the name fresh from `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME`), one safe word, else `claude` and a `server attach-name` log line.
 
+## The Queen's word
+
+`steward.ts` pastes the brief `card-request.ts` makes into the steward's session and reads her reply at her Stop. A reply
+holding the labels `Pick:`, `Why:` and `Check first:` makes the word `ready` with her letter's id and, on a question or
+plan card, `picks`: `picksOf` in `brief-parts.ts` (the page imports it too) reads the text after the last line starting with
+`Pick:` up to `Why:` (a card of several questions: each question's `Q<n>:` line) and gives, per question, the indexes of the options whose
+labels it names, or null. Matching is exact (marks around the label, a full stop and case aside), else the one label
+the text holds whole; two or none give null, never a guess. A permission card's word has no `picks`.
+
+A word that fails carries its `reason` in plain words (`WORD_FAILS` and `incompleteReason` in `card-request.ts`: no
+answer in 5 minutes, her session left the list, her turn ended in an error, her turn ended with no reply to read, or a
+reply that left out some of its three parts), which the page shows as it is; the technical cause goes to the error log as `server steward`. A reply that
+left out a part keeps its `letter` on the failed word so the page can show it as she wrote it.
+
+## A worker's task
+
+`town.ts` gives a subagent its `task` from the Agent call that started it: the call's PostToolUse carries
+`tool_input.description` and `model` and `tool_response.agentId`, which equals the subagent's SubagentStart
+`agent_id`. That join is the only one: a live test (Claude Code 2.1.355) saw two calls' SubagentStarts in the other
+order in 4 of 6 rounds, so their order says nothing, while every PostToolUse came within 6 ms of them. A PostToolUse
+that comes first is kept for its `agentId` until the subagent is heard, at most `unlistedMs`, and dropped with its
+session. It joins before the stale check, so two calls' PostToolUses in either order both join. The description is made
+one line (each run of spaces, control or format characters one space) and cut at 80 characters, the prompt never kept,
+and `model` is set only when the call names one as one short word. The brief `card-request.ts`
+makes for the Queen adds "Sent to: <description>" after Who on a worker's card.
+
+## Usage readings
+
+`usage.ts` keeps the two windows behind `stats.usage`. A `StatusLine` post on `/events` with a non-empty string
+`session_id` is a reading from any session, listed or not, and never reaches the town, the holds or the steward. Each
+window is taken alone by its numbers, once valid (a `used_percentage` of 0 to 100, a `resets_at` ahead of now by no more
+than the window's length and an hour): when none is held, or the held one resets earlier, or at the same time with no
+more `left`; taking it sets `at` to now. A stale repeat loses by its numbers, so the module keeps no per-session memory,
+its `requests` and `funtown.at` decide nothing, and the first post after a restart counts. A lead's `--bg` status line
+(`leadSettings` in `agents.ts`) carries `refreshInterval: 30`, so Claude Code also runs it every 30 s and a lead that
+only waits on its agents still posts its new numbers; the script posts only when a number changed.
+
 ## Holds
 
 `holds.ts` keeps the cards; `tool-calls.ts` the open tool calls they pair with. Every ask of a listed session (a question, a plan or a permission) arrives as a

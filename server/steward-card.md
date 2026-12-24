@@ -10,6 +10,6 @@ Open your reply with one line: `{project} · card`.
 
 End your reply with these three parts:
 
-1. Pick: the option you would take, its label as written (one per question).
+1. Pick: the label of the option you would take, as written. On a card of several questions, one line per question under Pick, each `Q<n>: <label>`.
 2. Why: one or two lines, tied to the goal where you can.
 3. Check first: what the user should look at before answering, or "nothing".

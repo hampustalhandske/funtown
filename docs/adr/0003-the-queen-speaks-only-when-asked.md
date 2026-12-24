@@ -15,3 +15,9 @@ to 364,000 cold per word), not with the number of cards.
 - A card shows her word only when the user asked for it; Enter always takes the agent's pick.
 - Her word and her reviews each have their own off switch (a prompt file, empty = off).
 - Asking her on every card later is one setting on the same route, if the user wants it.
+
+## Amended (fourth stretch, 2026-12-22)
+
+Spec `stretch4-fixes`. Once the user asks for her word on a card, her pick is marked on its tile
+with her own ribbon, one per question; the ribbon never chooses the tile, and Enter still takes the
+agent's pick. She is still asked only by the user.

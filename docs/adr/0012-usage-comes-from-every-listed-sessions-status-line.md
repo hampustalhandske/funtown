@@ -44,3 +44,27 @@ We weighed two other ways:
   (every start of the background server), and an uninstall leaves a hand-edited one alone.
 - Cheap to reverse: `uninstall-hooks` restores the user's command, and leads keep working as they
   did under ADR 0009.
+
+## Amended (fourth stretch, 2026-12-22)
+
+Spec `stretch4-fixes`. The coins lagged: a reply of a session Funtown doesn't list moved nothing,
+and a lead waiting on its agents posted nothing, since its request count leaves their requests out.
+
+- In place of "The script starts its detached posting copy only when the session's request count
+  changed": the script starts its posting copy when the session's request count or either window's
+  used percentage or reset time changed since its last post, and the server takes a window by its
+  numbers (a later reset, or the same reset and no more left), not by the request count. An idle
+  refresh repeats its numbers and still costs one Node start and no post.
+- In place of "the server takes no reading from a session it doesn't list": the server takes a
+  usage reading from any session that posts, listed or not, by its numbers (a later reset, or the
+  same reset and no more left); it keeps nothing else of an unlisted session's post.
+- Added after the spec's first test 1 (2026-12-23): by default Claude Code ran a lead's status
+  line only after the lead's own requests, so a lead that only waited on its agents ran it not once
+  in 5 min 38 s. `statusLine.refreshInterval` (seconds, accepted by Claude Code 2.1.355) also runs
+  it on a timer. A lead's `--bg` status line and the wrapper `install-hooks` writes carry
+  `refreshInterval: 30`, or the user's own value when it is smaller; `uninstall-hooks` restores the
+  user's `statusLine` as recorded, with or without their own `refreshInterval`. Cost: one short
+  Node run per session every 30 s, which posts nothing unless a number changed, and the user's own
+  status line command runs that often too.
+- The title's and the file name's "listed" is kept so that links to this ADR still work; since this
+  amendment it no longer holds: usage comes from every session's status line, listed or not.

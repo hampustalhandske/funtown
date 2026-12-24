@@ -6,13 +6,15 @@ import { claudeEnv } from "../server/agents.ts";
 import { appendError, defaultErrorLog, isRefused } from "../server/errors.ts";
 import { writeAtomic } from "../server/files.ts";
 import { isObject, parseObject } from "../server/json.ts";
+import { WINDOWS } from "../server/usage.ts";
 
 // A lead Funtown started runs this as its status line. Claude Code gives it the session's
 // state as JSON on stdin and shows whatever it prints. It tells the local server the session
 // id, the usage windows, the request count and the time it started, and nothing else. It
 // prints nothing of its own: its arguments, if any, are the user's own status line command,
-// whose output and exit code become the script's. Only a new request count is told: an idle
-// session's refresh starts this script, which finds the count unchanged and does no more.
+// whose output and exit code become the script's. Only new numbers are told (a new request
+// count, or a window's share or reset time): an idle session's refresh, also each run of
+// Claude Code's 30 s timer, starts this script, which finds them unchanged and does no more.
 const [program, ...args] = process.argv.slice(2);
 const url = process.env.FUNTOWN_URL ?? "http://127.0.0.1:4777";
 const logPath = process.env.FUNTOWN_LOG ?? defaultErrorLog();
@@ -28,7 +30,7 @@ type Fields = Record<string, unknown>;
 
 const DAY = 86_400_000;
 
-/** The posted counts in the file, `{ [session]: { requests, at } }` with `at` the ms it was posted; empty when it is missing, can't be read or isn't a JSON object. */
+/** The last posted numbers in the file, `{ [session]: { requests, five_hour?, seven_day?, at } }` (each window `{ used_percentage?, resets_at? }` as `windowsOf` gives it) with `at` the ms they were posted; empty when it is missing, can't be read or isn't a JSON object. */
 function readPosted(): Fields {
   try {
     return parseObject(readFileSync(postedPath, "utf8"));
@@ -40,14 +42,28 @@ function readPosted(): Fields {
 /** The request count in the script's input, or undefined when Claude Code gave none. */
 const requestsOf = (input: Fields) => pick(input.prompt_cache, ["requests"])?.requests;
 
+const NUMBERS = ["used_percentage", "resets_at"];
+
+/** Claude Code's two windows, by their key under `rate_limits`, in the input and in the posted-counts file. */
+const WINDOW_KEYS = WINDOWS.map(([key]) => key);
+
+/** The two usage windows in the script's input, each `{ used_percentage, resets_at }` with only the fields Claude Code gave, and only when it gave one of them. */
+function windowsOf(input: Fields): Fields {
+  const limits = isObject(input.rate_limits) ? input.rate_limits : {};
+  return pick(Object.fromEntries(WINDOW_KEYS.map((key) => [key, pick(limits[key], NUMBERS)])), WINDOW_KEYS) ?? {};
+}
+
 /**
- * Notes the request count of `bytes`, the script's input, and says whether it is new: its
- * session has none on file or another one. A new count is written to the posted-counts file
- * (atomically, entries older than 24 h dropped); a write that fails is logged and the count is
- * still new. A count Claude Code left out is 0. Input that isn't a JSON object, or has no
- * session id, is new, which logs it when it is posted.
+ * Notes the numbers of `bytes`, the script's input, and says whether they are new: its session
+ * has none on file, or another request count, or a window whose `used_percentage` or
+ * `resets_at` differs from the last posted. A window the input leaves out is no change (Claude
+ * Code drops a window at its reset) and keeps its last numbers on file, so an entry with only a
+ * count, as an older script wrote it, has a window's numbers new. New numbers are written to the
+ * posted-counts file (atomically, entries older than 24 h dropped); a write that fails is
+ * logged and they are still new. A count Claude Code left out is 0. Input that isn't a JSON
+ * object, or has no session id, is new, which logs it when it is posted.
  */
-function noteCount(bytes: Buffer): boolean {
+function noteNumbers(bytes: Buffer): boolean {
   let input: Fields;
   try {
     input = parseObject(bytes.toString());
@@ -57,14 +73,18 @@ function noteCount(bytes: Buffer): boolean {
   const session = input.session_id;
   if (typeof session !== "string") return true;
   const requests = requestsOf(input) ?? 0;
+  const windows = windowsOf(input);
   const known = readPosted();
   const last = known[session];
-  if (isObject(last) && last.requests === requests) return false;
-  const now = Date.now();
-  const kept = Object.entries(known).filter(([, e]) => isObject(e) && typeof e.at === "number" && e.at > now - DAY);
-  const posted = { ...Object.fromEntries(kept), [session]: { requests, at: now } };
+  const before = isObject(last) ? last : {};
+  // A window the input leaves out keeps its last numbers on file.
+  const entry: Fields = { requests, ...pick(before, WINDOW_KEYS), ...windows };
+  const changed = !isObject(last) || last.requests !== requests || WINDOW_KEYS.some((key) => JSON.stringify(entry[key]) !== JSON.stringify(before[key]));
+  if (!changed) return false;
+  const time = Date.now();
+  const kept = Object.entries(known).filter(([, e]) => isObject(e) && typeof e.at === "number" && e.at > time - DAY);
   try {
-    writeAtomic(postedPath, JSON.stringify(posted));
+    writeAtomic(postedPath, JSON.stringify({ ...Object.fromEntries(kept), [session]: { ...entry, at: time } }));
   } catch (err) {
     log(err);
   }
@@ -80,15 +100,11 @@ function pick(from: unknown, keys: string[]): Fields | undefined {
 
 /** The event to post: the script's start, and the session, the two usage windows and the request count, each only when Claude Code gave it. */
 function eventOf(input: Fields): Fields {
-  const limits = isObject(input.rate_limits) ? input.rate_limits : {};
-  const rate_limits = pick(
-    { five_hour: pick(limits.five_hour, ["used_percentage", "resets_at"]), seven_day: pick(limits.seven_day, ["used_percentage", "resets_at"]) },
-    ["five_hour", "seven_day"],
-  );
+  const windows = windowsOf(input);
   return {
     hook_event_name: "StatusLine",
     session_id: input.session_id,
-    rate_limits,
+    rate_limits: Object.keys(windows).length > 0 ? windows : undefined,
     requests: requestsOf(input),
     funtown: { at },
   };
@@ -154,8 +170,8 @@ function runCommand(bytes: Buffer): Promise<number> {
 let exitCode = 0;
 try {
   const input = readFileSync(0);
-  // The posting copy (the one given a start time) is only started for a new count, so it doesn't check again.
-  const due = () => process.env.FUNTOWN_STARTED_AT !== undefined || noteCount(input);
+  // The posting copy (the one given a start time) is only started for new numbers, so it doesn't check again.
+  const due = () => process.env.FUNTOWN_STARTED_AT !== undefined || noteNumbers(input);
   if (program === undefined) {
     if (due()) await post(input);
   } else {

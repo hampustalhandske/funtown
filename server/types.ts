@@ -31,6 +31,13 @@ export type Character = {
   edit?: "test" | "code";
   /** A subagent's: the station its phase file's `stations` map gives its name, else its agent type, else that type's last part after a `:`; absent when none matches and for a lead. */
   station?: Station;
+  /**
+   * A subagent's: what the Agent call that started it was sent to do, from that call's PostToolUse (whose
+   * `tool_response.agentId` names it): `description` on one line (each run of spaces, control or format characters one
+   * space), cut at 80 characters with an ellipsis, and `model` only when the call names one as one short word (letters,
+   * digits, `_ . -`, at most 40), as written. Never the prompt. Absent until that PostToolUse and for a lead.
+   */
+  task?: { description: string; model?: string };
 };
 /** A lead's end-of-turn message or a subagent's result. */
 export type Letter = {
@@ -199,8 +206,13 @@ export type Card = {
   /** The steward's word on this card; absent when words are off and on the steward's own cards. */
   word?: Word;
 };
-/** The steward's word on a card: "idle" until asked, "writing" once pasted, "ready" with her letter's id, "failed" with why. */
-export type Word = { state: "idle" | "queued" | "writing" | "ready" | "failed"; letter?: string; reason?: string };
+/**
+ * The steward's word on a card: "idle" until asked, "writing" once pasted, "ready" with her letter's id, "failed" with
+ * why in plain words (`reason`). A reply that came back incomplete fails with its `letter` too, shown as she wrote it. A
+ * ready word on a question or plan card has `picks`: one entry per question in order (a plan has one), each the option
+ * indexes her Pick part names or null when it names none; a permission card's word has none.
+ */
+export type Word = { state: "idle" | "queued" | "writing" | "ready" | "failed"; letter?: string; reason?: string; picks?: (number[] | null)[] };
 /** One usage window as Claude Code reports it: the share of it left (0 to 100), when it resets and when Funtown read it (all ms). */
 export type UsageWindow = { left: number; resetsAt: number; at: number };
 /**

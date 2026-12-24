@@ -6,7 +6,8 @@ import type { LogError } from "./errors.ts";
 import type { Journal } from "./journal.ts";
 import type { HookEvent, TownState } from "./town.ts";
 import type { Card, Lead, Parcel, Word } from "./types.ts";
-import { ASKABLE, brief, WORD_LABELS, WORD_MS } from "./card-request.ts";
+import { picksOf } from "./brief-parts.ts";
+import { ASKABLE, brief, incompleteReason, WORD_FAILS, WORD_LABELS, WORD_MS } from "./card-request.ts";
 import type { Pr } from "./workflow.ts";
 
 /** How long its output must pause before the request is written: the screen has been drawn. */
@@ -226,7 +227,7 @@ export function createSteward(opts: {
       for (const id of words.keys()) if (!open.some((c) => c.id === id) && !(inFlight?.kind === "word" && inFlight.card === id)) words.delete(id);
       if (inFlight?.kind === "word" && Date.now() - inFlight.at >= WORD_MS) {
         logError("steward", `no word on card ${inFlight.card} after ${WORD_MS / 60_000} min`);
-        words.set(inFlight.card, { state: "failed", reason: `no reply in ${WORD_MS / 60_000} minutes` });
+        words.set(inFlight.card, { state: "failed", reason: WORD_FAILS.timeout });
         inFlight = undefined;
       } else if (inFlight?.kind === "review" && Date.now() - inFlight.at >= answerMs) {
         const limit = answerMs >= 60_000 ? `${answerMs / 60_000} min` : `${answerMs} ms`;
@@ -240,7 +241,10 @@ export function createSteward(opts: {
       const steward = lead();
       if (steward) wasListed = true;
       else if (inFlight) {
-        if (inFlight.kind === "word") words.set(inFlight.card, { state: "failed", reason: "the steward left the list" });
+        if (inFlight.kind === "word") {
+          logError("steward", `the steward left the list before her word on card ${inFlight.card}`);
+          words.set(inFlight.card, { state: "failed", reason: WORD_FAILS.left });
+        }
         inFlight = undefined;
       }
       if (!next) return;
@@ -313,12 +317,15 @@ export function createSteward(opts: {
         const letter = name === "Stop" ? town.letters(steward.id)?.find((l) => l.from === steward.id && l.at >= at) : undefined;
         const missing = missingLabels(WORD_LABELS, letter?.text);
         if (name === "StopFailure") {
-          words.set(card, { state: "failed", reason: "the steward's turn failed" });
+          logError("steward", `the steward's turn failed on card ${card}`);
+          words.set(card, { state: "failed", reason: WORD_FAILS.error });
         } else if (letter && missing.length === 0) {
-          words.set(card, { state: "ready", letter: letter.id });
+          const asked = cards().find((c) => c.id === card);
+          const picks = asked && picksOf(asked, letter.text);
+          words.set(card, { state: "ready", letter: letter.id, ...(picks && { picks }) });
         } else {
           logError("steward", `reply on card ${card} lacks ${missing.join(", ")}`);
-          words.set(card, { state: "failed", reason: `the reply lacks ${missing.join(", ")}` });
+          words.set(card, letter ? { state: "failed", reason: incompleteReason(missing), letter: letter.id } : { state: "failed", reason: WORD_FAILS.silent });
         }
       } else if (name === "Stop") {
         const { pr, head, at } = inFlight;

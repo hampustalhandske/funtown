@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { REFRESH_S } from "../server/agents.ts";
 import { isObject } from "../server/json.ts";
 import { shellQuote } from "../server/shell-quote.ts";
 
@@ -39,6 +40,8 @@ const isWrapped = (statusLine: unknown) =>
  * The status line that runs Funtown's script on the user's own `command`, with the other fields of `own` kept. A
  * `/bin/sh` line, so a moved checkout or a missing `node` falls through to the user's command alone, and every
  * inserted word is one quoted word. The user's command is a shell string, so it runs through `/bin/sh -c`.
+ * It runs on a timer of `REFRESH_S` seconds, or the user's own `refreshInterval` when that is a shorter positive number,
+ * so a session that only waits on its agents still posts its new numbers.
  */
 function wrapStatusLine(own: unknown): Record<string, unknown> {
   const fields = isObject(own) ? own : {};
@@ -46,7 +49,9 @@ function wrapStatusLine(own: unknown): Record<string, unknown> {
   const user = typeof fields.command === "string" && fields.command.trim() !== "" ? `/bin/sh -c ${shellQuote(fields.command)}` : undefined;
   const runScript = `[ -f ${script} ] && command -v node >/dev/null 2>&1 && exec node ${script}`;
   const command = user ? `${runScript} ${user}; exec ${user} ${STATUS_LINE_MARK}` : `${runScript}; exit 0 ${STATUS_LINE_MARK}`;
-  return { ...fields, type: "command", command };
+  const theirs = fields.refreshInterval;
+  const refreshInterval = typeof theirs === "number" && theirs > 0 ? Math.min(theirs, REFRESH_S) : REFRESH_S;
+  return { ...fields, type: "command", command, refreshInterval };
 }
 
 /**
@@ -75,7 +80,7 @@ function strip(settings: Settings, created?: InstallRecord): void {
 
 /** Says on stderr that the status line is Funtown's wrapper and is left as it is: without the install record the user's own command can't be known. */
 const warnUnrecorded = () =>
-  console.error("The status line in these settings is Funtown's wrapper and there is no record of your own, so it is left as it is: set it by hand.");
+  console.error("The status line in these settings is Funtown's wrapper and there is no record of your own, so it is left as it is, maybe not refreshed every 30 s: set it by hand.");
 
 const [action, flag, custom, ...extra] = process.argv.slice(2);
 const usage = "usage: install.ts install|uninstall [--settings <path>]";

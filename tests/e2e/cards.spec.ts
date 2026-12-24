@@ -266,6 +266,15 @@ test("a_subagents_high_permission_says_who_asks_under_which_lead_its_description
   await expect.poll(() => answers).toEqual([{ card: "c1", decision: "allow" }]);
 });
 
+test("a_subagents_card_with_a_task_names_it_by_what_it_was_sent_to_do", async ({ page }) => {
+  // Catches a worker's card that says only "implementer-1" while its task is known.
+  await open(page, ledger([asker({ stage: "working", subagents: [{ ...implementer, task: { description: "Research usage lag", model: "sonnet" } }] })], [
+    { ...permission({ command: "npm test" }, { level: "medium", reason: "Funtown's rule: not on the high or low list", source: "rule" }), at: Date.now() - MIN },
+  ]));
+  const brief = await cardIn(page, "implementer-1");
+  await expect(brief.locator(".who")).toHaveText("Research usage lag (implementer-1) · ledgerline · under csv-export · waiting 1m");
+});
+
 test("a_medium_permission_shows_its_command_without_a_stakes_box", async ({ page }) => {
   // Catches every permission shouting like a high one.
   await open(page, ledger([asker({ stage: "working", subagents: [implementer] })], [

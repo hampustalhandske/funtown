@@ -13,6 +13,27 @@ export const ASKABLE: readonly Word["state"][] = ["idle", "failed"];
 /** The labels a reply must hold, each followed by a colon, to count as the steward's word: the three parts `steward-card.md` asks for. */
 export const WORD_LABELS = ["Pick", "Why", "Check first"];
 
+/** What the word's `reason` says for each way it fails other than an incomplete reply: the user's words, never the technical cause (that goes to the error log). */
+export const WORD_FAILS = {
+  timeout: `She didn't answer within ${WORD_MS / 60_000} minutes.`,
+  left: "Her session closed before she answered.",
+  error: "Her turn ended in an error, so no answer came.",
+  silent: "Her turn ended without an answer.",
+} as const;
+
+/** What each label of `WORD_LABELS` is called when a reply lacks it. */
+const PART_WORDS: Record<string, string> = { Pick: "her pick", Why: "why", "Check first": "what to check first" };
+
+/**
+ * The word's `reason` for a reply that lacks the labels `missing`: what she left out in plain words, joined with commas
+ * and "and", that nothing is marked on the options when her pick is among them, and that her reply is shown as written.
+ */
+export function incompleteReason(missing: string[]): string {
+  const parts = missing.map((label) => PART_WORDS[label] ?? label.toLowerCase());
+  const left = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
+  return `She answered, but left out ${left}${missing.includes("Pick") ? ", so nothing is marked on the options" : ""}. Her reply is below as she wrote it.`;
+}
+
 const shown = (level: Level) => (level === "unstated" ? "not stated" : level);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -43,14 +64,16 @@ function fixedLines(card: Card): string[] {
 
 /**
  * The decision brief of `card` from lead `lead` listed in `house`, as plain text: who asks and
- * where, the ask, each option with where it leads, the agent's pick, the severity with its source
+ * where (and what a subagent was sent to do), the ask, each option with where it leads, the agent's pick, the severity with its source
  * and reason, the goal facts of `phase`, and the raw `tool_input`, cut at INPUT_CHARS with a note.
  */
 export function brief(card: Card, lead: Lead | undefined, house: string, phase: PhaseFile | undefined): string {
   const agent = card.agent === null ? undefined : lead?.subagents.find((a) => a.id === card.agent);
   const leadName = lead?.name ?? card.lead;
   const who = agent ? `${agent.name}${agent.role ? ` (${agent.role})` : ""}, a subagent of ${leadName}` : leadName;
-  const lines = [`Who: ${who}, in the project ${basename(house)} (${card.cwd})`, `Kind: ${card.kind}`];
+  const lines = [`Who: ${who}, in the project ${basename(house)} (${card.cwd})`];
+  if (agent?.task) lines.push(`Sent to: ${agent.task.description}`);
+  lines.push(`Kind: ${card.kind}`);
   lines.push(...(card.kind === "question" ? questionLines(card) : fixedLines(card)));
   const { level, source, reason } = card.severity;
   lines.push(`Severity: ${shown(level)}; source: ${source}; reason: ${reason}`);

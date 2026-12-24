@@ -4,7 +4,7 @@
 /* A panel widens to 32rem while it holds a card, so a medium card fits at 1280 x 800; beside a shown terminal the card keeps the 19rem column. */
 .panel:not(.sheet):has(.answer-card) { width: min(32rem, calc(100vw - 2rem)); }
 
-.answer-card { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --paper: #fffaf0; --green: #2f6f4f; --send: var(--green);
+.answer-card { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --paper: #fffaf0; --green: #2f6f4f; --queen: #6b4a8a; --send: var(--green);
   container-type: inline-size; margin-block: 0.6rem; color: var(--ink); font-size: 15px; line-height: 1.35;
   font-family: "Recursive Variable", system-ui, sans-serif; font-variation-settings: "CASL" 0.2; overflow-wrap: anywhere; }
 .answer-card p { margin: 0; }
@@ -86,6 +86,16 @@
 .answer-card .desc { display: block; margin-top: 0.2rem; font-size: 0.84rem; color: #4f4556; text-wrap: pretty; }
 .answer-card .ribbon { position: absolute; top: -0.55rem; right: 0.6rem; padding: 0.08rem 0.4rem; border-radius: 0.3rem; background: var(--green); color: #fff;
   font-size: 0.64rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+/* The Queen's ribbon: the same shape at the tile's top left, in her purple (`--queen`, which her slot wears too). */
+.answer-card .ribbon.queens { right: auto; left: 0.6rem; background: var(--queen); }
+/* A tile too narrow for both ribbons in full (a low card's row of three or four) shortens them to "Queen" and "Agent". */
+.answer-card .tile { container: tile / inline-size; }
+@container tile (max-width: 13rem) {
+  /* Hidden from sight only, so a screen reader still hears "Agent's pick". */
+  .answer-card .tile:has(.ribbon.queens) .ribbon-tail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .answer-card .tile:has(.ribbon.queens) .ribbon { right: 0.3rem; }
+  .answer-card .tile:has(.ribbon.queens) .ribbon.queens { right: auto; left: 0.3rem; }
+}
 .answer-card .tile.other { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.65rem; border-style: dashed; color: var(--muted); font-size: 0.85rem; cursor: text; }
 .answer-card .tile.other input { flex: 1; min-width: 0; padding: 0.15rem 0.4rem; border: 0; border-radius: 0.3rem; background: transparent; font: inherit; color: var(--ink); }
 
@@ -152,7 +162,7 @@
 .answer-card .raw { margin: 0.45rem 0 0; padding: 0.55rem 0.65rem; max-height: 12rem; overflow: auto; border-radius: 0.5rem; background: #2b2230; color: #efe7f4;
   font: 0.75rem/1.4 "Recursive Variable", monospace; font-variation-settings: "MONO" 1, "CASL" 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The Queen's slot: her colour, a left rule and a pale ground when it holds more than the button. */
-.answer-card .queen { --queen: #6b4a8a; margin-top: 0.6rem; color: var(--queen); font-size: 0.84rem; }
+.answer-card .queen { margin-top: 0.6rem; color: var(--queen); font-size: 0.84rem; }
 .answer-card .queen:not(.idle) { padding: 0.5rem 0.65rem; border-left: 3px solid var(--queen); background: #f7f2fb; border-radius: 0 0.5rem 0.5rem 0; }
 .answer-card .queen .q-title { font-weight: 760; }
 .answer-card .queen .q-title small { margin-left: 0.4rem; font-weight: 500; font-size: 0.78rem; }

@@ -18,12 +18,16 @@ question until the user answers on a card. Each one exits 0, even when the serve
 - `funtown-status-line.ts`: the status line of every session, through the user's settings (wrapped by `install.ts`) or a lead's. It posts the session id, the two usage windows and the request count
   to `/events` and prints nothing of its own. Given arguments, it runs them as the user's own command and passes on
   its output.
-  It posts only when the session's request count differs from the last one it posted, kept in
-  `~/.funtown/posted.json` (`FUNTOWN_POSTED`); an unchanged count posts nothing and starts no posting copy.
+  It posts only when the session's request count, or either window's used percentage or reset time, differs from the
+  last ones it posted, kept in `~/.funtown/posted.json` (`FUNTOWN_POSTED`) as `{ [session]: { requests, five_hour?,
+  seven_day?, at } }`, each window as Claude Code gave it; a window that is gone since is no change, and
+  unchanged numbers post nothing and start no posting copy. Claude Code runs it after each request and every 30 s (the
+  `refreshInterval` of a lead's status line and of the wrapper), so a lead that only waits on its agents still posts.
 - `install.ts`: writes the scripts into Claude's `settings.json` (`~/.claude`, or `CLAUDE_CONFIG_DIR`). `npm run install-hooks` and `npm run uninstall-hooks` run it.
   The background server also reinstalls the hooks from its own checkout on every start.
   It also wraps the `statusLine` in the same file in `funtown-status-line.ts`, recording the user's own in
-  `~/.funtown/installed.json`; uninstall puts it back. When the line is Funtown's wrapper but that record is gone, both leave it as it is and print one line on stderr: set it by hand.
+  `~/.funtown/installed.json`; uninstall puts it back exactly as recorded. The wrapper runs every 30 s
+  (`refreshInterval`), or as often as the user's own `refreshInterval` when that is shorter. When the line is Funtown's wrapper but that record is gone, both leave it as it is (so it may have no 30 s timer) and print one line on stderr: set it by hand.
 - `letter.md` and `ask.md`: the letter text and the ask text, printed at SessionStart. A file of the same name in
   `~/.funtown/` replaces each one; an empty file turns it off.
 
