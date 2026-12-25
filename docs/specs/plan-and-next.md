@@ -302,7 +302,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
    dropped alone. An entry named `house` is ignored. An entry is kept when its key is a blank name (lowercase
    letters, digits and hyphens, starting with a letter, at most 64 characters) and its value is a short value.
    `refused` lists, in the file's order, the keys that are blank names and whose value was not a short value. An
-   entry whose key is no blank name is dropped and not named. `blanks` and `refused` are left out when empty. Beat:
+   entry whose key is no blank name is dropped and not in `refused`; the log calls it "a blank with a bad name".
+   `blanks` and `refused` are left out when empty. Beat:
    keeping the first 8 blanks of more, because the rest would be named as refused for a reason that isn't theirs;
    the writer refuses a ninth too, so nothing real is lost.
 6. **A blank is only what the file wrote.** A blank called `constructor` works like any other, and `__proto__`,
@@ -329,23 +330,24 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     is read for whichever of `phase`, `plan` and `next` it holds, each shown or absent on its own. For the house's
     phase and for a lead's own phase, a file without a usable `phase` counts as no phase file: it never wins as the
     newest and never ends a lead's search up to its repo top (the folder that holds its `.git`), and its `tags` and
-    `stations` are ignored. An object with none of the three shows nothing.
+    `stations` are ignored. An object with none of the three shows nothing and logs nothing, whatever else it holds.
 12. **One open.** The kind, the size, the time and the text of a phase file all come from one open of it. It is read
     only when it is a regular file, not a link, of at most 64 KB (65,536 bytes); anything else counts as no phase
     file. Its `.claude` folder may be a link, as a dotfiles setup makes it: what is read is still a small regular
     file. This holds for every phase file read: the house's, a repo top's and a lead's own. The largest real phase
     file on this Mac is under 1 KB.
-13. **One short line each.** The phase, the note, each step, the goal, the spec, the summary and the newest parked
-    idea are cleaned to one line and cut at 200, like the new names. Beat: leaving them as written and cutting on
-    the page, because the State and the Queen's brief, which quotes the phase, the goal and the spec, carry them
-    too.
-14. **The log.** One line per file and change (step `phase`, the folder): up to 5 dropped parts, then "and N more".
-    A part is named by its place ("plan", "spec 3's slug", "next's why", "phase") or by a blank name that passed
-    the name rule, never by other text from the file. "Change" means the file's text, or for a file that isn't
-    read, the reason alone (a link, not a regular file, over 64 KB). Parts of `plan` and `next` are logged for the
-    house folder's file only. An empty object logs nothing. And every line of the error log, whatever wrote it, is
-    one line: control and format characters become a space and the message is cut at 500. Beat: a `problems` field
-    on the State, because only a refused blank changes what I must do, and that one has `refused`.
+13. **One short line each.** The phase, the note, each step, each tag, the goal, the spec, the summary and the newest
+    parked idea are cleaned to one line and cut at 200, like the new names. One that cleans to nothing is left out as
+    if absent; a step stays, empty, so the others keep their places. Beat: leaving them as written and cutting on the
+    page, because the State and the Queen's brief, which quotes the phase, the goal and the spec, carry them too.
+14. **The log.** One line per file and change (step `phase`, the folder): up to 5 dropped parts, then "and N more". A
+    part is of `phase`, `plan` or `next` only (an older field of the wrong kind is dropped in silence, as today), and
+    is named by its place ("plan", "spec 3's slug", "next's why", "phase", "a blank with a bad name") or by a blank
+    name that passed the name rule, never by other text from the file. "Change" means the file's text, or for a file
+    that isn't read, the reason alone (a link, not a regular file, over 64 KB). Parts of `plan` and `next` are logged
+    for the house folder's file only. An empty object logs nothing. And every line of the error log, whatever wrote
+    it, is one line: control and format characters become a space and the message is cut at 500. Beat: a `problems`
+    field on the State, because only a refused blank changes what I must do, and that one has `refused`.
 15. Old is still the page's judgement, by its own clock and the 3-day rule; the server only gives `at`.
 
 **The newest merged PR**
@@ -386,18 +388,20 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 
 22. **One rule for red: the urgency tier.** The urgency list already ranks everything that waits: tier 1 an ask,
     2 stuck, 3 a burning house, 4 quiet (a finished turn, a rate limit, a session left to its terminal, a waiting
-    PR). The work view's look reads that same pure rule and no other. A character's row is red, with "needs you",
-    only in tier 1 or 2; in tier 4 it is the grey row a terminal-only wait has today. A house's border is red while
+    PR). The work view's look reads that same pure rule and no other. A character's row is red only in tier 1 or
+    2; in tier 4 it is the grey row a terminal-only wait has today. A house's border is red while
     the list holds an entry of tiers 1 to 3 for it, so a burning house (not one whose lead is on it, not one in fog)
     has the red border too. Beat: an exception for "turn ended" in the row's own code, because the list and the
     rows had two rules and drifted apart; with one they can't.
-23. **The words.** A finished lead's row says "finished" where it said "needs you" and "finished <age> ago" where
-    it said "waiting for you: turn ended", the age as the "Needs you" list writes ages, from its `since`; its panel
-    and its line in the list say the same, and so does the town's accessible list. A rate-limited session keeps its
-    words, in grey. A session left to its terminal keeps today's words. The State is unchanged: a finished lead is
+23. **The words.** A finished lead's row says "finished" where it said "needs you" and "finished <age> ago" where it
+    said "waiting for you: turn ended", the age as the "Needs you" list writes ages, from its `since`; its panel says
+    the same, its line in the "Needs you" box says "finished" beside the age it already shows, and the accessible
+    lists of the town and the classroom say "finished <age> ago". A rate-limited session keeps every word it has
+    today, in grey. A session left to its terminal keeps today's words. The State is unchanged: a finished lead is
     still `needs_you` with `needs: "turn ended"`, which the server, the town and the app go on reading.
 24. **The box.** The "Needs you" box has its red border and red heading while it holds an entry of tiers 1 to 3.
-    Holding only tier 4 entries it has a grey border and the heading "Waiting"; "Space: next" stays, and Space
+    Holding only tier 4 entries it has a grey border and the heading "Waiting", its accessible name too; "Space:
+    next" stays, and Space
     walks every entry as today.
 25. **The Queen rests unlisted.** The steward's own lead gives no urgency entry while its turn has only ended. Its
     asks and a stuck state are entries as for any lead. Her house stays in the work view, its row grey. Beat: hiding
@@ -414,14 +418,16 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 28. **Said once.** When a card becomes the only card in its pane while a text box in that pane has the keyboard,
     its key line says "The keyboard is in the text box. Esc gives the card its keys." for the key line's 4 s. Not
     for the terminal, where Esc is Claude's.
-29. **Typed after any start of a lead.** What is typed after a lead's start is kept for it however the start was
-    made, by the keyboard or by a click; every way the keeping ends stays as it is (a failure, a note, moving on,
-    typing in a typing place, another start, Esc), and a run's start keeps nothing, as today. This replaces
-    plain-start's "never a start's by mouse": a click on New session followed by typing is the commonest way in.
+29. **Typed after any start of a lead.** What is typed after a lead's start is kept for it however the start was made,
+    by the keyboard or by a click; every way the keeping ends stays as it is (a failure, a note, moving on, typing in
+    a typing place, another start, Esc), and a run's start keeps nothing, as today. Continue here is a lead's start
+    here too. So for the few seconds until the panel opens, Space and ? typed after a click go to the new lead and not
+    to the page, as they already do after a keyboard start. This replaces plain-start's "never a start's by mouse": a
+    click on New session followed by typing is the commonest way in.
 30. **Each choice moves on.** On a card with several questions, a single choice hands the keys to the next question
-    with no answer after it, wrapping, as today; when every question has an answer, to the question after it, and
-    it stays on the last. Choosing the already chosen option keeps it chosen and moves on the same way. A
-    multi-select stays current, as today.
+    with no answer after it, wrapping, as today; when every question has an answer, to the question after it, and it
+    stays on the last. Pressing the number of the already chosen option keeps it chosen and moves on the same way; a
+    click on it does nothing, as today. A multi-select stays current, as today.
 31. The key sheet's rows for Enter and 1 to 4 on a card say rules 27 and 30.
 
 **Documents, on this branch**
@@ -479,16 +485,18 @@ rule. A seam is a place where a test can hook in without reaching into the code 
   entry). Browser tests on a stubbed State, beside the needs tests: a finished lead's row is grey and says
   "finished" with its age, its house has no red border, and the box is grey under "Waiting"; an ask in the same
   house turns the row, the house and the box red; a burning house has the red border; a rate-limited row is grey; a
-  terminal-only wait is as today. The tests that pin the old look change with it: the terminal-only test's check
-  that a resting lead's row and house are red, the work view's "a turn ended lead reads needs you", the panel's
-  "waiting for you: turn ended", and the town's accessible list's "needs you: turn ended".
+  terminal-only wait is as today. The tests that pin the old look change with it: in the needs tests, the
+  terminal-only test's check that a resting lead's row and house are red and the town's accessible list's "needs
+  you: turn ended"; the work view's "a turn ended lead reads needs you"; the panel's "waiting for you: turn ended";
+  the classroom's list's "turn ended".
 - **Keys**: browser tests beside the card keys' and the starts' own. A reply sent with Cmd+Enter, then a card: Enter
   after the arm rule's second sends it, and 2 chooses its second option. A card arriving while the reply box holds
   text: the text and the focus stay, the key line says its sentence, and Send shows no Enter cap. A click on New
   session, then "hello" typed at once: the page stays, and the lead's terminal gets "hello" (the keyboard start's
   test, with a click). A three-question card with a pick on each: 1, 2, 1 changes or confirms questions 1, 2 and 3,
   and a fourth key stays on the last. The pure step of a start loses "nothing is kept for a mouse lead" and keeps
-  "nothing is kept for a run".
+  "nothing is kept for a run", and the starts' browser rows where Space or ? after a clicked start acted on the
+  page change to match.
 - **Live checks**, run by an agent in the review stage on port 4791 with every path in a temp folder, never 4777.
   `$P` is the throwaway project `~/dev/funtown-livecheck`, added to the test server only.
   1. A hand-written phase file in `$P` with a plan of four specs and a next step with one good and one bad blank:
@@ -644,5 +652,5 @@ three keyboard traps ride in this PR too (my own pick; the recommendation was th
 for the specs that follow is taken whole, with a count before carry on is built: 10 recommended steps started by
 hand, 9 of them sent as named.
 
-**Size.** Eight tickets, about 1,200 lines with tests: the rules, the reading, the merged poll, the plain list's
-lines, the calm work view, the three traps (two tickets), the documents.
+**Size.** Nine tickets, about 1,200 lines with tests: the file's one open, the rules, the reading, the merged
+poll, the plain list's lines, the calm work view, the three traps (two tickets), the documents.
