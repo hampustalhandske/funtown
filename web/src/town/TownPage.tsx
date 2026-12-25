@@ -11,7 +11,7 @@ import { MorningButton } from "../Morning.tsx";
 import { StartNotes } from "../Starts.tsx";
 import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { WhatNext } from "../WhatNext.tsx";
-import { NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
+import { finishedWords, NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { post } from "../post.ts";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
@@ -45,8 +45,9 @@ const STATION_WORDS: Record<Station, string> = {
   bench: "at the bench", "test-bench": "at the test bench", bookshelf: "at the bookshelf", inspection: "at inspection", planning: "at the planning table",
 };
 
-/** A character's stage in words: working, done, stuck with its reason, or what it needs from you. */
-const stageWords = (c: Character) => (c.stage !== "needs_you" ? c.stage : c.needs === "stuck" ? needOf(c) : `needs you: ${needOf(c)}`);
+/** A character's stage in words: working, done, finished and how long ago, stuck with its reason, or what it needs from you. */
+const stageWords = (c: Character, terminalOnly: boolean, now: number): string =>
+  finishedWords(c, terminalOnly, now) ?? (c.stage !== "needs_you" ? c.stage : c.needs === "stuck" ? needOf(c) : `needs you: ${needOf(c)}`);
 
 /** The work view's link to the house in `cwd`. */
 const workLink = (cwd: string) => `/work.html#${encodeURIComponent(cwd)}`;
@@ -122,12 +123,12 @@ function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gai
   const [queen, doing] = p.kind === "queen" ? ["Queen, ", `, ${QUEEN_WORDS[p.state]}${p.flag === null ? "" : ", waving the flag"}`] : ["", ""];
   const walking = walkWords(gait);
   // A marked session's folk say so after their role: its asks are quiet, which the stage words alone don't explain.
-  const terminalOnly = house.leads.some((l) => l.terminalOnly && (l === character || l.subagents.includes(character))) ? ", terminal-only" : "";
+  const marked = house.leads.some((l) => l.terminalOnly && (l === character || l.subagents.includes(character)));
   const station = "station" in p ? [STATION_WORDS[p.station], ...(p.standing ? ["standing"] : [])] : "place" in p && p.kind === "lead" ? [placeWords(p)] : [];
   // A folk inside its house is not on the screen; the list still keeps it, and says so unless it is walking out or in.
   const inside = "pose" in p && p.pose === "inside" && gait === undefined;
   const where = [...("line" in p && p.line && gait !== "up" ? lineWords(p.line) : []), ...(walking === null ? [] : [walking]), ...(inside ? ["inside"] : []), ...station].map((w) => `, ${w}`).join("");
-  return `${queen}${character.name}, ${house.project}, ${role}${terminalOnly}, ${stageWords(character)}${doing}${where}`;
+  return `${queen}${character.name}, ${house.project}, ${role}${marked ? ", terminal-only" : ""}, ${stageWords(character, marked, now)}${doing}${where}`;
 }
 
 /** A round icon drawn in ink: `children` are the SVG strokes on a 24-unit grid. */
@@ -377,7 +378,7 @@ export function TownPage() {
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
-      {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
+      {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       <Toasts
         toasts={toasts}
         onOpen={(w) => {

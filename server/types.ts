@@ -1,3 +1,5 @@
+import type { Next, Plan } from "./plan.ts";
+
 /** Where a subagent works in the house's room: the five stations a phase file's `stations` map may name. */
 export const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"] as const;
 export type Station = (typeof STATIONS)[number];
@@ -129,6 +131,8 @@ export type Parcel = {
     letter?: string;
   };
 };
+/** A merged PR as a house shows it: its title on one line of at most 200 characters, `at` when it merged (ms). */
+export type LastMerged = { number: number; title: string; url: string; at: number };
 export type House = {
   project: string;
   /** The added project's folder, or the folder itself when no added project holds it (the steward's). */
@@ -150,12 +154,18 @@ export type House = {
     /** When the shown file was last written (ms). */
     at: number;
   };
+  /** The plan the house folder's own phase file names; absent when it names none. */
+  plan?: Plan;
+  /** The next step that same file names; absent when it names none. */
+  next?: Next;
   /** Open PRs, newest number first; absent until the first gh list succeeds. `[]` for a folder with no GitHub repo. */
   parcels?: Parcel[];
   /** When its PR list last worked, or gh said there is no GitHub repo here (server clock, ms); absent until the first, and always absent on the steward's house, which is never polled. */
   parcelsAt?: number;
   /** PRs merged in this house's repo, each counted once by link, from its last good read (a failed read keeps it); 0 when it has no GitHub repo; absent until the first read, and always absent on the steward's house. */
   merged?: number;
+  /** The merged PR with the latest merge time in that read; absent with no merged PR, before the first read, when gh gave no number or title for it, and on the steward's house. */
+  lastMerged?: LastMerged;
   /** True when the user added this folder in the app (it stays with no sessions). */
   added?: boolean;
   /** True once a session has been listed here since the server started. */

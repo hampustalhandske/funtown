@@ -21,9 +21,9 @@ function aPage() {
     leads: [] as [string, string | null][],
     page: { open: [ENDED_PANE], typing: null } as Page,
     opened: [] as Opening[],
-    /** Continue here pressed in the panel of `session` called `name`, `byKey` when the keyboard made it; gives the start's key. */
-    press(byKey = false, session = SESSION, name = "fix login", pane = ENDED_PANE.id) {
-      starts = [...starts, { key: ++keys, kind: "continue", name, session, byKey, project: "alpha", pane, openAtClick: p.page.open.map((o) => o.id), kept: [] }];
+    /** Continue here pressed in the panel of `session` called `name`; gives the start's key. */
+    press(session = SESSION, name = "fix login", pane = ENDED_PANE.id) {
+      starts = [...starts, { key: ++keys, kind: "continue", name, session, project: "alpha", pane, openAtClick: p.page.open.map((o) => o.id), kept: [] }];
       return keys;
     },
     reply(key: number, reply: Start["reply"]) {
@@ -54,6 +54,7 @@ function aPage() {
 }
 
 const STARTING = "Continuing fix login in alpha...";
+const KEEPING = `${STARTING} What you type goes to it.`;
 const READY = "fix login in alpha is ready";
 const MISSING = "fix login in alpha didn't appear.";
 
@@ -69,7 +70,7 @@ it("a_continue_listed_after_its_201_opens_the_lead_by_its_full_id_with_its_termi
   expect(p.page.open).toEqual([ENDED_PANE]);
   p.listed();
   p.step();
-  expect(p.opened).toEqual([{ lead: SESSION, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: SESSION, terminal: true, typed: [] }]);
 });
 
 it("a_listing_before_the_201_opens_at_the_201_not_at_the_listing", () => {
@@ -82,7 +83,7 @@ it("a_listing_before_the_201_opens_at_the_201_not_at_the_listing", () => {
   expect(p.opened).toEqual([]);
   p.created(key);
   expect(p.words()).toEqual([]);
-  expect(p.opened).toEqual([{ lead: SESSION, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: SESSION, terminal: true, typed: [] }]);
 });
 
 it("the_leads_panel_that_replaces_the_ended_one_is_not_moving_on", () => {
@@ -91,7 +92,7 @@ it("the_leads_panel_that_replaces_the_ended_one_is_not_moving_on", () => {
   p.listed();
   p.page = { open: [{ id: "lead panel", character: SESSION }], typing: null };
   p.step();
-  expect(p.opened).toEqual([{ lead: SESSION, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: SESSION, terminal: true, typed: [] }]);
 });
 
 it("a_terminal_session_resumed_by_hand_under_the_same_id_is_not_the_continue", () => {
@@ -141,7 +142,7 @@ it("typing_its_message_again_in_its_own_panel_is_not_moving_on", () => {
   p.listed();
   p.page = { open: [{ id: "lead panel", character: SESSION }], typing: null };
   p.step();
-  expect(p.opened).toEqual([{ lead: SESSION, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: SESSION, terminal: true, typed: [] }]);
 });
 
 it("with_its_panel_closed_after_the_201_the_note_says_it_continues_and_the_lead_still_opens", () => {
@@ -149,10 +150,10 @@ it("with_its_panel_closed_after_the_201_the_note_says_it_continues_and_the_lead_
   const key = p.press();
   p.created(key);
   p.page = { open: [], typing: null };
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([KEEPING]);
   p.listed();
   p.step();
-  expect(p.opened).toEqual([{ lead: SESSION, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: SESSION, terminal: true, typed: [] }]);
 });
 
 it("a_continue_never_listed_says_it_didnt_appear_30_s_after_its_201", () => {
@@ -175,29 +176,29 @@ it("a_failure_after_the_panel_closed_is_a_note_with_the_servers_words", () => {
   const p = aPage();
   const key = p.press();
   p.page = { open: [], typing: null };
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([KEEPING]);
   p.failed(key, "Couldn't continue the session: claude: not found");
   expect(p.words()).toEqual(["Couldn't continue fix login in alpha: claude: not found"]);
   p.failed(key, "The terminal is still open; exit it first. The copy is stopped.");
   expect(p.words()).toEqual(["Couldn't continue fix login in alpha: The terminal is still open; exit it first. The copy is stopped."]);
 });
 
-it("keys_typed_after_a_keyboard_continue_go_to_the_lead_when_it_opens", () => {
+it("keys_typed_after_a_continue_go_to_the_lead_when_it_opens", () => {
   const p = aPage();
-  const key = p.press(true);
+  const key = p.press();
   expect(p.type("go on")).toBe("go on");
   expect(p.step().notes).toEqual([]);
   p.created(key);
   p.page = { open: [], typing: null };
-  expect(p.words()).toEqual([`${STARTING} What you type goes to it.`]);
+  expect(p.words()).toEqual([KEEPING]);
   p.listed();
   p.step();
   expect(p.opened).toEqual([{ lead: SESSION, terminal: true, typed: [..."go on"] }]);
 });
 
-it("a_failed_keyboard_continue_keeps_no_keys", () => {
+it("a_failed_continue_keeps_no_keys", () => {
   const p = aPage();
-  const key = p.press(true);
+  const key = p.press();
   p.type("go");
   p.failed(key, "It is already continuing here.");
   expect(p.type("x")).toBeUndefined();
@@ -218,12 +219,12 @@ it("a_second_continue_of_another_session_opens_only_its_own_lead_and_the_first_i
   const first = p.press();
   const other = "0ther5e5-2222-4333-8444-955556666777";
   p.page = { open: [{ id: "other ended panel", character: other }], typing: null };
-  const second = p.press(false, other, "tidy css", "other ended panel");
+  const second = p.press(other, "tidy css", "other ended panel");
   p.created(first);
   p.created(second, other.slice(0, 8));
   p.leads = [[SESSION, SHORT], [other, other.slice(0, 8)]];
   const answer = p.step();
-  expect(p.opened).toEqual([{ lead: other, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: other, terminal: true, typed: [] }]);
   // Only the one pressed last opens; the first says it is ready, with Open.
   expect(answer.notes).toEqual([{ key: first, kind: "ready", words: READY, opens: { lead: SESSION, terminal: true } }]);
 });

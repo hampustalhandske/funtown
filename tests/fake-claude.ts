@@ -21,11 +21,13 @@ export const listedBg = (sessionId: string, cwd: string, over: Partial<Listed> =
 /** One entry of `gh pr list --json number,title,url,isDraft,headRefOid,statusCheckRollup`; the rollup is whatever gh would print (a list, or anything for a bad one). */
 export type Pr = { number: number; title: string; url: string; isDraft: boolean; headRefOid: string; statusCheckRollup: unknown };
 
-/** One entry of `gh pr list --state merged --json mergedAt,url`. */
-export type Merged = { mergedAt: string; url: string };
+/** One entry of `gh pr list --state merged --json mergedAt,url,title,number`. */
+export type Merged = { mergedAt: string; url: string; title: string; number: number };
 
 /** A merged PR `number` of the example repo, merged at `at` (an ISO time or a Date). */
-export const merged = (number: number, at: string | Date): Merged => ({ mergedAt: new Date(at).toISOString(), url: `https://github.com/example/repo/pull/${number}` });
+export const merged = (number: number, at: string | Date): Merged => ({
+  mergedAt: new Date(at).toISOString(), url: `https://github.com/example/repo/pull/${number}`, title: `PR ${number}`, number,
+});
 
 /** An open, ready PR with a fixed title, url and head commit and no checks unless given. */
 export const pr = (number: number, over: Partial<Pr> = {}): Pr => ({

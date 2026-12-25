@@ -1,0 +1,1 @@
+{"phase": "Build", "note": "a note", "steps": ["Goal", "Map", "Grill", "Spec", "Tickets", "Build", "Review", "PR"], "plan": {"name": "demo", "specs": [{"name": "The first thing", "slug": "alpha", "state": "merged"}, {"name": "The second: with a colon", "slug": "beta", "state": "building"}, {"name": "The third thing", "slug": "gamma", "state": "todo"}]}}

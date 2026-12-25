@@ -188,6 +188,7 @@ test("the_key_sheets_enter_row_for_a_card_says_it_sends_a_light_card_and_says_wh
   const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Enter$/ }) }).filter({ hasText: "An open card" });
   await expect(row).toContainText("Sends a light card when the Send button shows the Enter key");
   await expect(row).toContainText("on any other card it says why");
+  await expect(row).toContainText("only while Enter would send");
   await expect(row).toContainText("Esc stops a send in the 1.5 s before it goes");
 });
 
@@ -198,6 +199,8 @@ test("the_key_sheets_number_row_says_the_current_question_and_plans_and_that_it_
   const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^1–4$/ }) }).filter({ hasText: "An open card" });
   await expect(row).toContainText("Chooses in the current question");
   await expect(row).toContainText("Approve and Keep planning on a plan");
+  await expect(row).toContainText("the chosen one again too, moves on");
+  await expect(row).toContainText("stays on the last");
   await expect(row).toContainText("Never sends");
 });
 

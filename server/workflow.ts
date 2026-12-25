@@ -1,4 +1,7 @@
 import { execFileAsync } from "./agents.ts";
+import { isObject } from "./json.ts";
+import { oneLine } from "./one-line.ts";
+import { BLANK_NAME, isShortValue, MAX_LABEL, SPEC_STATES, type Next, type Plan, type SpecState } from "./plan.ts";
 import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 
 /** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
@@ -6,7 +9,7 @@ export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string
 
 /** `phase` as a house or a lead shows it: without the tags and stations. */
 export function shownPhase(phase: PhaseFile): NonNullable<House["phase"]> {
-  // parsePhase never sets a field to undefined, so every field but the tags and stations is shown as read.
+  // readPhase never sets a field to undefined, so every field but the tags and stations is shown as read.
   const { tags, stations, ...shown } = phase;
   void tags;
   void stations;
@@ -66,21 +69,126 @@ function readTickets(raw: unknown): PhaseFile["tickets"] {
   return Object.keys(counts).length > 0 ? counts : undefined;
 }
 
+/** The most characters a plan's name, and the most specs, a phase file's `plan` may have. */
+const MAX_PLAN_NAME = 60;
+const MAX_SPECS = 24;
+/** Where a spec's name and the phase's texts, steps and tags are cut. */
+const MAX_TEXT = 200;
+/** The most characters a next step's `why`, and the most blanks, may have. */
+const MAX_WHY = 160;
+const MAX_BLANKS = 8;
+/** The most characters of a blank's name. */
+const MAX_BLANK_NAME = 64;
+const WHOLE_BLANK_NAME = new RegExp(`^${BLANK_NAME}$`);
+
+/** Whether `value` is one of the six words for a spec's state. */
+const isSpecState = (value: unknown): value is SpecState => (SPEC_STATES as readonly unknown[]).includes(value);
+
+/** `value` on one line of at most `max` characters, "" when it isn't a string. */
+const lineOf = (value: unknown, max = Infinity): string => (typeof value === "string" ? oneLine(value, max) : "");
+
 /**
- * The phase file's `text`, last written at `at` (ms): its phase, its note when that is a string, its `steps` when that is a
- * list of at most 24 strings, its `goal`, `spec` and `summary` when each is a string, its `tickets` counts that are whole
- * numbers of 0 or more, its `parked.newest` when that is a string, and under `tags` each role or name whose value is a
- * list, with its string labels, and under `stations` each role or name whose value is one of the five stations (a value
- * that is not, or a `stations` that is not a plain object, is dropped). Throws when the text isn't JSON or has no string `phase`; other fields, and a field of
- * the wrong type, are ignored.
+ * The plan in a phase file's `plan`, its parts that broke a rule added to `dropped`. A plan with an entry that has no name
+ * goes whole: without that entry its count, its current spec and whether it is done would be wrong.
  */
-export function parsePhase(text: string, at: number): PhaseFile {
-  const raw = JSON.parse(text) as Record<string, unknown> | null;
-  if (typeof raw?.phase !== "string") throw new Error('the file has no string "phase"');
+function readPlan(raw: unknown, at: number, dropped: string[]): Plan | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { name, specs } = isObject(raw) ? raw : {};
+  const title = lineOf(name);
+  const named = title !== "" && Array.from(title).length <= MAX_PLAN_NAME;
+  if (!named || !Array.isArray(specs) || specs.length < 1 || specs.length > MAX_SPECS || !specs.every((s) => isObject(s) && lineOf(s.name) !== "")) {
+    dropped.push("plan");
+    return undefined;
+  }
+  const read = (specs as Record<string, unknown>[]).map(({ name, slug, state }, i) => {
+    const spec: Plan["specs"][number] = { name: lineOf(name, MAX_TEXT) };
+    if (isShortValue(slug)) spec.slug = slug;
+    else if (slug !== undefined) dropped.push(`spec ${i + 1}'s slug`);
+    if (isSpecState(state)) spec.state = state;
+    else if (state !== undefined) dropped.push(`spec ${i + 1}'s state`);
+    return spec;
+  });
+  return { name: title, specs: read, at };
+}
+
+/**
+ * The next step in a phase file's `next`, its parts that broke a rule added to `dropped`. Its label is measured as the
+ * recipes file measures one, so that any label of that file can be named. A blank named `house` is ignored: only Funtown
+ * says where the house is.
+ */
+function readNext(raw: unknown, at: number, dropped: string[]): Next | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { recipe, why, blanks } = isObject(raw) ? raw : {};
+  const label = typeof recipe === "string" ? recipe.trim() : "";
+  if (label.length < 1 || label.length > MAX_LABEL) {
+    dropped.push("next");
+    return undefined;
+  }
+  const next: Next = { recipe: label, at };
+  const reason = lineOf(why);
+  if (reason !== "" && Array.from(reason).length <= MAX_WHY) next.why = reason;
+  else if (why !== undefined) dropped.push("next's why");
+  if (blanks === undefined) return next;
+  if (!isObject(blanks) || Object.keys(blanks).length > MAX_BLANKS) {
+    dropped.push("next's blanks");
+    return next;
+  }
+  const kept: Record<string, string> = {};
+  const refused: string[] = [];
+  for (const [name, value] of Object.entries(blanks)) {
+    if (name === "house") continue;
+    // `__proto__` is no blank name, so setting `kept[name]` only ever makes a key of its own.
+    if (name.length > MAX_BLANK_NAME || !WHOLE_BLANK_NAME.test(name)) dropped.push("a blank with a bad name");
+    else if (isShortValue(value)) kept[name] = value;
+    else {
+      refused.push(name);
+      dropped.push(`blank ${name}`);
+    }
+  }
+  if (Object.keys(kept).length > 0) next.blanks = kept;
+  if (refused.length > 0) next.refused = refused;
+  return next;
+}
+
+/**
+ * What the phase file's `text`, last written at `at` (ms), holds, each part on its own: its phase, its plan, its next step,
+ * and `dropped`, the parts of those three that broke a rule, each named by its place ("spec 3's slug") and never by other
+ * text from the file than a blank's name. Throws when the text isn't a JSON object.
+ */
+export function parsePhase(text: string, at: number): { phase?: PhaseFile; plan?: Plan; next?: Next; dropped: string[] } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    // The parser's own error quotes the file, and the log names nothing by the file's text.
+    throw new Error("the file is not JSON");
+  }
+  if (!isObject(raw)) throw new Error("the file is not a JSON object");
+  const dropped: string[] = [];
+  const phase = readPhase(raw, at);
+  if (!phase && raw.phase !== undefined) dropped.push("phase");
+  const plan = readPlan(raw.plan, at, dropped);
+  const next = readNext(raw.next, at, dropped);
+  return { ...(phase ? { phase } : {}), ...(plan ? { plan } : {}), ...(next ? { next } : {}), dropped };
+}
+
+/**
+ * The phase in a phase file's object `raw`: its phase, note, `goal`, `spec`, `summary` and `parked.newest` when each is a
+ * string, its `steps` when that is a list of at most 24 strings, its `tickets` counts that are whole numbers of 0 or more,
+ * under `tags` each role or name whose value is a list, with its string labels, and under `stations` each role or name
+ * whose value is one of the five stations (a value that is not, or a `stations` that is not a plain object, is dropped).
+ * Every text is one line of at most 200; one with no character that shows is left out, but a step stays, empty, so that
+ * the others keep their places. Undefined when `phase` isn't a string with a character that shows. Other fields, and a
+ * field of the wrong type, are ignored.
+ */
+function readPhase(raw: Record<string, unknown>, at: number): PhaseFile | undefined {
+  const text = (value: unknown) => lineOf(value, MAX_TEXT);
+  const phase = text(raw.phase);
+  if (phase === "") return undefined;
   const tags = new Map<string, string[]>();
   if (typeof raw.tags === "object" && raw.tags !== null) {
     for (const [key, labels] of Object.entries(raw.tags)) {
-      if (Array.isArray(labels)) tags.set(key, labels.filter((l) => typeof l === "string"));
+      if (Array.isArray(labels)) tags.set(key, labels.map(text).filter((label) => label !== ""));
     }
   }
   const stations = new Map<string, Station>();
@@ -89,18 +197,20 @@ export function parsePhase(text: string, at: number): PhaseFile {
       if (isStation(station)) stations.set(key, station);
     }
   }
+  const texts: Pick<PhaseFile, "note" | "goal" | "spec" | "summary"> = {};
+  for (const key of ["note", "goal", "spec", "summary"] as const) {
+    const line = text(raw[key]);
+    if (line !== "") texts[key] = line;
+  }
   const steps = Array.isArray(raw.steps) && raw.steps.length <= MAX_STEPS && raw.steps.every((s) => typeof s === "string");
   const tickets = readTickets(raw.tickets);
-  const newest = (raw.parked as { newest?: unknown } | null)?.newest;
+  const newest = text((raw.parked as { newest?: unknown } | null)?.newest);
   return {
-    phase: raw.phase,
-    ...(typeof raw.note === "string" ? { note: raw.note } : {}),
-    ...(steps ? { steps: raw.steps as string[] } : {}),
-    ...(typeof raw.goal === "string" ? { goal: raw.goal } : {}),
-    ...(typeof raw.spec === "string" ? { spec: raw.spec } : {}),
-    ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+    phase,
+    ...texts,
+    ...(steps ? { steps: (raw.steps as string[]).map(text) } : {}),
     ...(tickets ? { tickets } : {}),
-    ...(typeof newest === "string" ? { parked: { newest } } : {}),
+    ...(newest !== "" ? { parked: { newest } } : {}),
     at,
     tags,
     stations,
@@ -120,11 +230,11 @@ const NO_GITHUB = [
 
 /**
  * What `gh pr list` with `args` prints in the folder `cwd` (run as `gh`, never through a shell, for at most `ms`), or
- * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output, or that it timed out when it gave
- * none; `signal` kills gh, and the promise settles once it has exited.
+ * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output, else with that it timed out, or
+ * printed more than `maxBytes` (default 1 MB); `signal` kills gh, and the promise settles once it has exited.
  */
-async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal, ms: number): Promise<string | undefined> {
-  const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: ms, killSignal: "SIGKILL", signal });
+async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal, ms: number, maxBytes = 1024 * 1024): Promise<string | undefined> {
+  const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: ms, killSignal: "SIGKILL", signal, maxBuffer: maxBytes });
   // Node rejects an aborted call at once, while gh is still being stopped.
   const exited = new Promise<void>((resolve) => call.child.once("close", () => resolve()));
   try {
@@ -139,21 +249,32 @@ async function ghList(gh: string, cwd: string, args: string[], signal: AbortSign
   }
 }
 
-/** A pull request the user merged: its link, which says which repo it is in, and when it merged (ms). */
-export type Merged = { url: string; mergedAt: number };
+/**
+ * A pull request the user merged: its link, which says which repo it is in, when it merged (ms), and its number and
+ * title as written, each absent when gh gives no whole number or no string.
+ */
+export type Merged = { url: string; mergedAt: number; number?: number; title?: string };
 
 /**
  * The PRs the user merged (`--author @me`, at most 1,000) in the repository in `cwd`, from `gh pr list --state merged`;
  * `[]` when gh says the folder has no GitHub repo. Rejects with gh's error output, or when its output isn't a list of
- * `{ mergedAt, url }` with a real date and a string; `signal` kills gh, and the promise settles once it has exited. gh may take `ms`.
+ * `{ mergedAt, url }` with a real date and a string; `signal` kills gh, and the promise settles once it has exited. gh may take `ms`
+ * and print 8 MB, room for 1,000 long titles.
  */
 export async function listMerged(gh: string, cwd: string, signal: AbortSignal, ms: number): Promise<Merged[]> {
-  const out = await ghList(gh, cwd, ["--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url"], signal, ms);
+  const args = ["--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url,title,number"];
+  const out = await ghList(gh, cwd, args, signal, ms, 8 * 1024 * 1024);
   if (out === undefined) return [];
   const list: unknown = JSON.parse(out);
-  const read = (p: { mergedAt?: unknown; url?: unknown } | null): Merged | undefined => {
+  const read = (p: { mergedAt?: unknown; url?: unknown; number?: unknown; title?: unknown } | null): Merged | undefined => {
     const mergedAt = typeof p?.mergedAt === "string" ? Date.parse(p.mergedAt) : NaN;
-    return typeof p?.url === "string" && Number.isFinite(mergedAt) ? { url: p.url, mergedAt } : undefined;
+    if (typeof p?.url !== "string" || !Number.isFinite(mergedAt)) return undefined;
+    return {
+      url: p.url,
+      mergedAt,
+      ...(Number.isInteger(p.number) ? { number: p.number as number } : {}),
+      ...(typeof p.title === "string" ? { title: p.title } : {}),
+    };
   };
   const merged = Array.isArray(list) ? list.map(read) : [];
   if (!Array.isArray(list) || merged.includes(undefined)) throw new Error("gh pr list output is not a list of merged PRs");

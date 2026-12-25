@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Town } from "../../server/types.ts";
+import type { Character, Town } from "../../server/types.ts";
 import { inApp } from "./app-query.ts";
 import { useKey } from "./keys.ts";
-import { alertsOf, characters, type Entry, type Heard, type Waiting } from "./urgency.ts";
+import { alertsOf, characters, isFinished, isLoud, type Entry, type Heard, type Waiting } from "./urgency.ts";
 
 const MUTE_KEY = "funtown-muted";
 const TOAST_MS = 8000;
@@ -44,6 +44,13 @@ export function waited(since: number, now: number): string {
   if (!Number.isFinite(since)) return "";
   const s = Math.max(0, Math.round((now - since) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+}
+
+/** What `c` says once it has finished its turn (see `isFinished`): "finished 5m ago", or "finished" with the time unknown; null for any other. */
+export function finishedWords(c: Character, terminalOnly: boolean, now: number): string | null {
+  if (!isFinished(c, terminalOnly)) return null;
+  const age = waited(c.since ?? Infinity, now);
+  return age ? `finished ${age} ago` : "finished";
 }
 
 /** Two soft notes picked from the project's name. */
@@ -141,20 +148,26 @@ function wordsOf(w: Entry): { title: string; body: string } {
   return { title: w.tier === 3 ? `${w.project} is burning: #${w.number} checks failed` : `${w.project}: #${w.number} ${w.need}`, body: w.title };
 }
 
-/** The "Needs you" list: one row per entry, in urgency order; quiet rows (tier 4) are drawn quieter, and one left to its terminal says terminal-only. A PR row has the project, "#<n>" and its words. */
+/**
+ * The list of what waits: one row per entry, in urgency order; quiet rows (tier 4) are drawn quieter, one left to its
+ * terminal says terminal-only, and a finished turn says "finished". A PR row has the project, "#<n>" and its words. With
+ * anything loud (tiers 1 to 3) it is the red "Needs you", with quiet entries alone the grey "Waiting".
+ */
 export function NeedsList({ waiting, onOpen }: { waiting: Entry[]; onOpen: (w: Entry) => void }) {
   const now = useNow(5000);
   if (waiting.length === 0) return null;
+  const loud = waiting.some(isLoud);
+  const title = loud ? "Needs you" : "Waiting";
   return (
-    <section className="needs-list" aria-label="Needs you">
-      <h2>Needs you <span className="hint">Space: next</span></h2>
+    <section className={`needs-list${loud ? "" : " calm"}`} aria-label={title}>
+      <h2>{title} <span className="hint">Space: next</span></h2>
       <ol>
         {waiting.map((w) => (
           <li key={w.key} className={w.tier === 4 ? "quiet" : undefined}>
             <button type="button" onClick={() => onOpen(w)}>
               <span className="project">{w.project}</span> <span className="name">{w.kind === "pr" ? `#${w.number}` : w.name}</span>{" "}
               {w.kind === "character" && w.terminalOnly && <><span className="kind">terminal-only</span>{" "}</>}
-              <span className="need">{w.need}</span> <span className="waited">{waited(w.since, now)}</span>
+              <span className="need">{w.kind === "character" && w.finished ? "finished" : w.need}</span> <span className="waited">{waited(w.since, now)}</span>
             </button>
           </li>
         ))}

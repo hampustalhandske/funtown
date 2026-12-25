@@ -66,14 +66,17 @@ describe("the press's words", () => {
     expect(none.band).toBeNull();
   });
 
-  test("the_files_own_text_and_pr_titles_are_cut_at_200_characters", () => {
-    const long = "x".repeat(300);
-    const all = words(filed({ phase: long, summary: long, spec: long, parked: { newest: long } }, { parcels: [pr(1, { title: long })] }));
-    const longest = (line: string) => Math.max(0, ...(line.match(/x+/g) ?? []).map((run) => run.length));
-    const cut = texts([...all.left, ...all.right]).filter((line) => line.includes("xxx"));
-    expect(cut, "the phase, spec, summary, parked idea and title").toHaveLength(5);
-    for (const line of cut) expect(longest(line), line.slice(0, 20)).toBe(199);
-    expect(texts(all.left)).toContain(`${"x".repeat(199)}…`);
+  test.each([
+    ["plan", { plan: { name: "stretch", specs: [{ name: "First" }], at: NOW } }],
+    ["next step", { next: { recipe: "Write the spec", at: NOW } }],
+  ])("a_house_with_a_%s_and_no_phase_has_no_no_file_line", (_, over) => {
+    // Catches the board saying there is no phase file of a file that holds one of these.
+    expect(texts(words(house(over)).left)).toEqual(["alpha"]);
+  });
+
+  test("a_pr_title_is_cut_at_200_characters", () => {
+    const { right } = words(house({ parcels: [pr(1, { title: "x".repeat(300) })] }));
+    expect(right.find((r) => r.kind === "pr")).toMatchObject({ title: `${"x".repeat(199)}…`, text: `#1 ${"x".repeat(199)}…, checks passed` });
   });
 });
 

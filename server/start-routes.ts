@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ClaudeError, resumeBackground, startBackground, stopBackground } from "./agents.ts";
 import type { LogError } from "./errors.ts";
 import { isInside } from "./projects.ts";
-import { MAX_LABEL, promptProblem, readRecipes } from "./recipes.ts";
+import { MAX_LABEL } from "./plan.ts";
+import { promptProblem, readRecipes } from "./recipes.ts";
 import { MODELS, type EndedSession, type Lead, type Model } from "./types.ts";
 
 const text = { "content-type": "text/plain; charset=utf-8" };
