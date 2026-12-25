@@ -172,7 +172,8 @@ the one to answer." when a card key is pressed.
 
 **Current question**:
 On a card with several questions, the one 1 to 4 choose in; marked by a green rule, it moves to the
-next unanswered question after a single-select choice (wrapping to an earlier one) and stays on a multi-select.
+next unanswered question after a single-select choice (wrapping to an earlier one), with none
+unanswered to the one after, staying on the last, and stays on a multi-select.
 _Avoid_: selected question, focused question
 
 **Armed**:
@@ -283,7 +284,30 @@ Where a project stands in its own workflow, in that workflow's own word.
 _Avoid_: stage (in the code a Stage is a character's state)
 
 **Steps**:
-A workflow's phases in order; next is the step after the phase.
+A workflow's phases in order, as the phase file lists them.
+
+**Next step**:
+The recipe and the short values for its blanks that a project names for what comes after its current
+work.
+_Avoid_: suggestion, recommendation (the agent's pick), todo
+
+**Plan**:
+The stretch a project is working through: its specs in order, each with a state. Not the plan card
+or plan mode: the page says "the plan's specs" or the plan's name, and the State field is
+`House.plan`, never on a lead.
+_Avoid_: roadmap, map (the wayfinder's document), steps (the workflow's phases)
+
+**Spec state**:
+Where one spec of the plan stands, in the project's word: not written, spec written, building, PR
+open, merged, dropped.
+
+**Current spec**:
+The plan's first spec not merged or dropped.
+_Avoid_: active spec
+
+**Short value**:
+What a next step may put in a blank: one word of letters, digits, `.`, `_`, `-`, at most 64.
+_Avoid_: argument, parameter
 
 **The trail**:
 A project's workflow drawn as a treasure trail on the classroom's whiteboard: a road from a start
@@ -388,7 +412,8 @@ _Avoid_: intent, mission
 
 **Summary (of a phase)**:
 One plain line the phase file gives on where the project stands now; the plain list shows it where
-the note would be.
+the note would be, and while the house's plan is fresh and not done, the plan's line takes that
+place.
 _Avoid_: status line (that is Claude Code's bar)
 
 **Ticket counts**:
@@ -450,8 +475,8 @@ skipped or cancelled) or none (the PR has no checks, which is never green).
 _Avoid_: CI status, build status
 
 **Resting**:
-A lead whose turn ended: it stays at its house with its letter, last in the urgency list, never
-loud.
+A lead whose turn ended: it stays at its house with its letter, last in the urgency list (the Queen
+is not listed while she only rests), never loud.
 _Avoid_: idle, done
 
 **Urgency list**:

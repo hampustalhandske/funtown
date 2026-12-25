@@ -192,7 +192,7 @@ the form `ttysN` goes to the tab script as an argument, never into its text. Wit
 
 `merged.ts` asks `gh` for each house's merged PRs every 10 minutes: the counts behind `stats.prs` and the house's
 `merged`, and the newest one as `lastMerged`. When a good read of a house's open PRs lacks a number the read before had,
-it asks again at once, or as soon as a running call ends, so a merge shows within a minute or two. A failed call is
+it asks again at once, or as soon as a running call ends, so a merge shows within a minute or two. A failed re-ask is
 tried again at the next good open read. An answer without the PR is asked once more, then left to the 10 minutes, so a
 PR closed without a merge costs two calls.
 
