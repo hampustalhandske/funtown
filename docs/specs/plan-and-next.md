@@ -434,7 +434,8 @@ files and both reviews are local, in the spec's scratch folder.
   stays the same (seen: one second apart, the same step). A repo cloned today has today's time on a phase file
   written years ago, and a time in the future never turns old. So "taken" and "the same step twice" can't rest on
   the file's time; planning decision 06's "since the plan last moved" is the base to build on, and the rule is the
-  next spec's to set.
+  next spec's to set. Decision 06's rule 6 ("started after the house file's time") has the same flaw, and it
+  matters most for carry on: a phase move would make a started step look untaken.
 - While a spec builds or its PR is open, the workflow names no next step, unless decision tickets of the plan are
   still open: then it names the orchestrator. With no step, the pane needs words of its own for "it builds" and
   "its PR waits for you", with the PR one press away (`lastMerged` and the open PRs carry the links).
@@ -444,8 +445,9 @@ files and both reviews are local, in the spec's scratch folder.
   workflow writes a next step only for a spec inside a charted plan. So today the recommended step can reach one
   house of six. Two things decide whether it reaches the others: the workflow naming a next step for a spec outside
   a plan (a note for claude-setup), and what the pane does with a step in an old file, which is what I meet when I
-  come back after a break. The planned rule recommends nothing then; showing it as last known, with its age and no
-  Enter, would serve the return, while carry on still never starts from an old file.
+  come back after a break. The planned rule picks no step then and names the old label in a grey note; showing its
+  row filled, as last known with its age, started by a click and never by Enter, would serve the return, while
+  carry on still never starts from an old file.
 - "What last happened" from the newest letter reads "finished a turn" for a session that is working right now: the
   line should say "is working" for a house with a working lead.
 - Labels should be compared after Unicode normalisation (NFC) and with each run of white space as one space, or a
