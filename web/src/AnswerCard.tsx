@@ -3,7 +3,7 @@ import { PLAN_LABELS, planTop } from "../../server/brief-parts.ts";
 import type { Card, Character, Closed, House, Lead, Restorable } from "../../server/types.ts";
 import { askOf, closedFoot, goalOf, isHeavy, pickLines, SEVERITY, shownLabel, stakesOf, topicOf, unsentWords, wordsOf } from "./brief.ts";
 import { KeyLine, useFading, useKeyLine } from "./KeyLine.tsx";
-import { useArmed, useKey, useUndo } from "./keys.ts";
+import { inTextBox, useArmed, useKey, useTyping, useUndo } from "./keys.ts";
 import { useNow, waited } from "./needs.tsx";
 import { TerminalLine, terminalName, type Terminal } from "./TerminalLine.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
@@ -37,6 +37,9 @@ const KEY_SAYS = {
   permission: "A permission is answered by a click: Allow or Deny.",
   plan: "A plan has two answers: 1 Approve, 2 Keep planning.",
 } as const;
+
+/** What the key line says when the card comes to take the keys while a text box in its pane has the keyboard. */
+const BOX_HAS_KEYS = "The keyboard is in the text box. Esc gives the card its keys.";
 
 /** What Q says when it won't ask the Queen. */
 const Q_SAYS = {
@@ -263,7 +266,8 @@ export function SentNote({ terminal, onDone }: { terminal?: Terminal; onDone: ()
  * One held ask as its decision brief: who asks and how heavy it is, the ask, its options as tiles, the Queen's slot
  * (when her word is on) and the foot, whose Send button answers it. `onLetter` opens the asker's newest letter and
  * `steward` is the Queen's listed session. With `keys` (the only card in an open pane) it also takes Enter, 1 to 4, Q
- * and D, and a key that won't act says why on the key line.
+ * and D, and a key that won't act says why on the key line; when it comes to be that card while a text box in the pane has
+ * the keyboard, the line says that Esc gives the card its keys.
  *
  * With `closed` (the State's entry for a card something else closed, given by a pane that keeps the card on screen) the
  * card is dimmed and answers nothing: its foot says who answered, with Next ask (`onNext`, absent when nothing else waits)
@@ -312,6 +316,13 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   const fieldsets = useRef<(HTMLFieldSetElement | null)[]>([]);
   const now = useNow(15_000);
   const keyLine = useKeyLine();
+  const root = useRef<HTMLDivElement>(null);
+  const taking = keys && !done;
+  const { say } = keyLine;
+  useEffect(() => {
+    const at = document.activeElement;
+    if (taking && inTextBox(at) && root.current?.closest("[role=dialog]")?.contains(at)) say(BOX_HAS_KEYS);
+  }, [taking, say]);
   async function send(body: object) {
     keyLine.clear();
     setError(null);
@@ -442,7 +453,9 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   useKey("3", numberKey(2), numbered);
   useKey("4", numberKey(3), numbered);
   useKey("d", () => setRaw((shown) => !shown), keys);
-  const enterCap = armed && <kbd aria-hidden="true">Enter</kbd>;
+  // The cap promises a send, and in a text box or the terminal Enter is typing.
+  const typing = useTyping();
+  const enterCap = armed && !typing && <kbd aria-hidden="true">Enter</kbd>;
   /** The options her ready word picked, per question: marked on the tiles, never chosen. */
   const queensPick = card.word?.state === "ready" ? card.word.picks : undefined;
   /** The Queen's slot, when her word is on for this card. */
@@ -535,7 +548,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   );
 
   return (
-    <div className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}${byMark ? " left" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
+    <div ref={root} className={`answer-card ${card.kind}${waiting || sent ? " dim" : ""}${shut ? " closed" : ""}${byMark ? " left" : ""}`} data-sev={level} style={{ "--sev": sev.colour, "--high": SEVERITY.high.colour } as CSSProperties} role="group" aria-label={`${card.kind} request`}>
       <p className="who">
         {asker.task ? <><b>{asker.task.description}</b> ({asker.name})</> : <><b>{asker.name}</b>{asker.role && ` (${asker.role})`}</>} · {project}
         {under && ` · under ${under}`} · {done ? "waited" : "waiting"} {waited(card.at, done ? closed.at : now)}

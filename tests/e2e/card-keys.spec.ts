@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { stubStream } from "./stream.ts";
+import { showTerminal, stubStream } from "./stream.ts";
 import { asker, asks, cardIn, EXTRAS, FOCUS, HIGH, ledger, line, LOW, MEDIUM, MEDIUM_PLAN, MIN, NO_PICK, NOW, ORDER, permission, planned, question, settle, SIZE, tile, TRIAL } from "./briefs.ts";
 
 // The keys on an open card: Enter (it sends only an armed light card, else it says why), the undo window, 1 to 4 and D.
@@ -678,4 +678,101 @@ test("d_shows_and_hides_the_raw_detail", async ({ page }) => {
   await expect(brief.locator("pre.raw")).toContainText('"label": "Keep both (Recommended)"');
   await page.keyboard.press("d");
   await expect(brief.locator("pre.raw")).toHaveCount(0);
+});
+
+const BOX_HAS_KEYS = "The keyboard is in the text box. Esc gives the card its keys.";
+
+/** Opens the panel of a background lead with no card yet, its reply box shown; `arrive` then sends a card for it. */
+async function replying(page: Page) {
+  // a socket that stays open and says nothing
+  await page.routeWebSocket(/\/term/, () => {});
+  const lead = asker({ kind: "background", shortId: "abcd1234", stage: "working", needs: null });
+  const { answers, send: restate } = await open(page, ledger([lead], []));
+  await page.locator(".character").filter({ hasText: "csv-export" }).first().click({ position: { x: 5, y: 5 } });
+  const panel = page.getByRole("dialog", { name: "csv-export details" });
+  const reply = panel.getByRole("textbox", { name: "Reply" });
+  const brief = panel.getByRole("group", { name: /request$/ });
+  const arrive = async () => {
+    restate(ledger([asker({ kind: "background", shortId: "abcd1234" })], [asks([MEDIUM], ["medium"], [0])]));
+    await expect(brief).toBeVisible();
+  };
+  return { answers, panel, reply, brief, arrive };
+}
+
+/** Connects the panel's terminal, which a reply is typed into, and hides it again. */
+async function connect(panel: Locator) {
+  await showTerminal(panel);
+  await expect(panel.locator(".terminal textarea")).toBeFocused();
+  await panel.getByRole("button", { name: "Hide terminal" }).click();
+}
+
+for (const how of ["Meta+Enter", "Enter on the Send button"] as const) {
+  test(`a_reply_sent_with_${how.replace(/\W+/g, "_")}_gives_the_next_card_its_keys`, async ({ page }) => {
+    // Catches the keyboard staying in the reply box, where the next card's Enter and 1 to 4 would be typed.
+    const { answers, panel, reply, brief, arrive } = await replying(page);
+    await connect(panel);
+    await reply.fill("use main");
+    if (how === "Meta+Enter") await reply.press("Meta+Enter");
+    else await panel.getByRole("button", { name: "Send", exact: true }).press("Enter");
+    await expect(reply).toHaveValue("");
+    await arrive();
+    await page.clock.runFor(1000);
+    await page.keyboard.press("2");
+    await expect(tile(brief, "New table only").getByRole("radio")).toBeChecked();
+    await page.keyboard.press("Enter");
+    await page.clock.runFor(1500);
+    await expect.poll(() => answers).toEqual([{ card: "q1", decision: "allow", answers: { [MEDIUM.question]: "New table only" } }]);
+    await expect(reply).toHaveValue("");
+  });
+}
+
+test("a_reply_that_was_not_sent_keeps_the_keyboard_and_its_text", async ({ page }) => {
+  // Catches a failed send dropping the focus, so the retry would need a click.
+  const { panel, reply } = await replying(page);
+  await reply.fill("use main");
+  await reply.press("Meta+Enter");
+  await expect(panel.getByRole("alert")).toHaveText("Not sent: the terminal isn't connected.");
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveValue("use main");
+});
+
+test("a_card_arriving_while_a_reply_is_typed_leaves_it_says_esc_and_shows_no_enter_cap", async ({ page }) => {
+  // Catches a key that goes into the box while the card promises it, with nothing saying why.
+  const { reply, brief, arrive } = await replying(page);
+  await reply.fill("half a thought");
+  await arrive();
+  await expect(line(brief)).toHaveText(BOX_HAS_KEYS);
+  await page.clock.runFor(3999);
+  await expect(line(brief)).toHaveText(BOX_HAS_KEYS);
+  await page.clock.runFor(1);
+  await expect(line(brief)).toHaveText("");
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveValue("half a thought");
+  await expect(brief.locator(".go kbd")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.clock.runFor(1000);
+  await expect(brief.locator(".go kbd")).toHaveText("Enter");
+});
+
+test("an_armed_card_drops_its_enter_cap_while_a_text_box_has_the_keyboard_and_says_nothing", async ({ page }) => {
+  // Catches a cap that stays on after the user clicks into a box, and the arriving-card line said for a click.
+  const { reply, brief, arrive } = await replying(page);
+  await arrive();
+  await page.clock.runFor(1000);
+  await expect(brief.locator(".go kbd")).toHaveText("Enter");
+  await reply.click();
+  await expect(brief.locator(".go kbd")).toHaveCount(0);
+  await expect(line(brief)).toHaveText("");
+});
+
+test("a_card_arriving_with_the_keyboard_in_the_terminal_shows_no_enter_cap_and_no_line", async ({ page }) => {
+  // Catches a cap for a key that goes to Claude, or a line telling the user to press Esc, which is Claude's there.
+  const { panel, brief, arrive } = await replying(page);
+  await showTerminal(panel);
+  await expect(panel.locator(".terminal textarea")).toBeFocused();
+  await arrive();
+  await page.clock.runFor(1000);
+  await expect(panel.locator(".terminal textarea")).toBeFocused();
+  await expect(brief.locator(".go kbd")).toHaveCount(0);
+  await expect(line(brief)).toHaveText("");
 });

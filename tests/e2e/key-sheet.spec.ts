@@ -188,6 +188,7 @@ test("the_key_sheets_enter_row_for_a_card_says_it_sends_a_light_card_and_says_wh
   const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Enter$/ }) }).filter({ hasText: "An open card" });
   await expect(row).toContainText("Sends a light card when the Send button shows the Enter key");
   await expect(row).toContainText("on any other card it says why");
+  await expect(row).toContainText("only while Enter would send");
   await expect(row).toContainText("Esc stops a send in the 1.5 s before it goes");
 });
 
