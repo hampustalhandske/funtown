@@ -121,6 +121,14 @@ describe("urgencyList", () => {
     ]);
   });
 
+  test("the_queen_has_no_entry_while_she_only_rests_and_one_when_she_asks_or_is_stuck", async () => {
+    // Catches Space going to the Queen when she needs nothing, and her ask or stuck state dropped with her rest.
+    const queen = (over: Partial<Character>) => town([house("steward", [lead("q", { steward: true, ...over })])]);
+    expect(ids(queen(needs("turn ended", 1)))).toEqual([]);
+    expect(ids(queen(needs("permission", 1)))).toEqual(["q"]);
+    expect(ids(queen(needs("stuck", 1, { reason: "loop" })))).toEqual(["q"]);
+  });
+
   describe("a_terminal_only_session", () => {
     const marked = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []) => lead(id, { terminalOnly: true, ...over }, subagents);
     /** Every need of a marked session, a subagent's ask too, with a rate limit and a resting lead beside it, a waiting PR and a loud ask. */

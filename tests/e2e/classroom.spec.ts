@@ -296,10 +296,10 @@ test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", asyn
   };
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({ stage: "needs_you", needs: "turn ended", since: 5 }));
   await expect(item(page, /Explore-1/)).toHaveCount(1);
-  await expect(item(page, /lead-1/)).toHaveAccessibleName(/turn ended/i);
+  await expect(item(page, /lead-1/)).toHaveAccessibleName(/, finished .*ago/);
   const resting = await fewest(page, "instances");
   stream.send(room({ stage: "needs_you", needs: "waiting", since: 5 }));
-  for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/turn ended/i);
+  for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/finished/);
   const stool = 2 * (roomParts("#abc", [], [{ x: 0, z: 0 }]).length - roomParts("#abc", [], []).length);
   expect(await fewest(page, "instances")).toBe(resting - stool);
 });

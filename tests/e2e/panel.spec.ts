@@ -88,8 +88,8 @@ test("an_open_panel_follows_new_states_and_closes_when_its_character_is_removed"
   const panel = page.getByRole("dialog", { name: "lead-2 details" });
   await expect(panel).toContainText("working");
   const lead2 = town.houses[1].leads[0];
-  stream.send({ claude: { version: "2.1.345", problems: [] }, cards: [], houses: [town.houses[0], { ...town.houses[1], leads: [{ ...lead2, stage: "needs_you", needs: "turn ended" }] }] });
-  await expect(panel).toContainText("waiting for you: turn ended");
+  stream.send({ claude: { version: "2.1.345", problems: [] }, cards: [], houses: [town.houses[0], { ...town.houses[1], leads: [{ ...lead2, stage: "needs_you", needs: "turn ended", since: Date.now() }] }] });
+  await expect(panel).toContainText(/finished \d+s ago/);
   stream.send({ claude: { version: "2.1.345", problems: [] }, cards: [], houses: [town.houses[0]] });
   await expect(panel).toHaveCount(0);
   stream.send(town);

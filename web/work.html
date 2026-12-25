@@ -25,6 +25,8 @@
       .needs-list .waited { order: -1; min-width: 3.5rem; color: #666; }
       .needs-list .quiet button { font-size: 0.85em; color: #666; }
       .needs-list .quiet .need { color: #666; }
+      .needs-list.calm { border-color: #bbb; }
+      .needs-list.calm h2 { color: #666; }
       /* The toasts, and under them the notes of the page's starts (starts.css), over every pane and the key sheet. */
       .corner { position: fixed; bottom: 1rem; left: 1rem; z-index: 31; }
       .toasts { display: flex; flex-direction: column; gap: 0.5rem; width: fit-content; }
@@ -49,7 +51,7 @@
       .needs_you.character { background: #ffebee; outline: 2px solid #d32f2f; }
       .character.needs_you .avatar { border-color: #d32f2f; animation: pulse 1.2s ease-in-out infinite; }
       .character.needs_you .stage { color: #d32f2f; font-weight: 700; }
-      /* An ask left to its session's own terminal: grey, as the quiet rows of the Needs you list. */
+      /* A quiet wait (a finished turn, a rate limit, an ask left to its terminal): grey, as the quiet rows of the list. */
       .character.quiet :is(.stage, .activity) { color: #666; }
       @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(211, 47, 47, 0.35); } }
       .name { font-weight: 600; }

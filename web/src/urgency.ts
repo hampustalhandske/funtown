@@ -1,4 +1,4 @@
-import type { Card, Character, House, Parcel, Town } from "../../server/types.ts";
+import type { Card, Character, House, Lead, Parcel, Town } from "../../server/types.ts";
 import { FIRE_UNDER_FOG, glanceOf, WAITS } from "./glance.ts";
 
 /** The urgency tier of an entry: 1 asks, 2 stuck, 3 burning houses, 4 quiet. Tiers 1 to 3 are loud; tier 4 never chimes, toasts or notifies. */
@@ -39,6 +39,12 @@ export const leftToTerminal = (c: Character, terminalOnly: boolean): boolean => 
 const tierOf = (c: Character, terminalOnly: boolean): Tier =>
   leftToTerminal(c, terminalOnly) || c.needs === "turn ended" || rateLimited(c) ? 4 : c.needs === "stuck" ? 2 : 1;
 
+/** Whether `c` waits and is quiet about it (tier 4): the work view draws it grey, and red only for the rest. */
+export const isQuiet = (c: Character, terminalOnly: boolean): boolean => c.stage === "needs_you" && tierOf(c, terminalOnly) === 4;
+
+/** Whether `c` has only finished its turn, which the pages say as "finished". One left to its terminal keeps its own words. */
+export const isFinished = (c: Character, terminalOnly: boolean): boolean => c.stage === "needs_you" && c.needs === "turn ended" && !leftToTerminal(c, terminalOnly);
+
 /**
  * The place of each kind of entry inside its tier, lower first. Tier 1 puts a card before another ask; tier 4 puts
  * a fire under fog, then a rate limit, then a PR with the Queen's review ready, then another waiting PR, then an
@@ -61,12 +67,13 @@ export function* characters(town: Town | null): Generator<{ c: Character; house:
 
 /**
  * Everything of `town` that needs the user, in strict tiers (ADR 0006): 1 asks, 2 stuck, 3 burning houses, 4 quiet
- * (a fire under fog, a rate limit, waiting PRs, asks of terminal-only sessions, resting leads), oldest first within a tier. `now` is the page's clock.
+ * (a fire under fog, a rate limit, waiting PRs, asks of terminal-only sessions, resting leads), oldest first within a tier. The steward's lead
+ * has no entry while its turn has only ended. `now` is the page's clock.
  */
 export function urgencyList(town: Town | null, now: number): Entry[] {
   const list: { w: Entry; rank: number }[] = [];
   for (const { c, house, lead, terminalOnly } of characters(town)) {
-    if (c.stage !== "needs_you") continue;
+    if (c.stage !== "needs_you" || (c.needs === "turn ended" && (c as Partial<Lead>).steward)) continue;
     const tier = tierOf(c, terminalOnly);
     const w: Waiting = { kind: "character", key: `${lead}/${c.id}`, lead, id: c.id, project: house.project, cwd: house.cwd, name: c.name, need: needOf(c), since: c.since ?? Infinity, tier, ...(leftToTerminal(c, terminalOnly) ? { terminalOnly: true } : {}) };
     list.push({ w, rank: rankOf(c, tier) });

@@ -6,8 +6,8 @@ import { KeyLine, useKeyLine } from "./KeyLine.tsx";
 import { askOf } from "./brief.ts";
 import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
-import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
-import { leftToTerminal, urgencyList, type Entry } from "./urgency.ts";
+import { finishedWords, NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
+import { isFinished, isQuiet, leftToTerminal, urgencyList, type Entry } from "./urgency.ts";
 import { closePanes, useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
 import { TerminalOnlyButton } from "./terminal-only.tsx";
@@ -35,18 +35,24 @@ const STAGE_LABEL: Record<Stage, string> = {
   done: "done",
 };
 
-/** A coloured dot (CSS), grey when `quiet`, followed by the stage's word; the colour never carries the meaning alone. */
-function StageLabel({ stage, quiet }: { stage: Stage; quiet: boolean }) {
+/** The word for a character's stage: "finished" once its turn has ended (see `isFinished`). */
+const stageWord = (c: Character, terminalOnly: boolean) => (isFinished(c, terminalOnly) ? "finished" : STAGE_LABEL[c.stage]);
+
+/** A coloured dot (CSS), grey for a quiet wait, followed by the stage's word; the colour never carries the meaning alone. */
+function StageLabel({ character, terminalOnly }: { character: Character; terminalOnly: boolean }) {
   return (
     <>
-      <span className={`dot${quiet ? " quiet" : ""}`} data-stage={stage} aria-hidden="true" />
-      {STAGE_LABEL[stage]}
+      <span className={`dot${isQuiet(character, terminalOnly) ? " quiet" : ""}`} data-stage={character.stage} aria-hidden="true" />
+      {stageWord(character, terminalOnly)}
     </>
   );
 }
 
-/** What a needs_you character waits for, and where: for you, or with `quiet` (see `leftToTerminal`) in its own terminal. */
-const waitWords = (needs: string, quiet: boolean) => `${quiet ? "waiting in its terminal" : "waiting for you"}: ${needs}`;
+/** What a needs_you character waits for, and where (for you, or in its own terminal); a finished one says how long ago it finished. */
+function waitWords(c: Character, terminalOnly: boolean, now: number): string {
+  if (isFinished(c, terminalOnly)) return finishedWords(c.since, now);
+  return `${leftToTerminal(c, terminalOnly) ? "waiting in its terminal" : "waiting for you"}: ${c.needs}`;
+}
 
 /**
  * The switch for early attach: on, a background lead's panel open this long starts the session's `claude attach`
@@ -100,10 +106,13 @@ function CharacterRow({
   avatar,
   worktree,
   terminalOnly,
+  now,
   onSelect,
 }: {
   character: Character;
   avatar: string;
+  /** The page's clock, which a finished turn's age is told by. */
+  now: number;
   /** Whether its lead is marked terminal-only: its asks are then grey, as the quiet things are. */
   terminalOnly: boolean;
   /** The last part of the folder a run works in, when that is not its house's folder. */
@@ -113,13 +122,12 @@ function CharacterRow({
   const { name, stage, needs, letter, role, tags, task } = character;
   // The session's kind in words: a marked terminal session says terminal-only, whose asks stay in its terminal.
   const kind = !("kind" in character) ? null : character.kind === "background" ? "background" : terminalOnly ? "terminal-only" : "terminal";
-  const quiet = leftToTerminal(character, terminalOnly);
   return (
     <button
       type="button"
-      className={`character ${quiet ? "quiet" : stage}`}
+      className={`character ${isQuiet(character, terminalOnly) ? "quiet" : stage}`}
       data-stage={stage}
-      aria-label={[name, task?.description, kind, STAGE_LABEL[stage]].filter(Boolean).join(", ")}
+      aria-label={[name, task?.description, kind, stageWord(character, terminalOnly)].filter(Boolean).join(", ")}
       onClick={() => onSelect(character.id)}>
       <span className="avatar" aria-hidden="true">{avatar}</span>
       <span className="body">
@@ -127,13 +135,13 @@ function CharacterRow({
           <span className="name">{name}</span>
           {task && <span className="task">{task.description}</span>}
           {kind && <span className="kind">{kind}</span>}
-          <span className="stage"><StageLabel stage={stage} quiet={quiet} /></span>
+          <span className="stage"><StageLabel character={character} terminalOnly={terminalOnly} /></span>
           {worktree && <span className="badge worktree">{worktree}</span>}
           {role && <span className="badge role">{role}</span>}
           {tags?.map((tag) => <span key={tag} className="badge tag">{tag}</span>)}
           {letter !== undefined && <span className="mail" role="img" aria-label="has a letter">✉</span>}
         </span>
-        {stage === "needs_you" && needs && <span className="activity">{waitWords(needs, quiet)}</span>}
+        {stage === "needs_you" && needs && <span className="activity">{waitWords(character, terminalOnly, now)}</span>}
         <Overlaps overlaps={(character as Partial<Lead>).overlaps} />
       </span>
     </button>
@@ -313,15 +321,15 @@ function Cards({ lead, house, cards, closed, steward, only, pane = false, inPane
 /** The character whose pane is open, if any. */
 type Open = { lead: string; id: string } | null;
 
-function LeadItem({ lead, house, cards, steward, open, onSelect }: { lead: Lead; house: House; cards: Card[]; steward?: Lead; open: Open; onSelect: Select }) {
+function LeadItem({ lead, house, now, cards, steward, open, onSelect }: { lead: Lead; house: House; now: number; cards: Card[]; steward?: Lead; open: Open; onSelect: Select }) {
   return (
     <li className="lead">
-      <CharacterRow character={lead} avatar="🧑‍💻" worktree={lead.cwd !== house.cwd ? lead.cwd.split("/").pop() : undefined} terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
+      <CharacterRow character={lead} avatar="🧑‍💻" now={now} worktree={lead.cwd !== house.cwd ? lead.cwd.split("/").pop() : undefined} terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
       {lead.subagents.length > 0 && (
         <ul className="subagents" aria-label={`${lead.name} subagents`}>
           {lead.subagents.map((sub) => (
             <li key={sub.id}>
-              <CharacterRow character={sub} avatar="🤖" terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
+              <CharacterRow character={sub} avatar="🤖" now={now} terminalOnly={lead.terminalOnly === true} onSelect={(id) => onSelect(lead.id, id)} />
             </li>
           ))}
         </ul>
@@ -360,6 +368,7 @@ export function AddProject() {
 function HouseCard({
   house,
   now,
+  loud,
   cards,
   steward,
   open,
@@ -371,6 +380,8 @@ function HouseCard({
   house: House;
   /** The page's clock, which the house's glance is judged by. */
   now: number;
+  /** Whether the urgency list holds anything loud (tiers 1 to 3) for this house: its border is red then. */
+  loud: boolean;
   cards: Card[];
   steward?: Lead;
   open: Open;
@@ -411,13 +422,12 @@ function HouseCard({
     setFailed(false);
     setError((await removeProject(house))?.message ?? null);
   }
-  const needsYou = house.leads.some((lead) => [lead, ...lead.subagents].some((c) => c.stage === "needs_you" && !leftToTerminal(c, lead.terminalOnly === true)));
   const glance = glanceOf(house, now);
   const fire = fireWord(glance);
   const { phase } = house;
   const old = phase !== undefined && isOldPhase(phase.at, now);
   return (
-    <section className={`house${needsYou ? " needs_you" : ""}`} aria-label={house.project} title={house.cwd}>
+    <section className={`house${loud ? " needs_you" : ""}`} aria-label={house.project} title={house.cwd}>
       <h2>
         🏠 {house.project}
         {fire && <span className={`badge ${fire === "burning" || fire === "handled" ? fire : "fog"}`}>{fire}</span>}
@@ -435,7 +445,7 @@ function HouseCard({
       </h2>
       <ul>
         {house.leads.map((lead) => (
-          <LeadItem key={lead.id} lead={lead} house={house} cards={cards} steward={steward} open={open} onSelect={onSelect} />
+          <LeadItem key={lead.id} lead={lead} house={house} now={now} cards={cards} steward={steward} open={open} onSelect={onSelect} />
         ))}
         {house.ended?.map((session) => <EndedRow key={session.sessionId} session={session} now={now} onOpen={() => onSelect(session.sessionId, session.sessionId)} />)}
       </ul>
@@ -508,8 +518,8 @@ function modelWords(task: NonNullable<Character["task"]>, agentsModel: string | 
  * `withTerminal` opens a background lead's with its terminal shown and the keyboard in it; every other opening has it hidden.
  * `typed` is what was typed for the lead while it started, which that terminal gets first, once.
  */
-export function Panel({ character, lead, house, cards, closed, more = false, steward, review, withTerminal = false, typed: typedEarly, onClose }: {
-  character: Character; lead: Lead; house: House; cards: Card[]; closed?: Closed[]; /** Whether the urgency list holds anything besides this pane's own character: a closed card's Next ask shows then. */ more?: boolean; steward?: Lead; review?: Review; withTerminal?: boolean; typed?: string[]; onClose: () => void;
+export function Panel({ character, lead, house, now, cards, closed, more = false, steward, review, withTerminal = false, typed: typedEarly, onClose }: {
+  character: Character; lead: Lead; house: House; /** The page's clock. */ now: number; cards: Card[]; closed?: Closed[]; /** Whether the urgency list holds anything besides this pane's own character: a closed card's Next ask shows then. */ more?: boolean; steward?: Lead; review?: Review; withTerminal?: boolean; typed?: string[]; onClose: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -576,7 +586,6 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
   }
 
   const marked = lead.terminalOnly === true;
-  const quiet = leftToTerminal(character, marked);
   // A shown terminal opens the terminal sheet: the panel's lines in a column on the left, the terminal beside it.
   const sheet = background && terminal;
   // A terminal lead's one act here is the jump, a background lead's is Close session.
@@ -591,8 +600,8 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
         <div className="lines">
           <h2>{character.task?.description ?? character.name}</h2>
           {character.task && <p className="task-of"><span className="whole">{character.name}</span> · on {modelWords(character.task, lead.started?.agentsModel)}</p>}
-          <p><StageLabel stage={character.stage} quiet={quiet} /></p>
-          {character.stage === "needs_you" && character.needs && <p>{waitWords(character.needs, quiet)}</p>}
+          <p><StageLabel character={character} terminalOnly={marked} /></p>
+          {character.stage === "needs_you" && character.needs && <p>{waitWords(character, marked, now)}</p>}
           {(character.role || character.tags?.length) && (
             <p>
               {character.role && <span className="badge role">{character.role}</span>}
@@ -606,7 +615,7 @@ export function Panel({ character, lead, house, cards, closed, more = false, ste
             <ul aria-label="Subagents">
               {lead.subagents.map((sub) => (
                 <li key={sub.id}>
-                  {sub.name} <StageLabel stage={sub.stage} quiet={leftToTerminal(sub, marked)} />
+                  {sub.name} <StageLabel character={sub} terminalOnly={marked} />
                 </li>
               ))}
             </ul>
@@ -850,6 +859,7 @@ export function App() {
             key={house.cwd}
             house={house}
             now={now}
+            loud={waiting.some((w) => w.tier < 4 && w.cwd === house.cwd)}
             cards={town.cards}
             steward={stewardOf(town)}
             open={selection}
@@ -860,7 +870,7 @@ export function App() {
           />
         ))}
       </main>
-      {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
+      {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
