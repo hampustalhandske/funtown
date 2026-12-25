@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Lead } from "../server/types.ts";
@@ -184,6 +184,28 @@ describe("a lead's own phase", () => {
     await sleep(500);
     expect(errorLines(log).filter((l) => l.step === "phase")).toHaveLength(1);
     expect((await leadNow(s.url)).phase).toBeUndefined();
+  });
+
+  it.each([
+    ["a link", (file: string, elsewhere: string) => symlinkSync(join(elsewhere, ".claude", "phase.json"), file)],
+    ["a folder", (file: string) => mkdirSync(file)],
+    ["over 64 KB", (file: string) => writeFileSync(file, JSON.stringify({ phase: "near" }).padEnd(65_537))],
+  ])("a_nearer_file_that_is_%s_counts_as_none_so_the_repo_tops_is_read_and_logs_one_line", async (_what, put) => {
+    // Breaks if a lead's read follows a link or takes a big file, or the walk stops at a file that isn't read.
+    const project = realDir();
+    const web = folder(project, "web");
+    const elsewhere = realDir();
+    phaseAt(project, STARTED + 5_000, "top");
+    phaseAt(elsewhere, STARTED + 5_000, "elsewhere");
+    put(join(folder(web, ".claude"), "phase.json"), elsewhere);
+    const log = join(realDir(), "errors.log");
+    const s = await serve(project, web, STARTED, { errorLog: log });
+    const lead = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined).then((t) => leadsOf(t)[0]);
+    expect(lead.phase!.phase).toBe("top");
+    await sleep(350);
+    const lines = errorLines(log).filter((l) => l.step === "phase");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].message.startsWith(`${web}: `)).toBe(true);
   });
 });
 

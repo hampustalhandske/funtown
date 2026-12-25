@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePhase } from "../server/workflow.ts";
@@ -54,6 +54,71 @@ describe("the phase file", () => {
     await sleep(300);
     expect(s.phaseLines()).toHaveLength(2);
     expect(houseAt(await townWhere(s.url, () => true), s.cwd)!.phase).toBeUndefined();
+  });
+});
+
+describe("a phase file that isn't a small plain file", () => {
+  const LIMIT = 65_536;
+  /** A phase file named `phase` of exactly `bytes` bytes. */
+  const sized = (phase: string, bytes: number) => JSON.stringify({ phase }).padEnd(bytes);
+  /** The project with its phase shown, then replaced by what `put` leaves at the file's path; returns once the house shows no phase. */
+  async function unread(put: (file: string, s: Awaited<ReturnType<typeof withProject>>) => void) {
+    const s = await withProject();
+    const file = join(s.cwd, ".claude", "phase.json");
+    s.phaseFile(JSON.stringify({ phase: "before" }));
+    await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase?.phase === "before");
+    s.phaseFile(null);
+    put(file, s);
+    await townWhere(s.url, (t) => houseAt(t, s.cwd) !== undefined && houseAt(t, s.cwd)!.phase === undefined);
+    return { ...s, file };
+  }
+
+  it("a_link_is_not_followed_and_logs_one_line_with_the_folder", async () => {
+    const target = join(realDir(), "target.json");
+    writeFileSync(target, JSON.stringify({ phase: "linked" }));
+    const s = await unread((file) => symlinkSync(target, file));
+    await until(() => s.phaseLines().length === 1);
+    await sleep(500); // about five polls
+    expect(s.phaseLines().map((l) => l.message)).toEqual([`${s.cwd}: Error: the file is a link (ELOOP)`]);
+    expect(houseAt(await townWhere(s.url, () => true), s.cwd)!.phase).toBeUndefined();
+  });
+
+  it("a_folder_counts_as_no_phase_file_and_the_next_plain_file_is_read", async () => {
+    const s = await unread((file) => mkdirSync(file));
+    await until(() => s.phaseLines().length === 1);
+    expect(s.phaseLines().map((l) => l.message)).toEqual([`${s.cwd}: Error: not a regular file`]);
+    rmSync(s.file, { recursive: true });
+    s.phaseFile(JSON.stringify({ phase: "after" }));
+    await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase?.phase === "after");
+  });
+
+  it("a_file_over_64_kb_is_not_read_and_stays_one_log_line_as_it_grows", async () => {
+    // Breaks if the log is keyed by the file's size, time or text.
+    const s = await unread((_file, p) => p.phaseFile(sized("big", LIMIT + 1)));
+    await until(() => s.phaseLines().length === 1);
+    for (let more = 2; more < 6; more++) {
+      s.phaseFile(sized("big", LIMIT + more));
+      await sleep(150);
+    }
+    expect(s.phaseLines().map((l) => l.message)).toEqual([`${s.cwd}: Error: the file is over 64 KB`]);
+    expect(houseAt(await townWhere(s.url, () => true), s.cwd)!.phase).toBeUndefined();
+  });
+
+  it("a_file_of_exactly_64_kb_is_read", async () => {
+    const s = await withProject();
+    s.phaseFile(sized("full", LIMIT));
+    await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase?.phase === "full");
+    expect(s.phaseLines()).toEqual([]);
+  });
+
+  it("a_claude_folder_that_is_a_link_is_followed_to_its_plain_file", async () => {
+    const s = await withProject();
+    const elsewhere = join(realDir(), "dotfiles");
+    renameSync(join(s.cwd, ".claude"), elsewhere);
+    symlinkSync(elsewhere, join(s.cwd, ".claude"));
+    s.phaseFile(JSON.stringify({ phase: "dotfiles" }));
+    await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase?.phase === "dotfiles");
+    expect(s.phaseLines()).toEqual([]);
   });
 });
 

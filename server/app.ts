@@ -23,6 +23,7 @@ import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 import { readAttachName } from "./attach-name.ts";
+import { readSmallFile } from "./files.ts";
 
 const DEFAULT_DIST = fileURLToPath(new URL("../web/dist/", import.meta.url));
 const DEFAULT_STEWARD_PROMPT = fileURLToPath(new URL("./steward.md", import.meta.url));
@@ -320,14 +321,16 @@ export async function startServer(opts: {
 
   let closed = false;
 
-  /** The phase file in the folder `cwd`; undefined when there is none or it can't be used, which is logged once until it changes. */
+  /**
+   * The phase file in the folder `cwd`; undefined when there is none or it can't be used. That is logged once until the
+   * file's text changes, or, for a file that isn't read, the reason.
+   */
   const readPhase = (cwd: string): PhaseFile | undefined => {
     let text: string | undefined;
     try {
-      const file = join(cwd, ".claude", "phase.json");
-      const at = Math.floor(statSync(file).mtimeMs);
-      text = readFileSync(file, "utf8");
-      const phase = parsePhase(text, at);
+      const file = readSmallFile(join(cwd, ".claude", "phase.json"));
+      text = file.text;
+      const phase = parsePhase(text, file.at);
       phaseFailed.delete(cwd);
       return phase;
     } catch (err) {
