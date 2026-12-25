@@ -432,7 +432,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     at most 500) and the Map lines for the server's phase reading, the new shared module, the lines' words
     module, the work view (the heading, the rows' and houses' red, the box), the urgency list (the Queen's rest),
     the keys (what is kept after a start) and the card (the cap, the key line, the next question). GLOSSARY.md:
-    Next step, Plan, Spec state, Current spec and Short value, and the Steps entry, whose "next is the step after the phase" is no longer true, and the Summary entry. The
+    Next step, Plan, Spec state, Current spec and Short value, and the Steps entry, whose "next is the step after
+    the phase" is no longer true, and the Summary entry. The
     server's README, and the web README if it names the heading. One CHANGELOG line. Outside git, the spec
     list's blocks for specs 3 and 5 are changed to read this spec.
 
