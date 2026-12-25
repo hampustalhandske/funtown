@@ -8,7 +8,7 @@ import { MorningButton } from "./Morning.tsx";
 import { LazyBoundary } from "./LazyBoundary.tsx";
 import { NeedsList, NotifyButton, Toasts, useAlerts, useLetterKey, useMute, useNow, waited, type Lettered } from "./needs.tsx";
 import { leftToTerminal, urgencyList, type Entry } from "./urgency.ts";
-import { byKeyboard, closePanes, useKey, useLayer, useWalk, walkOn } from "./keys.ts";
+import { closePanes, useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
 import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
@@ -377,8 +377,8 @@ function HouseCard({
   /** Whether what is typed now goes to a lead this house is starting. */
   keeping: boolean;
   onSelect: Select;
-  /** Starts a lead in this house; gives the failure, or null once started (it opens when it is listed). `byKey` says the keyboard pressed the button. */
-  onNew: (byKey: boolean) => Promise<Failure | null>;
+  /** Starts a lead in this house; gives the failure, or null once started (it opens when it is listed). */
+  onNew: () => Promise<Failure | null>;
   /** Opens the What next pane of this house. */
   onNext: () => void;
 }) {
@@ -395,10 +395,10 @@ function HouseCard({
     setFailed(reason?.status === 500);
     return reason;
   }
-  async function start(byKey: boolean) {
+  async function start() {
     if (pending) return;
     setPending(true);
-    await attempt(() => onNew(byKey));
+    await attempt(() => onNew());
     setPending(false);
   }
   async function closeShell() {
@@ -448,7 +448,7 @@ function HouseCard({
       )}
       {house.added && !house.seen && <p className="hint">{SETUP_HINT}</p>}
       {/* not `disabled` while it starts, which would drop the keyboard focus */}
-      <button type="button" className="new-session" onClick={(e) => void start(byKeyboard(e))} aria-disabled={pending || undefined} aria-busy={pending || undefined}>
+      <button type="button" className="new-session" onClick={() => void start()} aria-disabled={pending || undefined} aria-busy={pending || undefined}>
         New session
       </button>
       <Starting on={pending} keeping={keeping} />
@@ -855,7 +855,7 @@ export function App() {
             open={selection}
             keeping={starts.keeping === house.project}
             onSelect={(leadId, id, review) => setSelection({ lead: leadId, id, review })}
-            onNew={(byKey) => starts.start({ kind: "lead", byKey, project: house.project, path: "/sessions", body: { cwd: house.cwd } })}
+            onNew={() => starts.start({ kind: "lead", project: house.project, path: "/sessions", body: { cwd: house.cwd } })}
             onNext={() => openNext(house.cwd)}
           />
         ))}

@@ -377,9 +377,11 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
     const was = chosen[i];
     const next = multi ? (was.includes(label) ? was.filter((l) => l !== label) : [...was, label]) : [label];
     setChosen(chosen.map((c, j) => (j === i ? next : c)));
-    // A single choice hands the keys on: to the next question with no answer after this one, wrapping, else it stays.
-    const gap = (j: number) => (j === i ? false : valueOf(j) === "");
-    const to = multi ? current : ([...questions.keys()].map((k) => (i + 1 + k) % questions.length).find(gap) ?? i);
+    // A single choice hands the keys on: to the next question with no answer after this one, wrapping, and with none
+    // to the question after this one, staying on the last.
+    const gap = (j: number) => j !== i && valueOf(j) === "";
+    const after = () => [...questions.keys()].map((k) => (i + 1 + k) % questions.length).find(gap) ?? Math.min(i + 1, questions.length - 1);
+    const to = multi ? current : after();
     if (!multi) setCurrent(to);
     if (byKey) reveal(to);
   }

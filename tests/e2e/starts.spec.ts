@@ -35,13 +35,15 @@ test.describe("with the fake claude", () => {
 
   test("new_session_opens_its_lead_with_the_terminal_shown_and_my_next_key_in_it", async ({ page }) => {
     // Catches a panel that opens with its terminal hidden, or shown without the keyboard.
-    fake.list([listed("t1", cwd, { name: "alpha" })]);
+    // Its client reads keys, as Claude does, which is what the kept keys wait for.
+    fake.list([listed("t1", cwd, { name: "alpha" })]).modesAttach();
     await page.goto("/work.html");
     const id = await newSession(page);
     // the next poll can take longer than the default 5 s on a busy Mac
     await expect(terminalOf(page, `fresh-${id}`)).toBeFocused({ timeout: 10_000 });
     await page.keyboard.type("hello");
-    await expect.poll(() => fake.attachInput(id)).toBe("hello");
+    // Typed before the client reads keys, it goes in as a paste.
+    await expect.poll(() => fake.attachInput(id).replaceAll("\x1b[200~", "").replaceAll("\x1b[201~", "")).toBe("hello");
     await expect(page.getByRole("textbox", { name: /reply/i })).toHaveCount(0);
     await expect(page.getByRole("dialog").getByRole("button", { name: "Hide terminal" })).toBeVisible();
     await expect(note(page, project)).toHaveCount(0);
@@ -193,6 +195,7 @@ test.describe("with the stream stubbed", () => {
       const stream = await open(page);
       await start(page);
       await expect(note(page, "Starting a lead in alpha...")).toBeVisible();
+      await page.keyboard.press("Escape"); // ends the keeping, so that the next keys are the page's
       await go(page);
       stream.send(towned([fresh()]));
       await expect(note(page, "The new lead in alpha is ready")).toBeVisible();
@@ -341,6 +344,23 @@ test.describe("with the stream stubbed", () => {
     await page.keyboard.type("x");
     await expect.poll(() => sent[0].frames).toEqual([...task, pasted("more"), "x"]);
     expect(sent).toHaveLength(1);
+  });
+
+  test("what_i_type_at_once_after_a_click_on_new_session_goes_to_the_lead_and_flips_no_page", async ({ page }) => {
+    // Catches a clicked start whose keys are still the page's: the l of "hello" would flip to the town and lose the session.
+    const { sent, ready } = await terminals(page);
+    const stream = await open(page);
+    const address = page.url();
+    await start(page);
+    await page.keyboard.type("hello");
+    await page.keyboard.press("Enter");
+    await expect(note(page, `Starting a lead in alpha${KEEPING}`)).toBeVisible();
+    stream.send(towned([fresh()]));
+    await expect(panel(page, "fresh").locator(".terminal textarea")).toBeFocused();
+    await expect.poll(() => sent.length).toBe(1);
+    ready();
+    await expect.poll(() => sent[0].frames).toEqual([pasted("hello"), "\r"]);
+    expect(page.url()).toBe(address);
   });
 
   test("a_lead_that_never_says_it_reads_keys_gets_what_i_typed_after_10_s_and_then_each_key", async ({ page }) => {

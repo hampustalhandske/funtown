@@ -29,7 +29,7 @@ const ROWS: { key: ReactNode; where: string; what: string }[] = [
     where: "Town, no pane open",
     what: "Move the mark to the nearest house that way on screen.",
   },
-  { key: (<><kbd>1</kbd>–<kbd>4</kbd></>), where: "An open card", what: "Chooses in the current question (toggles it on a multi-select), or Approve and Keep planning on a plan. Never sends." },
+  { key: (<><kbd>1</kbd>–<kbd>4</kbd></>), where: "An open card", what: "Chooses in the current question (toggles it on a multi-select), or Approve and Keep planning on a plan. On a card with several questions a single choice, the chosen one again too, moves on to the next question with no answer, else to the next one, and stays on the last. Never sends." },
   { key: caps("Q"), where: "An open card", what: "Asks the Queen for her word on an open card, a second after it shows; one ask per press. It spends some usage, and says why when it won't ask." },
   { key: caps("D"), where: "An open card", what: "Shows or hides the raw detail. Never sends." },
   { key: caps("R"), where: "Pane of a background lead", what: "Puts the cursor in the reply box when the terminal is hidden, in the terminal when it is shown." },
@@ -50,7 +50,7 @@ export function KeySheet({ onClose }: { onClose: () => void }) {
     <aside className="pane keysheet" role="dialog" aria-label="Key sheet">
       <button type="button" className="close" aria-label="Close key sheet" title="Close" onClick={onClose}>✕</button>
       <h2>Keys</h2>
-      <p>In a text box or the terminal every key is typing, and Funtown takes none. With Cmd, Ctrl or Option held, a key is the browser's. While a lead you started with the keyboard is on its way, what you type goes to it; Esc gives the page its keys back.</p>
+      <p>In a text box or the terminal every key is typing, and Funtown takes none. With Cmd, Ctrl or Option held, a key is the browser's. While a lead you started is on its way, what you type goes to it; Esc gives the page its keys back.</p>
       <table>
         <thead>
           <tr><th>Key</th><th>Where</th><th>What it does</th></tr>

@@ -17,8 +17,6 @@ export type Start = {
   /** For a continue: the session's full id, whose panels (the ended one, then the lead's) never count as moving on, and its name as the notes say it. */
   session?: string;
   name?: string;
-  /** Whether the keyboard made the start, so that the user may already be typing to the lead. */
-  byKey: boolean;
   /** What the user has typed for the new lead since the click, key by key as a terminal gives it. Taken away by `endKeeping` and `stopKeeping` once nothing more is kept, and never given back. */
   kept?: string[];
   /** The house's name, as the notes say it. */
@@ -84,11 +82,11 @@ const unkept = (start: Start): Start => (start.kept ? { ...start, kept: undefine
 
 /**
  * The starts with the kept keys thrown away where the keeping has ended. Only the latest start keeps keys, and only a lead's
- * made by the keyboard, until it fails or is noted, or the user turns to something else or types in any typing place.
+ * (a continue's too), until it fails or is noted, or the user turns to something else or types in any typing place.
  */
 export function endKeeping(starts: Start[], page: Page): Start[] {
   const last = starts.at(-1);
-  const keeps = last?.byKey && last.kind !== "run" && !last.noted && !(last.reply && "reason" in last.reply) && page.typing === null && !movedOn(last, page);
+  const keeps = last && last.kind !== "run" && !last.noted && !(last.reply && "reason" in last.reply) && page.typing === null && !movedOn(last, page);
   return starts.map((s) => (keeps && s === last ? s : unkept(s)));
 }
 

@@ -16,9 +16,9 @@ function aPage() {
     page: { open: [], typing: null } as Page,
     /** Every panel the page was told to open, in order. */
     opened: [] as Opening[],
-    /** A click on Start (with `pane`, the What next pane it is in) or on New session, `byKey` when the keyboard made it; gives the start's key. */
-    click(kind: Start["kind"] = "lead", pane?: string, byKey = false) {
-      starts = [...starts, { key: ++keys, kind, byKey, project: "alpha", pane, openAtClick: p.page.open.map((o) => o.id), kept: [] }];
+    /** A press of Start (with `pane`, the What next pane it is in) or of New session; gives the start's key. */
+    click(kind: Start["kind"] = "lead", pane?: string) {
+      starts = [...starts, { key: ++keys, kind, project: "alpha", pane, openAtClick: p.page.open.map((o) => o.id), kept: [] }];
       return keys;
     },
     reply(key: number, reply: Start["reply"]) {
@@ -68,12 +68,12 @@ it("a_lead_listed_after_its_201_opens_once_with_its_terminal", () => {
   const key = p.click();
   expect(p.words()).toEqual([]);
   p.created(key, "aa");
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([KEEPING]);
   p.now += 2000;
   p.list("aa");
   expect(p.words()).toEqual([]);
   p.step();
-  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true }]);
+  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true, typed: [] }]);
 });
 
 it("a_listing_before_the_201_opens_at_the_201", () => {
@@ -84,7 +84,7 @@ it("a_listing_before_the_201_opens_at_the_201", () => {
   expect(p.opened).toEqual([]);
   p.created(key, "aa");
   expect(p.words()).toEqual([]);
-  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true }]);
+  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true, typed: [] }]);
 });
 
 it("a_run_opens_without_its_terminal", () => {
@@ -100,12 +100,12 @@ it("another_new_lead_is_never_taken_for_the_start_in_its_house_or_another", () =
   const p = aPage();
   p.created(p.click(), "aa");
   p.houses = { alpha: ["other"], beta: ["else"] };
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([KEEPING]);
   expect(p.opened).toEqual([]);
   // Its own session counts wherever the town lists it.
   p.houses = { alpha: ["other"], beta: ["else", "aa"] };
   p.step();
-  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true }]);
+  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true, typed: [] }]);
 });
 
 it("a_start_opens_over_the_panel_that_was_open_at_the_click", () => {
@@ -159,7 +159,7 @@ it("a_201_closes_its_own_pane_and_the_starting_note_waits_until_then", () => {
   const key = p.click("lead", "next 1");
   expect(p.words()).toEqual([]);
   p.created(key, "aa");
-  expect(p.step()).toMatchObject({ closes: "next 1", notes: [{ words: STARTING }] });
+  expect(p.step()).toMatchObject({ closes: "next 1", notes: [{ words: KEEPING }] });
   expect(p.page.open).toEqual([]);
 });
 
@@ -213,7 +213,7 @@ it("a_session_not_listed_30_s_after_its_201_is_said_and_never_opens_later", () =
   p.now += 100_000;
   p.created(key, "aa");
   p.now += 29_999;
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([KEEPING]);
   p.now += 1;
   expect(p.words()).toEqual([MISSING]);
   p.list("aa");
@@ -285,10 +285,10 @@ it.each([["in the order of the clicks", "aa", "bb"], ["in the other order", "bb"
   p.created(b, "bb");
   p.created(a, "aa");
   p.list(first);
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([first === "aa" ? KEEPING : STARTING]);
   p.list(first, second);
   expect(p.step().notes).toMatchObject([{ kind: "ready", opens: { lead: `session-${second}` } }]);
-  expect(p.opened).toEqual([{ lead: `session-${first}`, terminal: true }]);
+  expect(p.opened).toEqual([{ lead: `session-${first}`, terminal: true, typed: first === "bb" ? [] : undefined }]);
 });
 
 it("two_starts_listed_in_one_state_open_the_one_started_last", () => {
@@ -316,10 +316,10 @@ it("a_start_that_fails_or_never_appears_changes_nothing_for_the_other", () => {
   p.reply(failing, { reason: "no trust" });
   p.created(good, "aa");
   p.now += 10_000;
-  expect(p.words()).toEqual(["Couldn't start a run in alpha: no trust", MISSING, STARTING]);
+  expect(p.words()).toEqual(["Couldn't start a run in alpha: no trust", MISSING, KEEPING]);
   p.list("aa");
   expect(p.words()).toEqual(["Couldn't start a run in alpha: no trust", MISSING]);
-  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true }]);
+  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true, typed: [] }]);
 });
 
 it("the_same_facts_twice_give_the_same_answer", () => {
@@ -341,7 +341,7 @@ it("a_closed_note_stays_closed_and_a_closed_starting_note_keeps_its_start", () =
   const p = aPage();
   const key = p.click();
   p.created(key, "aa");
-  expect(p.words()).toEqual([STARTING]);
+  expect(p.words()).toEqual([KEEPING]);
   p.close(key);
   expect(p.words()).toEqual([]);
   p.show("settings");
@@ -354,11 +354,11 @@ it("a_closed_note_stays_closed_and_a_closed_starting_note_keeps_its_start", () =
   expect(p.opened).toEqual([]);
 });
 
-/** A page with a lead started by the keyboard from its What next pane, "one " typed for it, its 201 come and the pane closed; gives the start's key too. */
+/** A page with a lead started from its What next pane, "one " typed for it, its 201 come and the pane closed; gives the start's key too. */
 function keepingPage() {
   const p = aPage();
   p.show("next 1");
-  const key = p.click("lead", "next 1", true);
+  const key = p.click("lead", "next 1");
   expect(p.type("one ")).toBe("one ");
   p.created(key, "aa");
   p.step();
@@ -366,7 +366,7 @@ function keepingPage() {
   return { p, key };
 }
 
-it("what_i_type_from_a_keyboard_start_until_its_panel_opens_goes_to_its_terminal_once", () => {
+it("what_i_type_from_a_leads_start_until_its_panel_opens_goes_to_its_terminal_once", () => {
   const { p } = keepingPage();
   p.type("two");
   expect(p.words()).toEqual([KEEPING]);
@@ -377,12 +377,12 @@ it("what_i_type_from_a_keyboard_start_until_its_panel_opens_goes_to_its_terminal
   expect(p.type("x")).toBeUndefined();
 });
 
-it.each([["a run", "run", true], ["a lead started by the mouse", "lead", false]] as const)("nothing_is_kept_for_%s", (_what, kind, byKey) => {
+it("nothing_is_kept_for_a_run", () => {
   const p = aPage();
-  const key = p.click(kind, undefined, byKey);
+  const key = p.click("run");
   expect(p.type("x")).toBeUndefined();
   p.created(key, "aa");
-  expect(p.words()).toEqual([`Starting a ${kind} in alpha...`]);
+  expect(p.words()).toEqual(["Starting a run in alpha..."]);
   p.list("aa");
   expect(p.step().opens?.typed).toBeUndefined();
 });
@@ -390,7 +390,7 @@ it.each([["a run", "run", true], ["a lead started by the mouse", "lead", false]]
 it.each(["still open", "closed"])("a_failure_with_its_pane_%s_throws_away_what_was_kept", (pane) => {
   const p = aPage();
   p.show("next 1");
-  const key = p.click("lead", "next 1", true);
+  const key = p.click("lead", "next 1");
   p.type("one");
   if (pane === "closed") p.show();
   expect(p.type()).toBe("one");
@@ -431,7 +431,7 @@ it.each([["a pane", { open: [{ id: "settings" }], typing: null }], ["a text box"
 it("typing_in_the_prompt_it_was_started_from_is_the_prompts_and_ends_the_keeping", () => {
   const p = aPage();
   p.show("next 1");
-  p.click("lead", "next 1", true);
+  p.click("lead", "next 1");
   p.type("one");
   p.page = { ...p.page, typing: { pane: "next 1" } };
   expect(p.type()).toBeUndefined();
@@ -452,19 +452,19 @@ it("closing_the_starting_note_ends_nothing", () => {
   expect(p.type("two")).toBe("one two");
 });
 
-it.each([["the keyboard", true], ["the mouse", false]])("another_start_by_%s_throws_away_what_was_kept_for_the_first", (_how, byKey) => {
+it("another_start_throws_away_what_was_kept_for_the_first", () => {
   const { p } = keepingPage();
-  p.click("lead", undefined, byKey);
-  expect(p.type("two")).toBe(byKey ? "two" : undefined);
+  p.click("lead");
+  expect(p.type("two")).toBe("two");
   p.list("aa");
   p.step();
-  expect(p.opened.map((o) => o.typed)).toEqual(byKey ? [] : [undefined]);
+  expect(p.opened).toEqual([]);
 });
 
 it("an_earlier_lead_doesnt_open_under_what_i_type_for_the_latest", () => {
   // Catches the rest of a sentence landing in the other session.
   const p = aPage();
-  const [a, b] = [p.click("lead", undefined, true), p.click("lead", undefined, true)];
+  const [a, b] = [p.click("lead"), p.click("lead")];
   p.created(a, "aa");
   p.created(b, "bb");
   p.type("one ");

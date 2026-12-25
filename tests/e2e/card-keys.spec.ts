@@ -465,7 +465,26 @@ test("the_current_question_wraps_to_an_earlier_unanswered_one_so_a_key_still_rea
   await currentIs(brief, 2);
   await page.keyboard.press("2");
   await expect(fieldset(brief, 2).getByRole("radio", { name: "Seven" })).toBeChecked();
-  await currentIs(brief, 2); // none is left, so it stays
+  await currentIs(brief, 3); // none is left, so it moves one on
+});
+
+test("with_a_pick_on_each_question_every_number_moves_one_on_and_the_last_keeps_the_keys", async ({ page }) => {
+  // Catches keys that only ever reach the first question of a card the agent filled in, and a confirmed pick that keeps them there.
+  const { answers } = await open(page, ledger([asker()], [asks([FOCUS, ORDER, SIZE], ["medium", "low", "medium"], [0, 0, 0])]));
+  const brief = await cardIn(page, "csv-export");
+  await currentIs(brief, 0);
+  await page.keyboard.press("1"); // confirms the pick
+  await currentIs(brief, 1);
+  await page.keyboard.press("2");
+  await currentIs(brief, 2);
+  await page.keyboard.press("1");
+  await currentIs(brief, 2);
+  await page.keyboard.press("2"); // past the last there is none: it stays and chooses there
+  await currentIs(brief, 2);
+  await brief.getByRole("button", { name: "Send 3 answers" }).click();
+  await expect.poll(() => answers).toEqual([
+    { card: "q1", decision: "allow", answers: { [FOCUS.question]: FOCUS.options[0].label, [ORDER.question]: ORDER.options[1].label, [SIZE.question]: SIZE.options[1].label } },
+  ]);
 });
 
 for (const town of [false, true]) {
