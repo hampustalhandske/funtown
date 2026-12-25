@@ -7,8 +7,8 @@ standard form that Funtown reads directly, so showing a project never needs AI o
 
 Gate: G0 of the fourth stretch's spec list. Spec 1 (`stretch4-fixes`) merged as #70 and the background server was
 started after it (2026-12-24 05:09). W7 answered: spec states are trusted from the file. Claude Code 2.1.358, workflow
-plugin 1.4.0 (the writer this spec reads). One item waits for me: V1, the plain list's lines (Further Notes). It is
-the last ticket; the others don't wait for it.
+plugin 1.4.0 (the writer this spec reads). Answered by me on 2026-12-25: the plain list's lines as take B (V1), a
+finished session made quiet in the work view, and three keyboard traps fixed, all in this spec's PR.
 
 ## Problem Statement
 
@@ -37,6 +37,19 @@ Four more things stand in the way:
 - Funtown has to read the plan and the next step from one file per house and no other, or two worktrees' plans
   would take turns. The workflow now writes the main checkout's file from any worktree (a build in a worktree used
   to write only its own, so the house kept an old one: 9 days on 2026-12-19).
+
+Around the place the new lines go, a walk-through with real sessions on 2026-12-25 found two things I chose to fix in
+this PR:
+
+- **The work view paints a finished session as an alarm.** A lead whose turn only ended gets a red border, a pink
+  row and "needs you: turn ended", the look of a real question, and its house turns red, while a house that is
+  really burning keeps a calm border. In my real town 4 of the 6 rows under "Needs you" were such leads, one
+  finished 28 hours before. The Queen's resting session stood first in that list, and a message meant for a lead
+  went to her. The town already shows all of them calm; a quiet "next:" line in a red house would lose to the red.
+- **Three keyboard traps.** After I send a reply, the keyboard stays in the reply box, so the next card's Enter and
+  1 to 4 go into the box (4 of 4 times), nothing says why, and Send still shows its Enter cap. After New session by
+  mouse, what I type acts on the page: the "l" of "hello" flipped to the town and the new session was lost from view
+  (2 of 2). On a card with several questions that the agent picked answers for, the keys reach only the first.
 
 ## Solution
 
@@ -67,11 +80,20 @@ in the specs that follow.
   merge shows within a minute or two, on the stats coin too.
 - **"No phase file" stays true.** The plain list's grey badge and the pressed board's sentence say it only for a
   house with no phase, no plan and no next step.
-- **The plain list says it (V1, waits for me).** In the work view, a house with a plan shows one plan line
+- **The plain list says it.** In the work view, a house with a plan shows one plan line
   ("fourth-stretch spec 2 of 6 · The phase file says the plan and the next step · not written") and a house with a
   next step one more, as a line from the file like its goal ("next: Write the spec · plan-and-next ·
   fourth-stretch"). While the plan is fresh and unfinished, its line stands where the summary or note stood, and the
-  summary, the note and the spec line leave the heading. Nothing changes in the town or in What next.
+  summary, the note and the spec line leave the heading.
+- **Red means it needs me.** In the work view a row, its house and the "Needs you" box are red only for what the
+  urgency list (the one order of what waits, which Space walks) ranks as loud: an ask, a stuck session, a burning
+  house. A lead that finished reads grey, "finished 5m ago". The Queen is in the list only when she asks or is
+  stuck.
+- **The keys go where I look.** A sent reply gives the keyboard back to the page, so the next card takes Enter and
+  1 to 4. Send shows its Enter cap only while Enter would send. What I type after New session goes to the new lead
+  whether I clicked or pressed. On a card with several questions each choice moves on to the next question.
+
+Nothing changes in the look of the town or in What next.
 
 This spec starts nothing and sends nothing new. No value of `plan` or `next` reaches `claude` here: they are read,
 checked and shown.
@@ -174,7 +196,7 @@ What last happened
 42. As a user, I want a failed or odd `gh` answer to keep the last good numbers, as today, and a long list of long
     titles never to fail the read, so that the new fields can't cost me the counts.
 
-The plain list (V1)
+The plain list
 
 43. As a user, I want a house with a plan to say in one line which plan, which spec of how many, its name and its
     state, so that I can read where it stands without opening anything.
@@ -193,14 +215,51 @@ The plain list (V1)
 51. As a user, I want a house without a plan or a next step to look exactly as today, so that projects outside the
     workflow lose nothing.
 
+A calm work view
+
+52. As a user, I want a lead that finished its turn to read grey in the work view, "finished" with how long ago, so
+    that red on that page means something needs me.
+53. As a user, I want a session stopped by a rate limit to be grey there too, so that every quiet thing in the
+    urgency list looks quiet in the rows.
+54. As a user, I want a house's red border only while one of its sessions asks or is stuck, or the house burns, so
+    that a burning house is louder than a finished one, not the other way round.
+55. As a user, I want the "Needs you" box red only while it holds something loud, and grey under the heading
+    "Waiting" when all it holds is quiet, so that the top of the page tells me at once whether to act.
+56. As a user, I want a finished lead's panel to say "finished 5m ago" and not "waiting for you: turn ended", so
+    that the panel and the row agree.
+57. As a user, I want the Queen's session out of the list while it only rests, so that Space never takes me to her
+    when she needs nothing, and I want her there when she asks or is stuck.
+58. As a user, I want a session left to its terminal to look as it does today, so that the terminal-only rule keeps
+    its own words.
+59. As a user, I want the town, its line at the castle, the app's icon and the alerts unchanged, so that only the
+    page that was wrong changes.
+
+Keys that reach the card
+
+60. As a user, I want the keyboard back on the page once my reply is sent, so that the card that comes next takes
+    Enter and 1 to 4.
+61. As a user, I want a reply I'm still writing left alone when a card arrives, focus and text, so that a card never
+    costs me a sentence.
+62. As a user, I want the card to say, when it arrives while a text box in its pane has the keyboard, that Esc gives
+    it the keys, so that a key that goes into the box is never a riddle.
+63. As a user, I want the Send button to show its Enter cap only while Enter would send, so that the page never
+    promises a key that would type a line break.
+64. As a user, I want what I type after New session to go to the new lead whether I clicked or pressed, so that
+    "hello" never flips the page and loses the session.
+65. As a user, I want a choice by key on a card with several questions to move on to the next question, also when
+    the agent picked an answer for each, so that the keys reach every question in order.
+66. As a user, I want the number of an already chosen option to confirm it and move on, so that I can keep the
+    agent's pick for one question and change the next without the mouse.
+67. As a user, I want the key sheet to say these rules, so that I can look them up.
+
 Staying honest
 
-52. As a user, I want Funtown to trust the states the file gives and never check them against GitHub, so that the
+68. As a user, I want Funtown to trust the states the file gives and never check them against GitHub, so that the
     file stays the project's word and the PR still comes from `gh` (W7).
-53. As a user, I want Funtown never to write the phase file, so that the project stays its only author.
-54. As the workflow's author, I want every file of at most 64 KB that workflow 1.4.0 writes from plain names to be
+69. As a user, I want Funtown never to write the phase file, so that the project stays its only author.
+70. As the workflow's author, I want every file of at most 64 KB that workflow 1.4.0 writes from plain names to be
     read with nothing dropped, so that the writer and the reader agree before anything is built on them.
-55. As the workflow's author, I want that agreement kept as files both sides can run, so that a change on either
+71. As the workflow's author, I want that agreement kept as files both sides can run, so that a change on either
     side fails a test, not my morning.
 
 ## Implementation Decisions
@@ -254,7 +313,7 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
    such.
 8. **Derived, in one place.** The current spec (the index of the first spec whose state is not `merged` or
    `dropped`) and "the plan is done" (no such spec) live in one pure module (no clock, no files) that the server and
-   the page both import, beside the fields' rules. Its first caller is the plain list (V1), else the next spec.
+   the page both import, beside the fields' rules. Its first caller is the plain list.
    Beat: a `current` field on the State, because a second copy of a fact can disagree with the first.
 9. **What stays out, on purpose.** Matching `next.recipe` to the recipes file, filling a prompt and "taken" are not
    in this spec: nothing here starts a step, so they would have no caller. They go to the next spec with their
@@ -306,8 +365,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 **"No phase file", and the plain list**
 
 18. The plain list's grey "no phase file" badge and the pressed board's "No phase file" sentence show only for a
-    house with none of phase, plan and next. This is in whatever V1's answer.
-19. **The plan line (V1).** "<plan name> spec N of M · <current spec's name> · <state words>", the state as a small
+    house with none of phase, plan and next.
+19. **The plan line.** "<plan name> spec N of M · <current spec's name> · <state words>", the state as a small
     chip, N a place and not a count of finished ones. A spec with no state on the State reads "state unknown"; when
     no spec has a known state the line is "<plan name> · M specs · states unknown". A done plan reads "<plan name> ·
     done: N merged, M dropped", leaving out a part that is 0. While the plan is not old and not done, the line
@@ -316,22 +375,65 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     heading keeps its other lines. Beat: two lines added and nothing removed (take A), which makes every planned
     house's heading five lines, the reason heading chips lost in planning; and taking the goal line out too (take
     C), because the plan line doesn't say where the project is heading.
-20. **The next line (V1).** A line from the file, in the look of the goal and spec lines: "next: <label> · <value> ·
+20. **The next line.** A line from the file, in the look of the goal and spec lines: "next: <label> · <value> ·
     <value>", the label cleaned to one line, the values in the file's order, then "· <name> left for you" for each
     refused blank. The why line is its hover text. It is grey when the house file is old, and it shows with or
     without a plan. Beat: "Next:" in the heading's own voice, because until the next spec matches the label to a
     recipe it is only what the file says.
 21. The two lines' words come from one pure module beside the phase words.
 
+**A calm work view**
+
+22. **One rule for red: the urgency tier.** The urgency list already ranks everything that waits: tier 1 an ask,
+    2 stuck, 3 a burning house, 4 quiet (a finished turn, a rate limit, a session left to its terminal, a waiting
+    PR). The work view's look reads that same pure rule and no other. A character's row is red, with "needs you",
+    only in tier 1 or 2; in tier 4 it is the grey row a terminal-only wait has today. A house's border is red while
+    the list holds an entry of tiers 1 to 3 for it, so a burning house (not one whose lead is on it, not one in fog)
+    has the red border too. Beat: an exception for "turn ended" in the row's own code, because the list and the
+    rows had two rules and drifted apart; with one they can't.
+23. **The words.** A finished lead's row says "finished" where it said "needs you" and "finished <age> ago" where
+    it said "waiting for you: turn ended", the age as the "Needs you" list writes ages, from its `since`; its panel
+    and its line in the list say the same, and so does the town's accessible list. A rate-limited session keeps its
+    words, in grey. A session left to its terminal keeps today's words. The State is unchanged: a finished lead is
+    still `needs_you` with `needs: "turn ended"`, which the server, the town and the app go on reading.
+24. **The box.** The "Needs you" box has its red border and red heading while it holds an entry of tiers 1 to 3.
+    Holding only tier 4 entries it has a grey border and the heading "Waiting"; "Space: next" stays, and Space
+    walks every entry as today.
+25. **The Queen rests unlisted.** The steward's own lead gives no urgency entry while its turn has only ended. Its
+    asks and a stuck state are entries as for any lead. Her house stays in the work view, its row grey. Beat: hiding
+    her house, because its panel is where her reviews are read.
+
+**Keys that reach the card**
+
+26. **A sent reply gives the keyboard back.** When a reply is sent, by Cmd+Enter or its button, the reply box loses
+    the focus. R puts it back, as today. A card that arrives while a text box holds unsent text leaves focus and
+    text alone, as today. Beat: taking the focus out of the box when a card arrives, which would break a sentence
+    in the middle.
+27. **The cap is honest.** The Send button's Enter cap shows only while Enter would send the card: the card is
+    armed and no typing place (a text box or the terminal) has the keyboard.
+28. **Said once.** When a card becomes the only card in its pane while a text box in that pane has the keyboard,
+    its key line says "The keyboard is in the text box. Esc gives the card its keys." for the key line's 4 s. Not
+    for the terminal, where Esc is Claude's.
+29. **Typed after any start of a lead.** What is typed after a lead's start is kept for it however the start was
+    made, by the keyboard or by a click; every way the keeping ends stays as it is (a failure, a note, moving on,
+    typing in a typing place, another start, Esc), and a run's start keeps nothing, as today. This replaces
+    plain-start's "never a start's by mouse": a click on New session followed by typing is the commonest way in.
+30. **Each choice moves on.** On a card with several questions, a single choice hands the keys to the next question
+    with no answer after it, wrapping, as today; when every question has an answer, to the question after it, and
+    it stays on the last. Choosing the already chosen option keeps it chosen and moves on the same way. A
+    multi-select stays current, as today.
+31. The key sheet's rows for Enter and 1 to 4 on a card say rules 27 and 30.
+
 **Documents, on this branch**
 
-22. ADR 0005 gains the amendment in Further Notes. CLAUDE.md: the Workflow line (the two fields and their rules, a
+32. ADR 0005 gains the amendment in Further Notes. CLAUDE.md: the Workflow line (the two fields and their rules, a
     phase now optional, the read rule, every text one line of at most 200, the merged call's `--json` and when it
     is asked again), the State line (`House.plan`, `House.next`, `lastMerged`), the Logs line (one cleaned line of
-    at most 500) and the Map lines for the server's phase reading and the new shared module; with V1 also the Map's
-    work-view line and the words module. GLOSSARY.md: Next step, Plan, Spec state, Current spec and Short value,
-    and the Steps entry, whose "next is the step after the phase" is no longer true; with V1 the Summary entry. The
-    server's README; with V1 the web README if it names the heading. One CHANGELOG line. Outside git, the spec
+    at most 500) and the Map lines for the server's phase reading, the new shared module, the lines' words
+    module, the work view (the heading, the rows' and houses' red, the box), the urgency list (the Queen's rest),
+    the keys (what is kept after a start) and the card (the cap, the key line, the next question). GLOSSARY.md:
+    Next step, Plan, Spec state, Current spec and Short value, and the Steps entry, whose "next is the step after the phase" is no longer true, and the Summary entry. The
+    server's README, and the web README if it names the heading. One CHANGELOG line. Outside git, the spec
     list's blocks for specs 3 and 5 are changed to read this spec.
 
 ## Testing Decisions
@@ -367,11 +469,25 @@ rule. A seam is a place where a test can hook in without reaching into the code 
   the open read fails or nothing left. Prior art: the merged PR tests and the parcel tests.
 - **"No phase file"**: one browser test beside the phase list's, on a stubbed State: a house with a plan alone has
   no badge, and its pressed board no such sentence; a house with nothing has both.
-- **The plain list (V1)**: the two lines' words as a pure test (every state, state unknown, none known, done with
+- **The plain list**: the two lines' words as a pure test (every state, state unknown, none known, done with
   and without dropped ones, a refused blank, an odd label), and browser tests beside the phase list's: a house with
   a fresh plan shows the plan line and no summary, note or spec line, with its goal; an old plan and a done one
   keep the other lines and add a grey one; a house with only a next step keeps its lines and adds one; a house
   with neither is unchanged from today.
+- **A calm work view**: the urgency list's own tests gain the steward's resting lead (no entry) and her ask (an
+  entry). Browser tests on a stubbed State, beside the needs tests: a finished lead's row is grey and says
+  "finished" with its age, its house has no red border, and the box is grey under "Waiting"; an ask in the same
+  house turns the row, the house and the box red; a burning house has the red border; a rate-limited row is grey; a
+  terminal-only wait is as today. The tests that pin the old look change with it: the terminal-only test's check
+  that a resting lead's row and house are red, the work view's "a turn ended lead reads needs you", the panel's
+  "waiting for you: turn ended", and the town's accessible list's "needs you: turn ended".
+- **Keys**: browser tests beside the card keys' and the starts' own. A reply sent with Cmd+Enter, then a card: Enter
+  after the arm rule's second sends it, and 2 chooses its second option. A card arriving while the reply box holds
+  text: the text and the focus stay, the key line says its sentence, and Send shows no Enter cap. A click on New
+  session, then "hello" typed at once: the page stays, and the lead's terminal gets "hello" (the keyboard start's
+  test, with a click). A three-question card with a pick on each: 1, 2, 1 changes or confirms questions 1, 2 and 3,
+  and a fourth key stays on the last. The pure step of a start loses "nothing is kept for a mouse lead" and keeps
+  "nothing is kept for a run".
 - **Live checks**, run by an agent in the review stage on port 4791 with every path in a temp folder, never 4777.
   `$P` is the throwaway project `~/dev/funtown-livecheck`, added to the test server only.
   1. A hand-written phase file in `$P` with a plan of four specs and a next step with one good and one bad blank:
@@ -384,7 +500,11 @@ rule. A seam is a place where a test can hook in without reaching into the code 
      on the fake `gh`.
   5. In a fresh repo, with a recipes file that holds "Write the spec", the real `workflow plan` before any
      `workflow phase`: the house has its plan and next step, no phase, and no "no phase file".
-  6. With V1: the work view of `$P` in a headless browser shows the two lines, screenshot kept.
+  6. The work view of `$P` in a headless browser shows the two lines, screenshot kept.
+  7. A Haiku lead in `$P` that has finished a turn: its row is grey and says "finished", its house and the box are
+     not red; ask it a question that makes a card: all three turn red. Screenshots of both.
+  8. Reply to that lead with a message that makes it ask again, wait for the card, press 2 and Enter: the card
+     takes both. Click New session and type "hello" at once: the new lead's terminal has it.
 - The command: `npm test` (ESLint, the build, Vitest, then Playwright). The pure and server tests alone:
   `npx vitest run`.
 
@@ -427,6 +547,8 @@ files and both reviews are local, in the spec's scratch folder.
 - The merged poll also asks the PR's number, carries its link, and is asked again when an open PR leaves the list.
 - The recipe match and the prompt fill move to the next spec, where something calls them.
 - "Taken" is not pinned here: its planned meaning ("started after the file's time") does not hold, see below.
+- The plain list's lines, the calm work view and the three keyboard traps are in: the outline had no page change.
+  I answered each on 2026-12-25 (below).
 
 **For the specs that follow.**
 
@@ -492,7 +614,7 @@ files and both reviews are local, in the spec's scratch folder.
 - **Short value**: what a next step may put in a blank: one word of letters, digits, `.`, `_`, `-`, at most 64.
   _Avoid_: argument, parameter.
 
-**V1, waiting for me: the plain list's lines.** The planning outline gave this spec no page change. I'd see nothing
+**V1, answered 2026-12-25: take B.** The planning outline gave this spec no page change. I'd see nothing
 until the next spec, and the State's new fields would have no reader. The plain list is where Funtown shows its facts
 as they are ("a plain list is always one key away"), and the phase fields before these got their plain words in the
 same spec that read them. What V1 changes that I approved before: for a house with a fresh, unfinished plan, the
@@ -500,12 +622,9 @@ summary or note (house-status, story 51) and the spec line (desk-brief, story 73
 line says where the project stands and names the spec; the goal line stays. Planning weighed a plan line in this
 heading as chips, one per spec, and dropped it for wrapping (decision 05, take C); this is one line of words. Four
 takes were drawn on the work view's own styles: today, take A (two lines added, nothing removed), take B (this
-spec's) and take C (as B, with the goal line out too). One thing around the lines is not V1's to fix: the work view
-paints a house red when a session in it has only finished its turn, so a quiet line in that heading sits inside an
-alarm; I am asked about that separately. Funtown's house in the picture is its real phase file; the
-other two houses have made-up plans. This spec is written for take B. V1 is the last ticket and the others don't
-wait for it. On a no, decisions 19 to 21, stories 43 to 51, the plain list's tests and live check 6 come out and
-nothing else changes.
+spec's) and take C (as B, with the goal line out too). The red around those lines, for a house whose session has
+only finished, goes in this PR too (decisions 22 to 25). Funtown's house in the picture is its real phase file; the
+other two houses have made-up plans. I took take B.
 
 **For the claude-setup session.** The shapes are final when this merges. Seen from this side, as notes for that
 session and not as work here:
@@ -519,4 +638,10 @@ session and not as work here:
 - `next --clear` in a repo with no phase leaves an empty object behind.
 - A spec outside a plan gets no next step, which is every house but Funtown's today.
 
-**Size.** Five tickets, about 650 lines with tests; six with V1, about 800.
+**Answered the same day.** A finished session is made quiet in the work view in this PR (my pick of three), the
+three keyboard traps ride in this PR too (my own pick; the recommendation was the next spec), and the revised plan
+for the specs that follow is taken whole, with a count before carry on is built: 10 recommended steps started by
+hand, 9 of them sent as named.
+
+**Size.** Eight tickets, about 1,200 lines with tests: the rules, the reading, the merged poll, the plain list's
+lines, the calm work view, the three traps (two tickets), the documents.
