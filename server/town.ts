@@ -4,6 +4,7 @@ import type { Listed } from "./agents.ts";
 import { EndedSessions, type ListedRow } from "./ended.ts";
 import type { Journal } from "./journal.ts";
 import { isObject } from "./json.ts";
+import { oneLine } from "./one-line.ts";
 import { houseOf } from "./projects.ts";
 import { terminalOf } from "./terminal-apps.ts";
 import { askKey, askOf, endsAsk, SIBLING_MS } from "./tool-calls.ts";
@@ -66,10 +67,8 @@ function launchedTask(event: HookEvent): { agentId: string; task: NonNullable<Ch
   const agentId = isObject(event.tool_response) ? event.tool_response.agentId : undefined;
   const { description, model } = event.tool_input ?? {};
   if (typeof agentId !== "string" || agentId === "" || typeof description !== "string") return undefined;
-  // One line: each run of spaces, control or format characters is one space; then cut between characters, never inside one.
-  const chars = Array.from(description.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim());
-  if (chars.length === 0) return undefined;
-  const cut = chars.length > MAX_TASK ? `${chars.slice(0, MAX_TASK - 1).join("")}…` : chars.join("");
+  const cut = oneLine(description, MAX_TASK);
+  if (cut === "") return undefined;
   return { agentId, task: typeof model === "string" && MODEL.test(model) ? { description: cut, model } : { description: cut } };
 }
 

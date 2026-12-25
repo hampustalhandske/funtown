@@ -166,10 +166,18 @@ none. At the click, `ps -o tty= -p <pid>` runs (no shell, the pid only as a posi
 the form `ttysN` goes to the tab script as an argument, never into its text. With no pid, no `ttysN` or a failed `ps`
 (logged as `server jump`) it only runs `open -a Terminal`. `startServer`'s `ttyOf` replaces the `ps` call in tests.
 
+## Merged PRs
+
+`merged.ts` asks `gh` for each house's merged PRs every 10 minutes: the counts behind `stats.prs` and the house's
+`merged`, and the newest one as `lastMerged`. When a good read of a house's open PRs lacks a number the read before had,
+it asks again at once, or as soon as a running call ends, so a merge shows within a minute or two. A failed call is
+tried again at the next good open read. An answer without the PR is asked once more, then left to the 10 minutes, so a
+PR closed without a merge costs two calls.
+
 ## In a fork
 
 Run `gh repo set-default` in a fork. A repo with an `upstream` remote and no default repository reads the PR list of
-the wrong repo, so the house's parcels and merged count come out wrong.
+the wrong repo, so the house's parcels, merged count and newest merged PR come out wrong.
 
 ## Tests
 

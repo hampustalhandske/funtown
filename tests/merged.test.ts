@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { alive, errorLines, fakeClaude, houseAt, listed, listedBg, merged, postPage, projectsPath, realDir, sleep, start, townWhere, until } from "./helpers.ts";
+import { alive, errorLines, fakeClaude, houseAt, listed, listedBg, merged, pr, postPage, projectsPath, realDir, sleep, start, townWhere, until } from "./helpers.ts";
 import { FakeClaude } from "./fake-claude.ts";
 
-const GH_ARGS = ["pr", "list", "--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url"];
+const GH_ARGS = ["pr", "list", "--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url,title,number"];
 const HOUR = 60 * 60 * 1000;
 
 /** The local midnight that starts today, built the plain way: a date with no time of day. */
@@ -252,6 +252,8 @@ describe("a house's own merged count", () => {
     const s = await start({ fake, journal, stewardDir, prMs: 100, mergedMs: 100 });
     const t = await townWhere(s.url, (x) => houseAt(x, stewardDir)?.leads.length === 1 && houseAt(x, project)?.merged === 1);
     expect(houseAt(t, stewardDir)).not.toHaveProperty("merged");
+    expect(houseAt(t, stewardDir)).not.toHaveProperty("lastMerged");
+    expect(houseAt(t, project)).toHaveProperty("lastMerged.number", 1);
   });
 });
 
@@ -355,6 +357,150 @@ describe("a call that fails, or answers oddly", () => {
     await until(() => s.mergedLines().length === 1);
     await sleep(300);
     expect(s.mergedLines()).toHaveLength(1);
+  });
+});
+
+describe("a house's newest merged PR", () => {
+  /** The house at `cwd` once it has been read for merged PRs, from a server whose `gh` answers `list` there. */
+  async function read(list: object) {
+    const cwd = realDir();
+    const s = await serve({ cwds: [cwd], fake: fakeClaude().merged(cwd, list) });
+    return houseAt(await townWhere(s.url, (t) => houseAt(t, cwd)?.merged !== undefined), cwd)!;
+  }
+  const newest = new Date("2026-11-03T10:00:00Z");
+  const older = merged(1, "2026-11-01T10:00:00Z");
+
+  it("is_the_entry_with_the_latest_merge_time_wherever_gh_lists_it", async () => {
+    // Catches the first or last entry taken, or the highest number.
+    const house = await read([merged(9, "2026-11-02T10:00:00Z"), merged(4, newest), older]);
+    expect(house.lastMerged).toEqual({ number: 4, title: "PR 4", url: "https://github.com/example/repo/pull/4", at: newest.getTime() });
+  });
+
+  it("has_its_title_on_one_line_cut_at_200_characters", async () => {
+    // Catches a title that brings line ends or unseen characters to the page, and a cut inside a character.
+    const house = await read([{ ...merged(4, newest), title: ` a\n\tb\u202Ec ${"\u{1F600}".repeat(300)}` }]);
+    expect(house.lastMerged!.title).toBe(`a b c ${"\u{1F600}".repeat(193)}…`);
+  });
+
+  it.each([
+    ["no number", { number: undefined }],
+    ["a number that is not whole", { number: 4.5 }],
+    ["a number that is a string", { number: "4" }],
+    ["no title", { title: undefined }],
+    ["a title that is not a string", { title: 4 }],
+  ])("is_absent_when_the_newest_entry_has_%s_and_the_counts_stay", async (_name, over) => {
+    // Catches a half-filled record, an older PR shown as the newest, and counts that depend on the new fields.
+    const house = await read([older, { ...merged(4, newest), ...over }]);
+    expect(house).not.toHaveProperty("lastMerged");
+    expect(house.merged).toBe(2);
+  });
+
+  it("is_absent_when_no_pr_has_merged", async () => {
+    // Catches an empty record for a house with nothing merged.
+    expect(await read([])).not.toHaveProperty("lastMerged");
+  });
+
+  it("is_read_from_an_answer_of_several_megabytes", async () => {
+    // Catches long titles failing the call, which would cost the counts too.
+    const list = Array.from({ length: 1000 }, (_, i) => ({ ...merged(i + 1, newest), title: "x".repeat(3000) }));
+    expect((await read(list)).merged).toBe(1000);
+  });
+});
+
+describe("asking again when an open PR leaves the list", () => {
+  const before = merged(1, "2026-11-01T10:00:00Z");
+  const justMerged = merged(2, new Date());
+
+  /**
+   * A server whose one house has open PRs 2 and 3 and one merged PR, asking for merged PRs only every hour, once both
+   * have been read, or with `hang` only the open ones, the first merged call still hanging.
+   */
+  async function open(opts: { hang?: boolean; delayMs?: number; ghMs?: number } = {}) {
+    const cwd = realDir();
+    const fake = fakeClaude().prs(cwd, [pr(2), pr(3)]).merged(cwd, [before]);
+    if (opts.hang) fake.hangMerged();
+    const s = await serve({ cwds: [cwd], fake, mergedMs: HOUR, ghMs: opts.ghMs });
+    await townWhere(s.url, (t) => houseAt(t, cwd)?.parcels?.length === 2 && (opts.hang || houseAt(t, cwd)!.merged === 1));
+    await until(() => fake.mergedCalls().length === 1);
+    if (opts.delayMs) fake.delayMerged(opts.delayMs);
+    /** Takes PR `number` off the open list. */
+    const leave = (...left: number[]) => fake.prs(cwd, [pr(2), pr(3)].filter((p) => !left.includes(p.number)));
+    const calls = () => fake.mergedCalls().length;
+    const shown = () => townWhere(s.url, (t) => houseAt(t, cwd)?.lastMerged?.number === 2);
+    return { ...s, cwd, fake, leave, calls, shown };
+  }
+
+  it("moves_the_newest_merged_pr_and_the_stats_without_waiting_for_the_interval", async () => {
+    // Catches a merge that shows only at the next timed call.
+    const s = await open();
+    s.fake.merged(s.cwd, [before, justMerged]);
+    s.leave(2);
+    const t = await s.shown();
+    expect(t.stats.prs.total).toBe(2);
+    expect(houseAt(t, s.cwd)!.merged).toBe(2);
+    await sleep(500);
+    expect(s.calls()).toBe(2);
+  });
+
+  it("asks_as_soon_as_a_call_hanging_when_the_pr_left_has_ended", async () => {
+    // Catches the ask lost because a call was running.
+    const s = await open({ hang: true, ghMs: 1_500 });
+    s.fake.merged(s.cwd, [before, justMerged]).delayMerged(0);
+    s.leave(2);
+    await s.shown();
+    expect(s.calls()).toBe(2);
+  });
+
+  it("asks_again_after_a_call_that_started_before_the_pr_left_answers", async () => {
+    // Catches an older answer taken for the answer to the ask.
+    const s = await open({ delayMs: 1_500 });
+    s.leave(3); // starts a slow call, which answers with what gh held then
+    await until(() => s.calls() === 2);
+    s.fake.merged(s.cwd, [before, justMerged]).delayMerged(0);
+    s.leave(2, 3);
+    await s.shown();
+    expect(s.calls()).toBe(3);
+  });
+
+  it("keeps_asking_after_a_failed_ask_until_one_works", async () => {
+    // Catches a failure that leaves the house to the interval.
+    const s = await open();
+    s.fake.mergedFail(s.cwd, "HTTP 502");
+    s.leave(2);
+    await until(() => s.calls() >= 3);
+    s.fake.merged(s.cwd, [before, justMerged]);
+    await s.shown();
+  });
+
+  it("asks_once_more_when_the_answer_does_not_hold_the_pr_yet", async () => {
+    // Catches GitHub's late answer leaving the merge to the interval.
+    const s = await open({});
+    s.fake.delayMerged(300);
+    s.leave(2);
+    await until(() => s.calls() === 2);
+    s.fake.merged(s.cwd, [before, justMerged]);
+    await s.shown();
+    expect(s.calls()).toBe(3);
+  });
+
+  it("asks_no_more_than_twice_for_a_pr_closed_without_a_merge", async () => {
+    // Catches a house asked at every open read for a PR that will never be merged.
+    const s = await open();
+    s.leave(2);
+    await until(() => s.calls() === 3);
+    await sleep(600); // six open reads
+    expect(s.calls()).toBe(3);
+  });
+
+  it("does_not_ask_when_the_open_read_fails_or_no_pr_left", async () => {
+    // Catches a failed or odd open read taken for an empty list, and any change to the list taken for a merge.
+    const s = await open();
+    s.fake.prsFail(s.cwd, "HTTP 502");
+    await sleep(400);
+    s.fake.prs(s.cwd, [pr(2, { title: "renamed" }), pr(3), pr(4)]);
+    await townWhere(s.url, (t) => houseAt(t, s.cwd)?.parcels?.length === 3);
+    await sleep(300);
+    expect(s.calls()).toBe(1);
   });
 });
 

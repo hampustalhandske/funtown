@@ -306,6 +306,8 @@ export async function startServer(opts: {
       if (parcelsAt !== undefined) house.parcelsAt = parcelsAt;
       const merged = mergedPrs.count(house.cwd);
       if (merged !== undefined) house.merged = merged;
+      const lastMerged = mergedPrs.last(house.cwd);
+      if (lastMerged) house.lastMerged = lastMerged;
       if (prs) house.parcels = prs.map((pr) => ({ number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, checks: pr.checks, ...(pr.redAt === undefined ? {} : { redAt: pr.redAt }), review: steward?.review(pr) }));
     }
     return state;
@@ -400,6 +402,8 @@ export async function startServer(opts: {
         .then(
           (prs) => {
             if (closed || !prAsked.has(cwd)) return;
+            const open = new Set(prs.map((pr) => pr.number));
+            mergedPrs.openRead(cwd, (prLists.get(cwd) ?? []).map((pr) => pr.number).filter((n) => !open.has(n)));
             prLists.set(cwd, prs);
             prAt.set(cwd, Date.now());
             prFailing.delete(cwd);

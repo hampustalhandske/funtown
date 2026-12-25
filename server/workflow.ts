@@ -121,10 +121,10 @@ const NO_GITHUB = [
 /**
  * What `gh pr list` with `args` prints in the folder `cwd` (run as `gh`, never through a shell, for at most `ms`), or
  * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output, or that it timed out when it gave
- * none; `signal` kills gh, and the promise settles once it has exited.
+ * none, also when it prints more than `maxBytes` (default 1 MB); `signal` kills gh, and the promise settles once it has exited.
  */
-async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal, ms: number): Promise<string | undefined> {
-  const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: ms, killSignal: "SIGKILL", signal });
+async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal, ms: number, maxBytes = 1024 * 1024): Promise<string | undefined> {
+  const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: ms, killSignal: "SIGKILL", signal, maxBuffer: maxBytes });
   // Node rejects an aborted call at once, while gh is still being stopped.
   const exited = new Promise<void>((resolve) => call.child.once("close", () => resolve()));
   try {
@@ -139,21 +139,32 @@ async function ghList(gh: string, cwd: string, args: string[], signal: AbortSign
   }
 }
 
-/** A pull request the user merged: its link, which says which repo it is in, and when it merged (ms). */
-export type Merged = { url: string; mergedAt: number };
+/**
+ * A pull request the user merged: its link, which says which repo it is in, when it merged (ms), and its number and
+ * title as written, each absent when gh gives no whole number or no string.
+ */
+export type Merged = { url: string; mergedAt: number; number?: number; title?: string };
 
 /**
  * The PRs the user merged (`--author @me`, at most 1,000) in the repository in `cwd`, from `gh pr list --state merged`;
  * `[]` when gh says the folder has no GitHub repo. Rejects with gh's error output, or when its output isn't a list of
- * `{ mergedAt, url }` with a real date and a string; `signal` kills gh, and the promise settles once it has exited. gh may take `ms`.
+ * `{ mergedAt, url }` with a real date and a string; `signal` kills gh, and the promise settles once it has exited. gh may take `ms`
+ * and print 8 MB, room for 1,000 long titles.
  */
 export async function listMerged(gh: string, cwd: string, signal: AbortSignal, ms: number): Promise<Merged[]> {
-  const out = await ghList(gh, cwd, ["--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url"], signal, ms);
+  const args = ["--state", "merged", "--author", "@me", "--limit", "1000", "--json", "mergedAt,url,title,number"];
+  const out = await ghList(gh, cwd, args, signal, ms, 8 * 1024 * 1024);
   if (out === undefined) return [];
   const list: unknown = JSON.parse(out);
-  const read = (p: { mergedAt?: unknown; url?: unknown } | null): Merged | undefined => {
+  const read = (p: { mergedAt?: unknown; url?: unknown; number?: unknown; title?: unknown } | null): Merged | undefined => {
     const mergedAt = typeof p?.mergedAt === "string" ? Date.parse(p.mergedAt) : NaN;
-    return typeof p?.url === "string" && Number.isFinite(mergedAt) ? { url: p.url, mergedAt } : undefined;
+    if (typeof p?.url !== "string" || !Number.isFinite(mergedAt)) return undefined;
+    return {
+      url: p.url,
+      mergedAt,
+      ...(Number.isInteger(p.number) ? { number: p.number as number } : {}),
+      ...(typeof p.title === "string" ? { title: p.title } : {}),
+    };
   };
   const merged = Array.isArray(list) ? list.map(read) : [];
   if (!Array.isArray(list) || merged.includes(undefined)) throw new Error("gh pr list output is not a list of merged PRs");

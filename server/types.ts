@@ -129,6 +129,8 @@ export type Parcel = {
     letter?: string;
   };
 };
+/** A merged PR as a house shows it: its title on one line of at most 200 characters, `at` when it merged (ms). */
+export type LastMerged = { number: number; title: string; url: string; at: number };
 export type House = {
   project: string;
   /** The added project's folder, or the folder itself when no added project holds it (the steward's). */
@@ -156,6 +158,8 @@ export type House = {
   parcelsAt?: number;
   /** PRs merged in this house's repo, each counted once by link, from its last good read (a failed read keeps it); 0 when it has no GitHub repo; absent until the first read, and always absent on the steward's house. */
   merged?: number;
+  /** The merged PR with the latest merge time in that read; absent with no merged PR, before the first read, when gh gave no number or title for it, and on the steward's house. */
+  lastMerged?: LastMerged;
   /** True when the user added this folder in the app (it stays with no sessions). */
   added?: boolean;
   /** True once a session has been listed here since the server started. */
