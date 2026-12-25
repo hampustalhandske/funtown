@@ -66,6 +66,14 @@ describe("the press's words", () => {
     expect(none.band).toBeNull();
   });
 
+  test.each([
+    ["plan", { plan: { name: "stretch", specs: [{ name: "First" }], at: NOW } }],
+    ["next step", { next: { recipe: "Write the spec", at: NOW } }],
+  ])("a_house_with_a_%s_and_no_phase_has_no_no_file_line", (_, over) => {
+    // Catches the board saying there is no phase file of a file that holds one of these.
+    expect(texts(words(house(over)).left)).toEqual(["alpha"]);
+  });
+
   test("the_files_own_text_and_pr_titles_are_cut_at_200_characters", () => {
     const long = "x".repeat(300);
     const all = words(filed({ phase: long, summary: long, spec: long, parked: { newest: long } }, { parcels: [pr(1, { title: long })] }));

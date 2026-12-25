@@ -13,6 +13,7 @@ import { useKeptCards } from "./kept-cards.ts";
 import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
 import { ageWords, cutPhaseText, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
+import { nextWords, planWords } from "./plan-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { post, type Failure } from "./post.ts";
 import { useJump } from "./jump.ts";
@@ -426,6 +427,15 @@ function HouseCard({
   const fire = fireWord(glance);
   const { phase } = house;
   const old = phase !== undefined && isOldPhase(phase.at, now);
+  const plan = house.plan && planWords(house.plan, now);
+  const next = house.next && nextWords(house.next, now);
+  const planLine = plan && (
+    <span className={`plan-line${plan.inPlace ? "" : " quiet"}`}>
+      <b>{plan.name}</b> {plan.text}
+      {plan.state && <> · <span className="plan-state">{plan.state}</span></>}
+      {plan.tail}
+    </span>
+  );
   return (
     <section className={`house${loud ? " needs_you" : ""}`} aria-label={house.project} title={house.cwd}>
       <h2>
@@ -434,14 +444,17 @@ function HouseCard({
         {glance.fog && <span className="badge fog">{fogWords(house)}</span>}
         {phase && <span className={`badge phase${old ? " grey" : ""}`}>{phase.phase}</span>}
         {phase && old && <span className="badge grey">old: {oldDays(phase.at, now)} days</span>}
-        {!phase && !house.leads.some((lead) => lead.steward) && <span className="badge grey">no phase file</span>}
+        {!phase && !house.plan && !house.next && !house.leads.some((lead) => lead.steward) && <span className="badge grey">no phase file</span>}
         {phase && <span className="phase-age">written {ageWords(phase.at, now)}</span>}
         {phase?.tickets && givenCounts(phase.tickets).map(({ state, n }) => (
           <span key={state} className={`chip${state === "blocked" && n > 0 ? " red" : ""}`}>{n} {state}</span>
         ))}
-        {(phase?.summary || phase?.note) && <span className="phase-note">{cutPhaseText(phase.summary || phase.note!)}</span>}
+        {!plan?.inPlace && (phase?.summary || phase?.note) && <span className="phase-note">{cutPhaseText(phase.summary || phase.note!)}</span>}
+        {plan?.inPlace && planLine}
         {house.phase?.goal && <span className="phase-line">goal: {house.phase.goal}</span>}
-        {house.phase?.spec && <span className="phase-line">spec: {house.phase.spec}</span>}
+        {!plan?.inPlace && house.phase?.spec && <span className="phase-line">spec: {house.phase.spec}</span>}
+        {!plan?.inPlace && planLine}
+        {next && <span className={`phase-line next-line${next.old ? " old" : ""}`} title={house.next!.why}>{next.text}</span>}
       </h2>
       <ul>
         {house.leads.map((lead) => (

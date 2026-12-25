@@ -17,7 +17,7 @@ export type Row =
  */
 export type Words = { stops: string[]; band: string | null; left: Row[]; middle: Row[]; right: Row[] };
 
-/** What the left column says of a house with no phase file. */
+/** What the left column says of a house with no phase, plan or next step. */
 export const NO_FILE = "No phase file. Funtown shows what one says; any agent or workflow can write .claude/phase.json.";
 /** The most open PRs the right column names one by one. */
 const MAX_PRS = 6;
@@ -54,7 +54,10 @@ export function pressWords(house: House, now: number, stops: { label: string; st
     { kind: "merged", text: house.merged === undefined ? "merged: not read yet" : `${house.merged} merged` },
   ];
   const phase = house.phase;
-  if (!phase) return { stops: [], band: null, left: [{ kind: "project", text: house.project }, { kind: "no-file", text: NO_FILE }], middle: [], right };
+  if (!phase) {
+    const nothing: Row[] = house.plan || house.next ? [] : [{ kind: "no-file", text: NO_FILE }];
+    return { stops: [], band: null, left: [{ kind: "project", text: house.project }, ...nothing], middle: [], right };
+  }
 
   const step = phase.steps?.indexOf(phase.phase) ?? -1;
   const text = phase.summary || phase.note;
