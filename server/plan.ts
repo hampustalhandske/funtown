@@ -3,6 +3,12 @@
  * Pure: no clock, no files, no Node imports, because the page bundles it.
  */
 
+/** The most characters a recipe's label (and the recipe name `/runs` is given) may have. */
+export const MAX_LABEL = 60;
+
+/** A blank's name, as a recipe's prompt writes it between braces: the source of a pattern, lowercase letters, digits and hyphens, starting with a letter. */
+export const BLANK_NAME = "[a-z][a-z0-9-]*";
+
 /** Where one spec of a plan stands, in the project's own word: not written, spec written, building, PR open, merged, dropped. */
 export const SPEC_STATES = ["todo", "written", "building", "review", "merged", "dropped"] as const;
 export type SpecState = (typeof SPEC_STATES)[number];

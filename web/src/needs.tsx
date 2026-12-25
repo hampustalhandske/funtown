@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Town } from "../../server/types.ts";
+import type { Character, Town } from "../../server/types.ts";
 import { inApp } from "./app-query.ts";
 import { useKey } from "./keys.ts";
-import { alertsOf, characters, type Entry, type Heard, type Waiting } from "./urgency.ts";
+import { alertsOf, characters, isFinished, isLoud, type Entry, type Heard, type Waiting } from "./urgency.ts";
 
 const MUTE_KEY = "funtown-muted";
 const TOAST_MS = 8000;
@@ -46,9 +46,10 @@ export function waited(since: number, now: number): string {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
 
-/** What a lead whose turn ended at `since` says: "finished 5m ago", or "finished" with the time unknown. */
-export function finishedWords(since: number | undefined, now: number): string {
-  const age = waited(since ?? Infinity, now);
+/** What `c` says once it has finished its turn (see `isFinished`): "finished 5m ago", or "finished" with the time unknown; null for any other. */
+export function finishedWords(c: Character, terminalOnly: boolean, now: number): string | null {
+  if (!isFinished(c, terminalOnly)) return null;
+  const age = waited(c.since ?? Infinity, now);
   return age ? `finished ${age} ago` : "finished";
 }
 
@@ -155,7 +156,7 @@ function wordsOf(w: Entry): { title: string; body: string } {
 export function NeedsList({ waiting, onOpen }: { waiting: Entry[]; onOpen: (w: Entry) => void }) {
   const now = useNow(5000);
   if (waiting.length === 0) return null;
-  const loud = waiting.some((w) => w.tier < 4);
+  const loud = waiting.some(isLoud);
   const title = loud ? "Needs you" : "Waiting";
   return (
     <section className={`needs-list${loud ? "" : " calm"}`} aria-label={title}>
@@ -166,7 +167,7 @@ export function NeedsList({ waiting, onOpen }: { waiting: Entry[]; onOpen: (w: E
             <button type="button" onClick={() => onOpen(w)}>
               <span className="project">{w.project}</span> <span className="name">{w.kind === "pr" ? `#${w.number}` : w.name}</span>{" "}
               {w.kind === "character" && w.terminalOnly && <><span className="kind">terminal-only</span>{" "}</>}
-              <span className="need">{w.kind === "character" && w.need === "turn ended" && !w.terminalOnly ? "finished" : w.need}</span> <span className="waited">{waited(w.since, now)}</span>
+              <span className="need">{w.kind === "character" && w.finished ? "finished" : w.need}</span> <span className="waited">{waited(w.since, now)}</span>
             </button>
           </li>
         ))}

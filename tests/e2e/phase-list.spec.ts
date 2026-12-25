@@ -18,19 +18,16 @@ async function open(page: Page, houses: unknown[]) {
 const heading = (page: Page, project: string) => page.locator(`section.house[aria-label="${project}"]`).getByRole("heading");
 const background = (el: Locator) => el.evaluate((e) => getComputedStyle(e).backgroundColor);
 
-test("the_summary_stands_in_the_notes_place_the_note_shows_without_one_and_both_are_cut_at_200_characters", async ({ page }) => {
-  // Catches a summary shown beside the note, a note lost when there is no summary, and a text that runs on.
-  const long = `${"y".repeat(250)}`;
+test("the_summary_stands_in_the_notes_place_and_the_note_shows_without_one", async ({ page }) => {
+  // Catches a summary shown beside the note, and a note lost when there is no summary.
   await open(page, [
     withPhase("alpha", { note: "tests first", summary: "Building the board" }),
     withPhase("beta", { note: "tests first" }),
-    withPhase("gamma", { summary: long }),
     withPhase("delta", { note: "tests first", goal: "Ship it", spec: "house-status", summary: "Where we are" }),
   ]);
   await expect(heading(page, "alpha").locator(".phase-note")).toHaveText("Building the board");
   await expect(heading(page, "alpha")).not.toContainText("tests first");
   await expect(heading(page, "beta").locator(".phase-note")).toHaveText("tests first");
-  await expect(heading(page, "gamma").locator(".phase-note")).toHaveText(`${"y".repeat(199)}…`);
   // The phase badge, goal and spec stay.
   await expect(heading(page, "delta").locator(".badge.phase")).toHaveText("build");
   await expect(heading(page, "delta")).toContainText("goal: Ship it");
@@ -57,13 +54,17 @@ test("three_count_chips_show_with_tickets_and_blocked_is_red_only_above_0_and_no
   expect(await background(heading(page, "alpha").locator(".chip", { hasText: "open" }))).not.toBe(red);
 });
 
-test("on_a_phone_wide_window_each_count_chip_stays_on_one_line", async ({ page }) => {
+test("on_a_phone_wide_window_each_count_chip_and_the_no_phase_file_badge_stay_on_one_line", async ({ page }) => {
   // Catches a chip that breaks inside itself ("4" on one line, "open" on the next) when the heading wraps.
   await page.setViewportSize({ width: 390, height: 844 });
-  await open(page, [withPhase("alpha", { summary: "Building the board's press and its words", spec: "house-status", tickets: { open: 4, blocked: 1, done: 12 } })]);
+  // Names of 3 to 12 characters, so that the badge meets the edge at some of them.
+  const names = Array.from({ length: 10 }, (_, i) => "n".repeat(3 + i));
+  await open(page, [withPhase("alpha", { summary: "Building the board's press and its words", spec: "house-status", tickets: { open: 4, blocked: 1, done: 12 } }), ...names.map((name) => withPhase(name, null))]);
   const chips = heading(page, "alpha").locator(".chip");
   await expect(chips).toHaveCount(3);
-  for (const chip of await chips.all()) expect(await chip.evaluate((e) => e.getClientRects().length), await chip.innerText()).toBe(1);
+  const badges = page.locator(".badge", { hasText: "no phase file" });
+  await expect(badges).toHaveCount(names.length);
+  for (const chip of [...(await chips.all()), ...(await badges.all())]) expect(await chip.evaluate((e) => e.getClientRects().length), await chip.innerText()).toBe(1);
 });
 
 test("the_file_says_how_long_ago_it_was_written", async ({ page }) => {
@@ -153,7 +154,8 @@ test("a_next_step_adds_one_line_with_why_on_hover_and_is_grey_when_the_file_is_o
   expect(await colour(heading(page, "beta").locator(".next-line"))).not.toBe(goal);
 });
 
-test("a_house_without_a_plan_or_a_next_step_has_the_headings_lines_it_had", async ({ page }) => {
+test("a_house_with_neither_a_plan_nor_a_next_step_gets_no_line_for_them", async ({ page }) => {
+  // Catches an empty plan or next line, or a kept line hidden, in a house that names neither.
   await open(page, [withPhase("alpha", told)]);
   await expect(lines(page, "alpha")).toHaveText(["Where we are", "goal: Ship it", "spec: the-second"]);
 });

@@ -250,6 +250,8 @@ export async function startServer(opts: {
   const prFailing = new Set<string>();
   const usage = createUsage({ changed: () => broadcast() });
   const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
+  /** The plan and next step each house folder's own phase file names, by the folder, from the last poll. */
+  let plans = new Map<string, Pick<House, "plan" | "next">>();
   // cwd -> what its last logged phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
   /** Why a repo top's dot-git entry could not be read, by folder, so each reason is logged once until it changes. */
@@ -303,6 +305,7 @@ export async function startServer(opts: {
         if (lead.id === stewardId) lead.steward = true;
         if (isTerminalOnly(lead.id)) lead.terminalOnly = true;
       }
+      Object.assign(house, plans.get(house.cwd));
       const prs = prLists.get(house.cwd);
       const parcelsAt = prAt.get(house.cwd);
       if (parcelsAt !== undefined) house.parcelsAt = parcelsAt;
@@ -463,7 +466,7 @@ export async function startServer(opts: {
       const listed = town.cwds();
       const cwds = houseCwds();
       const phases = new Map<string, PhaseFile>();
-      const plans = new Map<string, Pick<House, "plan" | "next">>();
+      const named = new Map<string, Pick<House, "plan" | "next">>();
       const read = new Set<string>();
       for (const cwd of cwds) {
         const tops = [...listed.values()].filter((s) => houseOf(s, projects) === cwd).map((s) => repoTop(s, cwd));
@@ -472,7 +475,7 @@ export async function startServer(opts: {
           read.add(candidate);
           const { phase, plan, next } = readPhaseFile(candidate);
           // A plan and a next step come from the house folder's own file and no other.
-          if (candidate === cwd) plans.set(cwd, { ...(plan ? { plan } : {}), ...(next ? { next } : {}) });
+          if (candidate === cwd) named.set(cwd, { ...(plan ? { plan } : {}), ...(next ? { next } : {}) });
           if (phase && (!newest || phase.at > newest.at)) newest = phase;
         }
         if (newest) phases.set(cwd, newest);
@@ -485,7 +488,7 @@ export async function startServer(opts: {
       for (const cwd of phaseFailed.keys()) if (!read.has(cwd)) phaseFailed.delete(cwd);
       for (const cwd of gitFailed.keys()) if (!read.has(cwd)) gitFailed.delete(cwd);
       town.setPhases(phases);
-      town.setPlans(plans);
+      plans = named;
       town.setLeadPhases(own);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);

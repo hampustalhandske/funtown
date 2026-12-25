@@ -795,3 +795,37 @@ test("a_card_arriving_with_the_keyboard_in_the_terminal_shows_no_enter_cap_and_n
   await expect(brief.locator(".go kbd")).toHaveCount(0);
   await expect(line(brief)).toHaveText("");
 });
+
+test("no_key_cap_shows_while_a_text_box_has_the_keyboard", async ({ page }) => {
+  // Catches a cap that promises a key which would type into the box.
+  await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]));
+  const brief = await armedCard(page);
+  const caps = brief.locator("kbd");
+  await expect(caps).toHaveText(["1", "2", "3", "Enter", "D"]);
+  await brief.getByRole("textbox", { name: `Other: ${MEDIUM.question}` }).focus();
+  await expect(caps).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(caps).toHaveText(["1", "2", "3", "D"]); // Enter's waits for the card's second again
+});
+
+test("no_key_cap_shows_while_what_is_typed_is_kept_for_a_starting_lead", async ({ page }) => {
+  // Catches a Send button that shows Enter while Enter goes to the new lead.
+  const { answers } = await open(page, ledger([asker()], [asks([MEDIUM], ["medium"], [0])]));
+  let refuse = () => {};
+  const refused = new Promise<void>((resolve) => (refuse = resolve));
+  await page.route("**/sessions", async (r) => {
+    await refused;
+    await r.fulfill({ status: 500, contentType: "text/plain", body: "no trust" });
+  });
+  const brief = await armedCard(page);
+  const caps = brief.locator("kbd");
+  await page.locator("section.house").first().getByRole("button", { name: "New session" }).click();
+  await expect(caps).toHaveCount(0);
+  await page.keyboard.press("2");
+  await page.keyboard.press("Enter");
+  await expect(brief.getByRole("radio", { name: "Keep both" })).toBeChecked();
+  await expect(sending(brief)).toHaveCount(0);
+  refuse();
+  await expect(caps).toHaveText(["1", "2", "3", "Enter", "D"]);
+  expect(answers).toEqual([]);
+});

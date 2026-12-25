@@ -126,7 +126,8 @@ describe("the phase file's plan and next step", () => {
     s.phaseFile("not json");
     await until(() => s.phaseLines().length === 1);
     await sleep(500);
-    expect(s.phaseLines()).toHaveLength(1);
+    // The line names nothing by the file's own text.
+    expect(s.phaseLines().map((l) => l.message)).toEqual([`${s.cwd}: Error: the file is not JSON`]);
     expect(houseAt(await townWhere(s.url, () => true), s.cwd)).not.toHaveProperty("plan");
   });
 });

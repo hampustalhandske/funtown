@@ -279,16 +279,29 @@ it("a_session_whose_panel_was_opened_by_hand_before_its_201_gets_no_ready_note",
   expect(p.step()).toMatchObject({ starts: [], opens: undefined, notes: [] });
 });
 
-it.each([["in the order of the clicks", "aa", "bb"], ["in the other order", "bb", "aa"]])("two_starts_listed_%s_open_the_first_listed_and_note_the_other", (_order, first, second) => {
+it.each([["in the order of the clicks", "aa", "bb"], ["in the other order", "bb", "aa"]])("two_starts_listed_%s_open_the_latest_and_note_the_earlier", (_order, first, second) => {
+  // Catches the earlier lead opening before a key is typed, and taking the sentence meant for the latest.
   const p = aPage();
   const [a, b] = [p.click(), p.click()];
   p.created(b, "bb");
   p.created(a, "aa");
   p.list(first);
-  expect(p.words()).toEqual([first === "aa" ? KEEPING : STARTING]);
+  expect(p.words()).toEqual(first === "aa" ? [READY, KEEPING] : [STARTING]);
+  if (first === "aa") expect(p.type("for b")).toBe("for b");
   p.list(first, second);
-  expect(p.step().notes).toMatchObject([{ kind: "ready", opens: { lead: `session-${second}` } }]);
-  expect(p.opened).toEqual([{ lead: `session-${first}`, terminal: true, typed: first === "bb" ? [] : undefined }]);
+  expect(p.step().notes).toMatchObject([{ kind: "ready", opens: { lead: "session-aa" } }]);
+  expect(p.opened).toEqual([{ lead: "session-bb", terminal: true, typed: first === "aa" ? [..."for b"] : [] }]);
+});
+
+it("an_earlier_lead_opens_by_itself_once_nothing_is_kept_for_the_latest", () => {
+  const p = aPage();
+  const [a, b] = [p.click(), p.click()];
+  p.created(b, "bb");
+  p.created(a, "aa");
+  p.esc();
+  p.list("aa");
+  expect(p.words()).toEqual([STARTING]);
+  expect(p.opened).toEqual([{ lead: "session-aa", terminal: true }]);
 });
 
 it("two_starts_listed_in_one_state_open_the_one_started_last", () => {

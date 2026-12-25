@@ -1,6 +1,6 @@
 /** The words of the plain list's two lines about a house's plan and next step. Pure: the page's clock is passed in. */
 import { oneLine } from "../../server/one-line.ts";
-import { currentSpec, type Next, type Plan, type SpecState } from "../../server/plan.ts";
+import { currentSpec, MAX_LABEL, planDone, type Next, type Plan, type SpecState } from "../../server/plan.ts";
 import { isOldPhase, oldDays } from "./phase-words.ts";
 
 const STATE_WORDS: Record<SpecState, string> = {
@@ -23,9 +23,9 @@ export type PlanWords = { name: string; text: string; state?: string; tail: stri
 export function planWords(plan: Plan, now: number): PlanWords {
   const { name, specs } = plan;
   const old = isOldPhase(plan.at, now);
-  const current = currentSpec(plan);
-  const line = { name, tail: old ? ` · old: ${oldDays(plan.at, now)} days` : "", inPlace: !old && current !== undefined };
-  if (current === undefined) {
+  const done = planDone(plan);
+  const line = { name, tail: old ? ` · old: ${oldDays(plan.at, now)} days` : "", inPlace: !old && !done };
+  if (done) {
     const ended = (["merged", "dropped"] as const).flatMap((state) => {
       const n = specs.filter((s) => s.state === state).length;
       return n ? [`${n} ${state}`] : [];
@@ -33,12 +33,13 @@ export function planWords(plan: Plan, now: number): PlanWords {
     return { ...line, text: `· done: ${ended.join(", ")}` };
   }
   if (specs.every((s) => s.state === undefined)) return { ...line, text: `· ${specs.length} ${specs.length === 1 ? "spec" : "specs"} · states unknown` };
+  const current = currentSpec(plan)!;
   const spec = specs[current]!;
   return { ...line, text: `spec ${current + 1} of ${specs.length} · ${spec.name}`, state: spec.state ? STATE_WORDS[spec.state] : "state unknown" };
 }
 
 /** The next line of `next` at `now`: the label, the values in the file's order and the refused blanks; `old` as the file is. */
 export function nextWords(next: Next, now: number): { text: string; old: boolean } {
-  const parts = [oneLine(next.recipe, 60), ...Object.values(next.blanks ?? {}), ...(next.refused ?? []).map((blank) => `${blank} left for you`)];
+  const parts = [oneLine(next.recipe, MAX_LABEL), ...Object.values(next.blanks ?? {}), ...(next.refused ?? []).map((blank) => `${blank} left for you`)];
   return { text: `next: ${parts.join(" · ")}`, old: isOldPhase(next.at, now) };
 }

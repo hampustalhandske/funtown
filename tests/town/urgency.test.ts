@@ -129,6 +129,15 @@ describe("urgencyList", () => {
     expect(ids(queen(needs("stuck", 1, { reason: "loop" })))).toEqual(["q"]);
   });
 
+  test("only_a_lead_whose_turn_has_ended_is_a_finished_entry_and_one_left_to_its_terminal_is_not", async () => {
+    // Catches a list that says "finished" by the entry's words, which would go quiet when they change.
+    const list = urgencyList(town([house("alpha", [
+      lead("rest", needs("turn ended", 1)), lead("ask", needs("question", 2)), lead("limit", needs("stuck", 3, { reason: "rate limit" })),
+      lead("marked", { terminalOnly: true, ...needs("turn ended", 4) }),
+    ])]), NOW);
+    expect(characterEntries(list).filter((w) => w.finished).map((w) => w.id)).toEqual(["rest"]);
+  });
+
   describe("a_terminal_only_session", () => {
     const marked = (id: string, over: Partial<Lead> = {}, subagents: Character[] = []) => lead(id, { terminalOnly: true, ...over }, subagents);
     /** Every need of a marked session, a subagent's ask too, with a rate limit and a resting lead beside it, a waiting PR and a loud ask. */

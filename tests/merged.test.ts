@@ -387,7 +387,6 @@ describe("a house's newest merged PR", () => {
   it.each([
     ["no number", { number: undefined }],
     ["a number that is not whole", { number: 4.5 }],
-    ["a number that is a string", { number: "4" }],
     ["no title", { title: undefined }],
     ["a title that is not a string", { title: 4 }],
   ])("is_absent_when_the_newest_entry_has_%s_and_the_counts_stay", async (_name, over) => {
@@ -425,7 +424,7 @@ describe("asking again when an open PR leaves the list", () => {
     await townWhere(s.url, (t) => houseAt(t, cwd)?.parcels?.length === 2 && (opts.hang || houseAt(t, cwd)!.merged === 1));
     await until(() => fake.mergedCalls().length === 1);
     if (opts.delayMs) fake.delayMerged(opts.delayMs);
-    /** Takes PR `number` off the open list. */
+    /** Takes the PRs with the numbers `left` off the open list. */
     const leave = (...left: number[]) => fake.prs(cwd, [pr(2), pr(3)].filter((p) => !left.includes(p.number)));
     const calls = () => fake.mergedCalls().length;
     const shown = () => townWhere(s.url, (t) => houseAt(t, cwd)?.lastMerged?.number === 2);

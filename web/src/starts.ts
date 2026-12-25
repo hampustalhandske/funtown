@@ -108,8 +108,8 @@ export function startsStep(before: Start[], town: Listing | null, page: Page, no
     const lead = leads.find((l) => l.shortId === created(s)?.id);
     return lead && { lead: lead.id, terminal: s.kind !== "run" };
   };
-  // What was typed for the latest start must not go on in an earlier one's terminal, so then no other opens.
-  const typedFor = starts.find((s) => s.kept?.length);
+  // What is typed for the latest start must not go to an earlier one's terminal, so while it keeps keys no other opens.
+  const typedFor = starts.find((s) => s.kept);
   // Of the sessions first known now only one can open: the one started last.
   const opening = starts.findLast((s) => !s.noted && openingOf(s) && !movedOn(s, page) && (!typedFor || s === typedFor));
   const left: Start[] = [];

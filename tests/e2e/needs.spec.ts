@@ -288,9 +288,8 @@ test("a_terminal_only_ask_is_a_grey_row_that_says_terminal_only_with_its_need_an
   await expect(row).toContainText("waiting in its terminal: question");
   await expect(page.getByRole("button", { name: /^lead-2, terminal, / })).toBeVisible();
   // Only the loud ask's house and row are marked as needing me.
-  const section = (project: string) => page.locator(`section.house[aria-label="${project}"]`);
-  await expect(section("alpha")).not.toHaveClass(/needs_you/);
-  await expect(section("beta")).toHaveClass(/needs_you/);
+  await expect(section(page, "alpha")).not.toHaveClass(/needs_you/);
+  await expect(section(page, "beta")).toHaveClass(/needs_you/);
   await expect(row).not.toHaveClass(/needs_you/);
   // Only the loud ask chimed and toasted.
   await expect(page.getByRole("status").getByText("lead-2 needs you")).toBeVisible();
@@ -308,8 +307,8 @@ test("a_terminal_only_ask_is_a_grey_row_that_says_terminal_only_with_its_need_an
   // Stuck is as loud as any.
   stream.send(town([house("alpha", [asking({ needs: "stuck", reason: "loop" })])]));
   await expect(panel(page, "lead-1")).toContainText("waiting for you: stuck");
-  await expect(section("alpha")).toHaveClass(/needs_you/);
-  await expect(section("alpha").locator(".character").filter({ hasText: "lead-1" })).toHaveClass(/needs_you/);
+  await expect(section(page, "alpha")).toHaveClass(/needs_you/);
+  await expect(section(page, "alpha").locator(".character").filter({ hasText: "lead-1" })).toHaveClass(/needs_you/);
 
   // The town's hidden list adds the word after the role and keeps the need.
   stream.send(town([house("alpha", [asking()])]));

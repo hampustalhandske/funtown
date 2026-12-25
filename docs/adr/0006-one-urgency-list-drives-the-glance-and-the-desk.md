@@ -19,3 +19,6 @@ loud.
 - A session the user marks terminal-only is the one exception to "asks first": its asks are quiet, in tier
   4, because the user answers them in its own terminal. When it is stuck it stays in tier 2, since its
   terminal doesn't call the user.
+- The Queen's own session is the one exception to "a lead that only finished a turn is last in the list": while her
+  turn has only ended she has no entry, because she needs nothing from the user and Space should not go to her. When
+  she asks or is stuck she is listed as any lead.

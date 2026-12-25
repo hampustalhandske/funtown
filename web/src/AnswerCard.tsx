@@ -264,7 +264,8 @@ export function SentNote({ terminal, onDone }: { terminal?: Terminal; onDone: ()
 
 /**
  * One held ask as its decision brief: who asks and how heavy it is, the ask, its options as tiles, the Queen's slot
- * (when her word is on) and the foot, whose Send button answers it. `onLetter` opens the asker's newest letter and
+ * (when her word is on) and the foot, whose Send button answers it. The keycaps show only while the card gets the keys: no
+ * typing place has the keyboard and nothing typed is kept for a starting lead (`keeping`). `onLetter` opens the asker's newest letter and
  * `steward` is the Queen's listed session. With `keys` (the only card in an open pane) it also takes Enter, 1 to 4, Q
  * and D, and a key that won't act says why on the key line; when it comes to be that card while a text box in the pane has
  * the keyboard, the line says that Esc gives the card its keys.
@@ -277,8 +278,8 @@ export function SentNote({ terminal, onDone }: { terminal?: Terminal; onDone: ()
  * card's. When the close cancelled the window of an answer, or the reply was a 404, the foot is yellow and says that the
  * answer was not sent.
  */
-export function AnswerCard({ card, facts, closed, keys = false, steward, onLetter, onSent, onNext, onClose }: {
-  card: Card; facts: Facts; closed?: Closed; keys?: boolean; steward?: Lead; onLetter?: () => void; onSent?: (card: Card) => void; onNext?: () => void; onClose?: () => void;
+export function AnswerCard({ card, facts, closed, keys = false, keeping = false, steward, onLetter, onSent, onNext, onClose }: {
+  card: Card; facts: Facts; closed?: Closed; keys?: boolean; keeping?: boolean; steward?: Lead; onLetter?: () => void; onSent?: (card: Card) => void; onNext?: () => void; onClose?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -455,14 +456,15 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
   useKey("3", numberKey(2), numbered);
   useKey("4", numberKey(3), numbered);
   useKey("d", () => setRaw((shown) => !shown), keys);
-  // The cap promises a send, and in a text box or the terminal Enter is typing.
+  // A cap promises that the card takes the key; one typed in a text box or the terminal, or kept for a starting lead, never reaches it.
   const typing = useTyping();
-  const enterCap = armed && !typing && <kbd aria-hidden="true">Enter</kbd>;
+  const caps = !typing && !keeping;
+  const enterCap = armed && caps && <kbd aria-hidden="true">Enter</kbd>;
   /** The options her ready word picked, per question: marked on the tiles, never chosen. */
   const queensPick = card.word?.state === "ready" ? card.word.picks : undefined;
   /** The Queen's slot, when her word is on for this card. */
   const slot = card.word && (!done || card.word.state === "ready") && (
-    <QueenSlot word={card.word} asking={asking !== null} steward={steward} error={wordError} posting={posting} cap={askArmed} onAsk={() => void ask()} />
+    <QueenSlot word={card.word} asking={asking !== null} steward={steward} error={wordError} posting={posting} cap={askArmed && caps} onAsk={() => void ask()} />
   );
   /** Enter in an "Other" box: leaves the box (which starts the card's second again) with the text kept, and says what comes next; on a closed card nothing, so the next Space stays in the box. */
   function typedEnter(e: KeyboardEvent<HTMLInputElement>) {
@@ -520,7 +522,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
           {unsent && <p className="unsent" role="status">{unsent}</p>}
           <p className="closed-next">
             {byMark ? "Nothing to do here." : "Nothing to do."}
-            {onNext && <button type="button" onClick={onNext}>Next ask <kbd aria-hidden="true">Space</kbd></button>}
+            {onNext && <button type="button" onClick={onNext}>Next ask{caps && <> <kbd aria-hidden="true">Space</kbd></>}</button>}
             {onClose && <button type="button" onClick={onClose}>Close <kbd aria-hidden="true">Esc</kbd></button>}
           </p>
         </>
@@ -592,7 +594,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
                   {q.question} <small>· {[topicOf(q.header), SEVERITY[card.questions?.[i]?.level ?? "unstated"].word].filter(Boolean).join(" · ")}</small>
                 </legend>
               )}
-              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} queen={queensPick?.[i]} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && (questions.length === 1 || i === current)} off={done} onToggle={(label) => toggle(i, label)} />
+              <Tiles options={q.options ?? []} pick={card.questions?.[i]?.pick ?? null} queen={queensPick?.[i]} chosen={chosen[i]} multi={!!q.multiSelect} cut={cut} numbered={numbered && caps && (questions.length === 1 || i === current)} off={done} onToggle={(label) => toggle(i, label)} />
               <label className="tile other">
                 Other
                 <input type="text" aria-label={`Other: ${q.question}`} placeholder="your own answer" value={typed[i]} readOnly={done} onFocus={() => setCurrent(i)} onKeyDown={typedEnter} onChange={(e) => { keyLine.clear(); setTyped(typed.map((t, j) => (j === i ? e.target.value : t))); }} />
@@ -608,7 +610,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
           ) : (
             <Clamp as="p" className="plantop" lines={cut}>{plan}</Clamp>
           )}
-          <Tiles options={PLAN_OPTIONS} pick={0} queen={queensPick?.[0]} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered} off={done} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
+          <Tiles options={PLAN_OPTIONS} pick={0} queen={queensPick?.[0]} chosen={[approve ? "Approve" : "Keep planning"]} multi={false} numbered={numbered && caps} off={done} onToggle={(label) => { keyLine.clear(); setApprove(label === "Approve"); }} />
           {!approve && <textarea className="note" aria-label="Note to the agent" placeholder="Your note to the agent (optional)" rows={2} readOnly={done} value={note} onChange={(e) => setNote(e.target.value)} />}
         </>
       )}
@@ -617,7 +619,7 @@ export function AnswerCard({ card, facts, closed, keys = false, steward, onLette
       <div className="tail">
         <button type="button" aria-expanded={raw} onClick={() => setRaw(!raw)}>
           {raw ? "Hide raw detail" : "Raw detail"}
-          {keys && <kbd aria-hidden="true">D</kbd>}
+          {keys && caps && <kbd aria-hidden="true">D</kbd>}
         </button>
         {!heavy && asker.step && <span>Last step: {asker.step}</span>}
         {asker.letter !== undefined && onLetter && <button type="button" onClick={onLetter}>Newest letter</button>}

@@ -67,6 +67,10 @@ describe("a phase file's plan", () => {
     expect(dropped).toEqual(["spec 2's slug"]);
   });
 
+  it("a_slug_of_64_characters_is_kept", () => {
+    expect(withSpecs(spec({ slug: "s".repeat(64) }))).toMatchObject({ plan: { specs: [{ slug: "s".repeat(64) }] }, dropped: [] });
+  });
+
   it("eight_bad_slugs_are_each_named_by_place", () => {
     expect(withSpecs(...times(8, () => spec({ slug: "a/b" }))).dropped).toEqual(times(8, (i) => `spec ${i + 1}'s slug`));
   });
@@ -132,6 +136,7 @@ describe("a phase file's next step", () => {
     ["spaces around it", "  Write the spec  ", "Write the spec", "Write the spec"],
     ["a line end", "Write\nthe spec", "Write\nthe spec", "Write the spec"],
     ["a text-direction mark", "Write \u202Ethe spec", "Write \u202Ethe spec", "Write the spec"],
+    ["60 characters", "r".repeat(60), "r".repeat(60), "r".repeat(60)],
     ["a joined emoji", "Ship \u{1F469}\u200D\u{1F4BB}", "Ship \u{1F469}\u200D\u{1F4BB}", "Ship \u{1F469} \u{1F4BB}"],
   ])("a_label_with_%s_is_kept_as_the_recipes_file_holds_it_and_shows_on_one_line", (_what, recipe, kept, shown) => {
     expect(withNext({ recipe })).toEqual({ phase: "Spec", next: { recipe: kept, at: AT }, dropped: [] });
@@ -143,6 +148,10 @@ describe("a phase file's next step", () => {
     ["that is a number", 5],
   ])("a_why_%s_is_dropped_alone", (_what, why) => {
     expect(withNext({ recipe: "R", why })).toEqual({ phase: "Spec", next: step(), dropped: ["next's why"] });
+  });
+
+  it("a_why_of_160_characters_is_kept", () => {
+    expect(withNext({ recipe: "R", why: "w".repeat(160) })).toEqual({ phase: "Spec", next: step({ why: "w".repeat(160) }), dropped: [] });
   });
 
   it("a_why_on_two_lines_becomes_one", () => {
@@ -179,8 +188,11 @@ describe("a phase file's next step", () => {
     expect(dropped).toEqual(["blank d", "blank b", "blank c", "blank a"]);
   });
 
-  it("a_value_with_a_dot_an_underscore_and_a_hyphen_is_kept", () => {
-    expect(withBlanks({ spec: "a.b_c-1" }).next).toEqual(step({ blanks: { spec: "a.b_c-1" } }));
+  it.each([
+    ["with a dot, an underscore and a hyphen", "a.b_c-1"],
+    ["of 64 characters", "v".repeat(64)],
+  ])("a_value_%s_is_kept", (_what, value) => {
+    expect(withBlanks({ spec: value })).toEqual({ next: step({ blanks: { spec: value } }), dropped: [] });
   });
 
   it("a_blank_named_house_is_ignored_and_no_dropped_part", () => {

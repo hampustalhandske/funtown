@@ -13,7 +13,7 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { WhatNext } from "../WhatNext.tsx";
 import { finishedWords, NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { post } from "../post.ts";
-import { isFinished, needOf, type Entry } from "../urgency.ts";
+import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
 import { useLeads, useSeats, useShown } from "./room-memory.ts";
 import { placeWords } from "./lead-places.ts";
@@ -46,10 +46,8 @@ const STATION_WORDS: Record<Station, string> = {
 };
 
 /** A character's stage in words: working, done, finished and how long ago, stuck with its reason, or what it needs from you. */
-function stageWords(c: Character, terminalOnly: boolean, now: number): string {
-  if (isFinished(c, terminalOnly)) return finishedWords(c.since, now);
-  return c.stage !== "needs_you" ? c.stage : c.needs === "stuck" ? needOf(c) : `needs you: ${needOf(c)}`;
-}
+const stageWords = (c: Character, terminalOnly: boolean, now: number): string =>
+  finishedWords(c, terminalOnly, now) ?? (c.stage !== "needs_you" ? c.stage : c.needs === "stuck" ? needOf(c) : `needs you: ${needOf(c)}`);
 
 /** The work view's link to the house in `cwd`. */
 const workLink = (cwd: string) => `/work.html#${encodeURIComponent(cwd)}`;
@@ -380,7 +378,7 @@ export function TownPage() {
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
       {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
-      {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
+      {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       <Toasts
         toasts={toasts}
         onOpen={(w) => {

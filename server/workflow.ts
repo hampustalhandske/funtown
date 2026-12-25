@@ -1,8 +1,7 @@
 import { execFileAsync } from "./agents.ts";
 import { isObject } from "./json.ts";
 import { oneLine } from "./one-line.ts";
-import { isShortValue, SPEC_STATES, type Next, type Plan, type SpecState } from "./plan.ts";
-import { MAX_LABEL } from "./recipes.ts";
+import { BLANK_NAME, isShortValue, MAX_LABEL, SPEC_STATES, type Next, type Plan, type SpecState } from "./plan.ts";
 import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 
 /** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
@@ -73,13 +72,14 @@ function readTickets(raw: unknown): PhaseFile["tickets"] {
 /** The most characters a plan's name, and the most specs, a phase file's `plan` may have. */
 const MAX_PLAN_NAME = 60;
 const MAX_SPECS = 24;
-/** Where every other text kept from a phase file is cut: a spec's name and the phase's texts, steps and tags. */
+/** Where a spec's name and the phase's texts, steps and tags are cut. */
 const MAX_TEXT = 200;
 /** The most characters a next step's `why`, and the most blanks, may have. */
 const MAX_WHY = 160;
 const MAX_BLANKS = 8;
-/** A blank's name, as a recipe's prompt writes it between braces. */
-const BLANK_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+/** The most characters of a blank's name. */
+const MAX_BLANK_NAME = 64;
+const WHOLE_BLANK_NAME = new RegExp(`^${BLANK_NAME}$`);
 
 /** Whether `value` is one of the six words for a spec's state. */
 const isSpecState = (value: unknown): value is SpecState => (SPEC_STATES as readonly unknown[]).includes(value);
@@ -138,7 +138,7 @@ function readNext(raw: unknown, at: number, dropped: string[]): Next | undefined
   for (const [name, value] of Object.entries(blanks)) {
     if (name === "house") continue;
     // `__proto__` is no blank name, so setting `kept[name]` only ever makes a key of its own.
-    if (!BLANK_NAME.test(name)) dropped.push("a blank with a bad name");
+    if (name.length > MAX_BLANK_NAME || !WHOLE_BLANK_NAME.test(name)) dropped.push("a blank with a bad name");
     else if (isShortValue(value)) kept[name] = value;
     else {
       refused.push(name);
@@ -156,7 +156,13 @@ function readNext(raw: unknown, at: number, dropped: string[]): Next | undefined
  * text from the file than a blank's name. Throws when the text isn't a JSON object.
  */
 export function parsePhase(text: string, at: number): { phase?: PhaseFile; plan?: Plan; next?: Next; dropped: string[] } {
-  const raw: unknown = JSON.parse(text);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    // The parser's own error quotes the file, and the log names nothing by the file's text.
+    throw new Error("the file is not JSON");
+  }
   if (!isObject(raw)) throw new Error("the file is not a JSON object");
   const dropped: string[] = [];
   const phase = readPhase(raw, at);
@@ -224,8 +230,8 @@ const NO_GITHUB = [
 
 /**
  * What `gh pr list` with `args` prints in the folder `cwd` (run as `gh`, never through a shell, for at most `ms`), or
- * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output, or that it timed out when it gave
- * none, also when it prints more than `maxBytes` (default 1 MB); `signal` kills gh, and the promise settles once it has exited.
+ * undefined when gh says the folder has no GitHub repo. Rejects with gh's error output, else with that it timed out, or
+ * printed more than `maxBytes` (default 1 MB); `signal` kills gh, and the promise settles once it has exited.
  */
 async function ghList(gh: string, cwd: string, args: string[], signal: AbortSignal, ms: number, maxBytes = 1024 * 1024): Promise<string | undefined> {
   const call = execFileAsync(gh, ["pr", "list", ...args], { cwd, timeout: ms, killSignal: "SIGKILL", signal, maxBuffer: maxBytes });
