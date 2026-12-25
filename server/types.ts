@@ -1,3 +1,5 @@
+import type { Next, Plan } from "./plan.ts";
+
 /** Where a subagent works in the house's room: the five stations a phase file's `stations` map may name. */
 export const STATIONS = ["bench", "test-bench", "bookshelf", "inspection", "planning"] as const;
 export type Station = (typeof STATIONS)[number];
@@ -152,6 +154,10 @@ export type House = {
     /** When the shown file was last written (ms). */
     at: number;
   };
+  /** The plan the house folder's own phase file names; absent when it names none. */
+  plan?: Plan;
+  /** The next step that same file names; absent when it names none. */
+  next?: Next;
   /** Open PRs, newest number first; absent until the first gh list succeeds. `[]` for a folder with no GitHub repo. */
   parcels?: Parcel[];
   /** When its PR list last worked, or gh said there is no GitHub repo here (server clock, ms); absent until the first, and always absent on the steward's house, which is never polled. */

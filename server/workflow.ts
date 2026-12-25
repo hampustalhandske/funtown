@@ -1,4 +1,8 @@
 import { execFileAsync } from "./agents.ts";
+import { isObject } from "./json.ts";
+import { oneLine } from "./one-line.ts";
+import { isShortValue, SPEC_STATES, type Next, type Plan, type SpecState } from "./plan.ts";
+import { MAX_LABEL } from "./recipes.ts";
 import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 
 /** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
@@ -6,7 +10,7 @@ export type PhaseFile = NonNullable<House["phase"]> & { tags: Map<string, string
 
 /** `phase` as a house or a lead shows it: without the tags and stations. */
 export function shownPhase(phase: PhaseFile): NonNullable<House["phase"]> {
-  // parsePhase never sets a field to undefined, so every field but the tags and stations is shown as read.
+  // readPhase never sets a field to undefined, so every field but the tags and stations is shown as read.
   const { tags, stations, ...shown } = phase;
   void tags;
   void stations;
@@ -66,17 +70,112 @@ function readTickets(raw: unknown): PhaseFile["tickets"] {
   return Object.keys(counts).length > 0 ? counts : undefined;
 }
 
+/** The most characters a plan's name, and the most specs, a phase file's `plan` may have. */
+const MAX_PLAN_NAME = 60;
+const MAX_SPECS = 24;
+/** Where a spec's name is cut. */
+const MAX_SPEC_NAME = 200;
+/** The most characters a next step's `why`, and the most blanks, may have. */
+const MAX_WHY = 160;
+const MAX_BLANKS = 8;
+/** A blank's name, as a recipe's prompt writes it between braces. */
+const BLANK_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+
+/** Whether `value` is one of the six words for a spec's state. */
+const isSpecState = (value: unknown): value is SpecState => (SPEC_STATES as readonly unknown[]).includes(value);
+
+/** `value` on one line, "" when it isn't a string. */
+const lineOf = (value: unknown): string => (typeof value === "string" ? oneLine(value, Infinity) : "");
+
 /**
- * The phase file's `text`, last written at `at` (ms): its phase, its note when that is a string, its `steps` when that is a
- * list of at most 24 strings, its `goal`, `spec` and `summary` when each is a string, its `tickets` counts that are whole
+ * The plan in a phase file's `plan`, its parts that broke a rule added to `dropped`. A plan with an entry that has no name
+ * goes whole: without that entry its count, its current spec and whether it is done would be wrong.
+ */
+function readPlan(raw: unknown, at: number, dropped: string[]): Plan | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { name, specs } = isObject(raw) ? raw : {};
+  const title = lineOf(name);
+  const named = title !== "" && Array.from(title).length <= MAX_PLAN_NAME;
+  if (!named || !Array.isArray(specs) || specs.length < 1 || specs.length > MAX_SPECS || !specs.every((s) => isObject(s) && lineOf(s.name) !== "")) {
+    dropped.push("plan");
+    return undefined;
+  }
+  const read = (specs as Record<string, unknown>[]).map(({ name, slug, state }, i) => {
+    const spec: Plan["specs"][number] = { name: oneLine(name as string, MAX_SPEC_NAME) };
+    if (isShortValue(slug)) spec.slug = slug;
+    else if (slug !== undefined) dropped.push(`spec ${i + 1}'s slug`);
+    if (isSpecState(state)) spec.state = state;
+    else if (state !== undefined) dropped.push(`spec ${i + 1}'s state`);
+    return spec;
+  });
+  return { name: title, specs: read, at };
+}
+
+/**
+ * The next step in a phase file's `next`, its parts that broke a rule added to `dropped`. Its label is measured as the
+ * recipes file measures one, so that any label of that file can be named. A blank named `house` is ignored: only Funtown
+ * says where the house is.
+ */
+function readNext(raw: unknown, at: number, dropped: string[]): Next | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { recipe, why, blanks } = isObject(raw) ? raw : {};
+  const label = typeof recipe === "string" ? recipe.trim() : "";
+  if (label.length < 1 || label.length > MAX_LABEL) {
+    dropped.push("next");
+    return undefined;
+  }
+  const next: Next = { recipe: label, at };
+  const reason = lineOf(why);
+  if (reason !== "" && Array.from(reason).length <= MAX_WHY) next.why = reason;
+  else if (why !== undefined) dropped.push("next's why");
+  if (blanks === undefined) return next;
+  if (!isObject(blanks) || Object.keys(blanks).length > MAX_BLANKS) {
+    dropped.push("next's blanks");
+    return next;
+  }
+  const kept: Record<string, string> = {};
+  const refused: string[] = [];
+  for (const [name, value] of Object.entries(blanks)) {
+    if (name === "house") continue;
+    // `__proto__` is no blank name, so setting `kept[name]` only ever makes a key of its own.
+    if (!BLANK_NAME.test(name)) dropped.push("a blank with a bad name");
+    else if (isShortValue(value)) kept[name] = value;
+    else {
+      refused.push(name);
+      dropped.push(`blank ${name}`);
+    }
+  }
+  if (Object.keys(kept).length > 0) next.blanks = kept;
+  if (refused.length > 0) next.refused = refused;
+  return next;
+}
+
+/**
+ * What the phase file's `text`, last written at `at` (ms), holds, each part on its own: its phase, its plan, its next step,
+ * and `dropped`, the parts of those three that broke a rule, each named by its place ("spec 3's slug") and never by other
+ * text from the file than a blank's name. Throws when the text isn't a JSON object.
+ */
+export function parsePhase(text: string, at: number): { phase?: PhaseFile; plan?: Plan; next?: Next; dropped: string[] } {
+  const raw: unknown = JSON.parse(text);
+  if (!isObject(raw)) throw new Error("the file is not a JSON object");
+  const dropped: string[] = [];
+  const phase = readPhase(raw, at);
+  if (!phase && raw.phase !== undefined) dropped.push("phase");
+  const plan = readPlan(raw.plan, at, dropped);
+  const next = readNext(raw.next, at, dropped);
+  return { ...(phase ? { phase } : {}), ...(plan ? { plan } : {}), ...(next ? { next } : {}), dropped };
+}
+
+/**
+ * The phase in a phase file's object `raw`: its phase, its note when that is a string, its `steps` when that is a list of
+ * at most 24 strings, its `goal`, `spec` and `summary` when each is a string, its `tickets` counts that are whole
  * numbers of 0 or more, its `parked.newest` when that is a string, and under `tags` each role or name whose value is a
  * list, with its string labels, and under `stations` each role or name whose value is one of the five stations (a value
- * that is not, or a `stations` that is not a plain object, is dropped). Throws when the text isn't JSON or has no string `phase`; other fields, and a field of
- * the wrong type, are ignored.
+ * that is not, or a `stations` that is not a plain object, is dropped). Undefined when `phase` isn't a string with a
+ * character that shows. Other fields, and a field of the wrong type, are ignored.
  */
-export function parsePhase(text: string, at: number): PhaseFile {
-  const raw = JSON.parse(text) as Record<string, unknown> | null;
-  if (typeof raw?.phase !== "string") throw new Error('the file has no string "phase"');
+function readPhase(raw: Record<string, unknown>, at: number): PhaseFile | undefined {
+  if (typeof raw.phase !== "string" || lineOf(raw.phase) === "") return undefined;
   const tags = new Map<string, string[]>();
   if (typeof raw.tags === "object" && raw.tags !== null) {
     for (const [key, labels] of Object.entries(raw.tags)) {

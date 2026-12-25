@@ -332,7 +332,8 @@ export async function startServer(opts: {
     try {
       const file = readSmallFile(join(cwd, ".claude", "phase.json"));
       text = file.text;
-      const phase = parsePhase(text, file.at);
+      const { phase } = parsePhase(text, file.at);
+      if (!phase) throw new Error('the file has no string "phase"');
       phaseFailed.delete(cwd);
       return phase;
     } catch (err) {

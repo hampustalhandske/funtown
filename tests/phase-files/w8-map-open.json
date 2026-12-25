@@ -1,0 +1,1 @@
+{"phase": "Build", "note": "a note", "steps": ["Goal", "Map", "Grill", "Spec", "Tickets", "Build", "Review", "PR"], "plan": {"name": "demo", "specs": [{"name": "A", "slug": "alpha", "state": "todo"}]}, "next": {"recipe": "Orchestrate the plan", "blanks": {"plan": "demo"}, "why": "1 map ticket open"}}

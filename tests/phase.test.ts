@@ -305,7 +305,7 @@ describe("roles and tags", () => {
 });
 
 describe("parsePhase's stations", () => {
-  const read = (stations: unknown) => parsePhase(JSON.stringify({ phase: "build", note: "n", stations }), 1);
+  const read = (stations: unknown) => parsePhase(JSON.stringify({ phase: "build", note: "n", stations }), 1).phase!;
 
   it("keeps_each_key_with_one_of_the_five_station_values_and_drops_the_rest", () => {
     const phase = read({ a: "bench", b: "test-bench", c: "bookshelf", d: "inspection", e: "planning", f: "cart", g: 3, h: null, i: "Bench" });
@@ -325,7 +325,7 @@ describe("parsePhase's stations", () => {
       expect(phase.stations.size).toBe(0);
       expect(phase).toMatchObject({ phase: "build", note: "n" });
     }
-    expect(parsePhase(JSON.stringify({ phase: "build" }), 1).stations.size).toBe(0);
+    expect(parsePhase(JSON.stringify({ phase: "build" }), 1).phase!.stations.size).toBe(0);
   });
 });
 

@@ -24,6 +24,17 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - Files in `~/.funtown/`: projects, journal, answers, error log, run file. Tests point each one at a temp folder.
 - The page's own meta tags: `app.ts` puts the token and the attach name in each HTML page it serves; `attach-name.ts` reads the name fresh from `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME`), one safe word, else `claude` and a `server attach-name` log line.
 
+## The phase file's plan and next step
+
+`parsePhase` in `workflow.ts` takes a phase file's text and time and gives `phase`, `plan` and `next`, each only when the
+file holds a usable one, and `dropped`, the names of the parts that broke a rule ("plan", "spec 3's slug", "blank spec").
+It throws when the text isn't a JSON object. A spec with a bad slug or an unknown state keeps its name; a plan with a
+nameless spec goes whole. A blank whose value isn't a short value (one word of letters, digits, `.`, `_` and `-`, at most 64)
+is left out and named in `next.refused`. `plan.ts` holds the types and what is worked out from a plan (`currentSpec`,
+`planDone`); it is pure, so the page can import it. `app.ts` reads only `phase`: a file without one counts as no phase file, and `House.plan` and
+`House.next` are declared in `types.ts` but not filled. `tests/phase-files/` holds files the workflow plugin wrote, which must be
+read with nothing dropped.
+
 ## The Queen's word
 
 `steward.ts` pastes the brief `card-request.ts` makes into the steward's session and reads her reply at her Stop. A reply
