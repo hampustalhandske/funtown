@@ -175,11 +175,13 @@ describe("the numbers in the State", () => {
     // Catches a late failure from a removed project filling the log or the State.
     const [a, b] = [realDir(), realDir()];
     const fake = fakeClaude().merged(a, [merged(1, new Date())]).mergedFail(b, "HTTP 502");
-    fake.delayMerged(400);
+    fake.delayMerged(1500);
     const s = await serve({ cwds: [a, b], fake });
     await until(() => fake.mergedCalls().some((c) => c.cwd === b));
     expect((await postPage(s, "/projects/remove", { cwd: b })).status).toBe(204);
-    await sleep(800);
+    // The server drops a removed project at its next session list, so the answer must come after that one.
+    await townWhere(s.url, (t) => !t.houses.some((h) => h.cwd === b));
+    await sleep(1900);
     expect(s.mergedLines()).toEqual([]);
     expect((await townWhere(s.url, () => true)).stats.prs).not.toHaveProperty("error");
   });
