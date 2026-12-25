@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { TownState, type HookEvent } from "./town.ts";
-import type { Letter, Town } from "./types.ts";
+import type { House, Letter, Town } from "./types.ts";
 import { isTty, terminalApp, ttyOfPid } from "./terminal-apps.ts";
 import { checkVersion, execFileAsync, listAgents, type Listed } from "./agents.ts";
 import { createTerminals, isSize } from "./terminal.ts";
@@ -66,6 +66,8 @@ const defaultRun = async (file: string, args: string[]) => {
 
 const MAX_PAGE_BODY = 64 * 1024;
 const MAX_REASON = 1_000;
+/** The most dropped parts of a phase file its log line names; the rest are counted. */
+const MAX_NAMED = 5;
 
 /**
  * The command that brings a terminal app to the front: its tab when the app finds tabs and `tty` is a
@@ -112,7 +114,7 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * is how long hook data and holds wait for their session to be listed; `promptMs` (default 60 s) how long the log line of an ask whose hook ended
  * unanswered waits for its session's prompt, `closedMs` (default 60 s) how long the State's `closed` keeps a shown card that closed (see `createHolds`). `errorLog` (a path) gets one line per server error, besides stderr. `POST /switch` (page
  * Origin and token) appends `{ at, reason?, open? }` to `switchLog` (a JSONL path); without one it
- * answers 500. Each poll reads every house's `.claude/phase.json`; every `prMs` (default 60 s)
+ * answers 500. Each poll reads every house's `.claude/phase.json` (its phase, plan and next step); every `prMs` (default 60 s)
  * `gh` (default "gh") lists each house's open PRs, and every `mergedMs` (default 10 min) its merged ones, which the State
  * carries as `stats.prs`; each `gh` call may take `ghMs` (default 30 s), and each `claude --bg` `startMs` (default 2 min). A `StatusLine` event on `/events` never
  * reaches the town; it may bring a usage reading for `stats.usage` (see `createUsage`). With a `stewardDir`, a steward session there
@@ -248,7 +250,7 @@ export async function startServer(opts: {
   const prFailing = new Set<string>();
   const usage = createUsage({ changed: () => broadcast() });
   const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
-  // cwd -> what its last unreadable phase file held (or the read error), logged once until it changes
+  // cwd -> what its last logged phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
   /** Why a repo top's dot-git entry could not be read, by folder, so each reason is logged once until it changes. */
   const gitFailed = new Map<string, string>();
@@ -324,27 +326,34 @@ export async function startServer(opts: {
   let closed = false;
 
   /**
-   * The phase file in the folder `cwd`; undefined when there is none or it can't be used. That is logged once until the
-   * file's text changes, or, for a file that isn't read, the reason.
+   * What the phase file in the folder `cwd` holds (see `parsePhase`), empty when there is none or it can't be used. A file
+   * that can't be used, and the parts it drops, are logged once until the file's text changes, or, for a file that isn't
+   * read, the reason. Parts of a plan or a next step are named only for a house folder's own file, the one they are read from.
    */
-  const readPhase = (cwd: string): PhaseFile | undefined => {
+  const readPhaseFile = (cwd: string): Omit<ReturnType<typeof parsePhase>, "dropped"> => {
     let text: string | undefined;
     try {
       const file = readSmallFile(join(cwd, ".claude", "phase.json"));
       text = file.text;
-      const { phase } = parsePhase(text, file.at);
-      if (!phase) throw new Error('the file has no string "phase"');
-      phaseFailed.delete(cwd);
-      return phase;
+      const { dropped, ...parts } = parsePhase(text, file.at);
+      // Judged by the folder, not the caller, so every read of one file names the same parts.
+      const named = houseOf(cwd, projects) === cwd ? dropped : dropped.filter((part) => part === "phase");
+      if (named.length === 0) phaseFailed.delete(cwd);
+      else if (phaseFailed.get(cwd) !== text) {
+        const more = named.length - MAX_NAMED;
+        logError("phase", `dropped ${named.slice(0, MAX_NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`, cwd);
+        phaseFailed.set(cwd, text);
+      }
+      return parts;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
         phaseFailed.delete(cwd);
-        return undefined;
+        return {};
       }
       const seen = text ?? describe(err);
       if (phaseFailed.get(cwd) !== seen) logError("phase", err, cwd);
       phaseFailed.set(cwd, seen);
-      return undefined;
+      return {};
     }
   };
 
@@ -384,7 +393,7 @@ export async function startServer(opts: {
     read.add(top);
     for (let dir = cwd; ; dir = dirname(dir)) {
       read.add(dir);
-      const phase = readPhase(dir);
+      const { phase } = readPhaseFile(dir);
       if (phase) {
         const startedAt = town.startedAtOf(sid);
         return isLinkedWorktree(top) || (startedAt !== undefined && phase.at > startedAt) ? phase : undefined;
@@ -454,13 +463,16 @@ export async function startServer(opts: {
       const listed = town.cwds();
       const cwds = houseCwds();
       const phases = new Map<string, PhaseFile>();
+      const plans = new Map<string, Pick<House, "plan" | "next">>();
       const read = new Set<string>();
       for (const cwd of cwds) {
         const tops = [...listed.values()].filter((s) => houseOf(s, projects) === cwd).map((s) => repoTop(s, cwd));
         let newest: PhaseFile | undefined;
         for (const candidate of new Set([cwd, ...tops])) {
           read.add(candidate);
-          const phase = readPhase(candidate);
+          const { phase, plan, next } = readPhaseFile(candidate);
+          // A plan and a next step come from the house folder's own file and no other.
+          if (candidate === cwd) plans.set(cwd, { ...(plan ? { plan } : {}), ...(next ? { next } : {}) });
           if (phase && (!newest || phase.at > newest.at)) newest = phase;
         }
         if (newest) phases.set(cwd, newest);
@@ -473,6 +485,7 @@ export async function startServer(opts: {
       for (const cwd of phaseFailed.keys()) if (!read.has(cwd)) phaseFailed.delete(cwd);
       for (const cwd of gitFailed.keys()) if (!read.has(cwd)) gitFailed.delete(cwd);
       town.setPhases(phases);
+      town.setPlans(plans);
       town.setLeadPhases(own);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);

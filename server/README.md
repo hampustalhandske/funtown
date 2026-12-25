@@ -30,10 +30,21 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 file holds a usable one, and `dropped`, the names of the parts that broke a rule ("plan", "spec 3's slug", "blank spec").
 It throws when the text isn't a JSON object. A spec with a bad slug or an unknown state keeps its name; a plan with a
 nameless spec goes whole. A blank whose value isn't a short value (one word of letters, digits, `.`, `_` and `-`, at most 64)
-is left out and named in `next.refused`. `plan.ts` holds the types and what is worked out from a plan (`currentSpec`,
-`planDone`); it is pure, so the page can import it. `app.ts` reads only `phase`: a file without one counts as no phase file, and `House.plan` and
-`House.next` are declared in `types.ts` but not filled. `tests/phase-files/` holds files the workflow plugin wrote, which must be
-read with nothing dropped.
+is left out and named in `next.refused`. Every text it keeps is one line of at most 200 characters (`one-line.ts`); one
+that cleans to nothing is left out, but a step stays, empty. `plan.ts` holds the types and what is worked out from a plan
+(`currentSpec`, `planDone`); it is pure, so the page can import it. `tests/phase-files/` holds files the workflow plugin
+wrote, which must be read with nothing dropped.
+
+`app.ts` reads the files at each poll (`readPhaseFile`), each from one open (`readSmallFile` in `files.ts`): only a
+regular file, not a link, of at most 64 KB is read. A house's `plan` and `next` come from its own folder's file, and
+`town.ts` puts them beside `phase`, which may come from a worktree's file. A file with no usable `phase` is no phase
+file for the house's phase or a lead's. Dropped parts get one `server phase` line per file and change of its text, at
+most 5 named, those of `plan` and `next` for a house folder's own file only. Funtown never writes the file.
+
+## The error log
+
+`errors.ts` writes it, for the server and the hooks alike: one line per error, made by `oneLine`, so control and format
+characters are spaces and the message is at most 500 characters.
 
 ## The Queen's word
 

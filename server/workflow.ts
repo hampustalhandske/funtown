@@ -73,8 +73,8 @@ function readTickets(raw: unknown): PhaseFile["tickets"] {
 /** The most characters a plan's name, and the most specs, a phase file's `plan` may have. */
 const MAX_PLAN_NAME = 60;
 const MAX_SPECS = 24;
-/** Where a spec's name is cut. */
-const MAX_SPEC_NAME = 200;
+/** Where every other text kept from a phase file is cut: a spec's name and the phase's texts, steps and tags. */
+const MAX_TEXT = 200;
 /** The most characters a next step's `why`, and the most blanks, may have. */
 const MAX_WHY = 160;
 const MAX_BLANKS = 8;
@@ -84,8 +84,8 @@ const BLANK_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 /** Whether `value` is one of the six words for a spec's state. */
 const isSpecState = (value: unknown): value is SpecState => (SPEC_STATES as readonly unknown[]).includes(value);
 
-/** `value` on one line, "" when it isn't a string. */
-const lineOf = (value: unknown): string => (typeof value === "string" ? oneLine(value, Infinity) : "");
+/** `value` on one line of at most `max` characters, "" when it isn't a string. */
+const lineOf = (value: unknown, max = Infinity): string => (typeof value === "string" ? oneLine(value, max) : "");
 
 /**
  * The plan in a phase file's `plan`, its parts that broke a rule added to `dropped`. A plan with an entry that has no name
@@ -101,7 +101,7 @@ function readPlan(raw: unknown, at: number, dropped: string[]): Plan | undefined
     return undefined;
   }
   const read = (specs as Record<string, unknown>[]).map(({ name, slug, state }, i) => {
-    const spec: Plan["specs"][number] = { name: oneLine(name as string, MAX_SPEC_NAME) };
+    const spec: Plan["specs"][number] = { name: lineOf(name, MAX_TEXT) };
     if (isShortValue(slug)) spec.slug = slug;
     else if (slug !== undefined) dropped.push(`spec ${i + 1}'s slug`);
     if (isSpecState(state)) spec.state = state;
@@ -167,19 +167,22 @@ export function parsePhase(text: string, at: number): { phase?: PhaseFile; plan?
 }
 
 /**
- * The phase in a phase file's object `raw`: its phase, its note when that is a string, its `steps` when that is a list of
- * at most 24 strings, its `goal`, `spec` and `summary` when each is a string, its `tickets` counts that are whole
- * numbers of 0 or more, its `parked.newest` when that is a string, and under `tags` each role or name whose value is a
- * list, with its string labels, and under `stations` each role or name whose value is one of the five stations (a value
- * that is not, or a `stations` that is not a plain object, is dropped). Undefined when `phase` isn't a string with a
- * character that shows. Other fields, and a field of the wrong type, are ignored.
+ * The phase in a phase file's object `raw`: its phase, note, `goal`, `spec`, `summary` and `parked.newest` when each is a
+ * string, its `steps` when that is a list of at most 24 strings, its `tickets` counts that are whole numbers of 0 or more,
+ * under `tags` each role or name whose value is a list, with its string labels, and under `stations` each role or name
+ * whose value is one of the five stations (a value that is not, or a `stations` that is not a plain object, is dropped).
+ * Every text is one line of at most 200; one with no character that shows is left out, but a step stays, empty, so that
+ * the others keep their places. Undefined when `phase` isn't a string with a character that shows. Other fields, and a
+ * field of the wrong type, are ignored.
  */
 function readPhase(raw: Record<string, unknown>, at: number): PhaseFile | undefined {
-  if (typeof raw.phase !== "string" || lineOf(raw.phase) === "") return undefined;
+  const text = (value: unknown) => lineOf(value, MAX_TEXT);
+  const phase = text(raw.phase);
+  if (phase === "") return undefined;
   const tags = new Map<string, string[]>();
   if (typeof raw.tags === "object" && raw.tags !== null) {
     for (const [key, labels] of Object.entries(raw.tags)) {
-      if (Array.isArray(labels)) tags.set(key, labels.filter((l) => typeof l === "string"));
+      if (Array.isArray(labels)) tags.set(key, labels.map(text).filter((label) => label !== ""));
     }
   }
   const stations = new Map<string, Station>();
@@ -188,18 +191,20 @@ function readPhase(raw: Record<string, unknown>, at: number): PhaseFile | undefi
       if (isStation(station)) stations.set(key, station);
     }
   }
+  const texts: Pick<PhaseFile, "note" | "goal" | "spec" | "summary"> = {};
+  for (const key of ["note", "goal", "spec", "summary"] as const) {
+    const line = text(raw[key]);
+    if (line !== "") texts[key] = line;
+  }
   const steps = Array.isArray(raw.steps) && raw.steps.length <= MAX_STEPS && raw.steps.every((s) => typeof s === "string");
   const tickets = readTickets(raw.tickets);
-  const newest = (raw.parked as { newest?: unknown } | null)?.newest;
+  const newest = text((raw.parked as { newest?: unknown } | null)?.newest);
   return {
-    phase: raw.phase,
-    ...(typeof raw.note === "string" ? { note: raw.note } : {}),
-    ...(steps ? { steps: raw.steps as string[] } : {}),
-    ...(typeof raw.goal === "string" ? { goal: raw.goal } : {}),
-    ...(typeof raw.spec === "string" ? { spec: raw.spec } : {}),
-    ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+    phase,
+    ...texts,
+    ...(steps ? { steps: (raw.steps as string[]).map(text) } : {}),
     ...(tickets ? { tickets } : {}),
-    ...(typeof newest === "string" ? { parked: { newest } } : {}),
+    ...(newest !== "" ? { parked: { newest } } : {}),
     at,
     tags,
     stations,

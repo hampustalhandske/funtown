@@ -291,3 +291,36 @@ describe("a lead's plan mode", () => {
     expect(await s.plan()).toBeUndefined();
   });
 });
+
+describe("a phase file with a plan", () => {
+  const PLAN = { name: "stretch", specs: [{ name: "First" }] };
+  const NEXT = { recipe: "Write the spec" };
+
+  it("in_a_worktree_gives_its_lead_the_phase_and_the_house_neither_plan_nor_next_step", async () => {
+    const project = realDir();
+    const worktree = worktreeOf(project, "run");
+    phaseAt(worktree, STARTED + 5_000, "build", { phase: "build", plan: PLAN, next: NEXT });
+    const s = await serve(project, worktree);
+    const town = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined);
+    expect(leadsOf(town)[0].phase).toEqual({ phase: "build", at: STARTED + 5_000 });
+    expect(town.houses[0].phase?.phase).toBe("build");
+    expect(town.houses[0]).not.toHaveProperty("plan");
+    expect(town.houses[0]).not.toHaveProperty("next");
+  });
+
+  it("but_no_phase_never_takes_the_houses_phase_from_a_worktree_or_stops_a_leads_climb", async () => {
+    // Breaks if a plan alone counts as a phase file: the newer house file would win, or the climb end at it.
+    const project = realDir();
+    const worktree = worktreeOf(project, "run");
+    const web = folder(worktree, "web");
+    phaseAt(worktree, STARTED + 5_000, "build");
+    phaseAt(web, STARTED + 8_000, "", { plan: PLAN, tags: { alpha: ["web"] } });
+    phaseAt(project, STARTED + 9_000, "", { plan: PLAN, next: NEXT, tags: { alpha: ["house"] }, stations: { alpha: "bench" } });
+    const s = await serve(project, web);
+    const town = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined && t.houses[0].plan !== undefined);
+    expect(leadsOf(town)[0].phase).toEqual({ phase: "build", at: STARTED + 5_000 });
+    expect(leadsOf(town)[0]).not.toHaveProperty("tags");
+    expect(town.houses[0].phase).toEqual({ phase: "build", at: STARTED + 5_000 });
+    expect(town.houses[0].next).toEqual({ ...NEXT, at: STARTED + 9_000 });
+  });
+});

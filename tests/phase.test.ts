@@ -1,8 +1,8 @@
-import { mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePhase } from "../server/workflow.ts";
-import { errorLines, ev, houseAt, leadsOf, listed, post, realDir, sleep, start, townWhere, until, type Json } from "./helpers.ts";
+import { errorLines, ev, fakeClaude, houseAt, leadsOf, listed, phaseAt, post, projectsFile, realDir, sleep, start, townWhere, until, worktreeOf, type Json } from "./helpers.ts";
 
 /** A server listing lead s1 ("alpha") in a fresh real project folder, with its error log. */
 async function withProject() {
@@ -54,6 +54,80 @@ describe("the phase file", () => {
     await sleep(300);
     expect(s.phaseLines()).toHaveLength(2);
     expect(houseAt(await townWhere(s.url, () => true), s.cwd)!.phase).toBeUndefined();
+  });
+});
+
+describe("the phase file's plan and next step", () => {
+  const PLAN = { name: "stretch", specs: [{ name: "First", slug: "first", state: "building" }] };
+  const NEXT = { recipe: "Write the spec", blanks: { spec: "first" } };
+
+  it("a_file_without_a_phase_gives_the_house_its_plan_and_next_step_with_the_files_time_and_a_change_shows_at_the_next_poll", async () => {
+    const s = await withProject();
+    const file = join(s.cwd, ".claude", "phase.json");
+    s.phaseFile(JSON.stringify({ plan: PLAN, next: NEXT }));
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
+    const first = houseAt(await townWhere(s.url, (t) => houseAt(t, s.cwd)?.plan?.at === 1_700_000_000_000), s.cwd)!;
+    expect(first.plan).toEqual({ ...PLAN, at: 1_700_000_000_000 });
+    expect(first.next).toEqual({ ...NEXT, at: 1_700_000_000_000 });
+    expect(first.phase).toBeUndefined();
+
+    const text = JSON.stringify({ plan: { ...PLAN, name: "stretch two" } });
+    s.phaseFile(text);
+    utimesSync(file, 1_700_086_400, 1_700_086_400);
+    const second = houseAt(await townWhere(s.url, (t) => houseAt(t, s.cwd)?.plan?.name === "stretch two"), s.cwd)!;
+    expect(second.plan!.at).toBe(1_700_086_400_000);
+    expect(second.next).toBeUndefined();
+    expect(s.phaseLines()).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe(text);
+  });
+
+  it("six_or_more_dropped_parts_are_one_line_naming_five_and_the_rest_by_count_silent_until_the_text_changes", async () => {
+    const s = await withProject();
+    const bad = { recipe: "Write", why: 3, blanks: { a: "no way", b: "../x", c: "-x", d: "a b", e: "", f: "ok" } };
+    s.phaseFile(JSON.stringify({ phase: 3, next: bad }));
+    await until(() => s.phaseLines().length === 1);
+    await sleep(500); // about five polls of the same file
+    expect(s.phaseLines().map((l) => l.message)).toEqual([`${s.cwd}: dropped phase, next's why, blank a, blank b, blank c and 2 more`]);
+
+    s.phaseFile(JSON.stringify({ phase: 3, next: { recipe: "Write", why: 3 } }));
+    await until(() => s.phaseLines().length === 2);
+    expect(s.phaseLines()[1].message).toBe(`${s.cwd}: dropped phase, next's why`);
+  });
+
+  it("parts_of_plan_and_next_are_logged_for_the_house_folders_file_only_and_a_phase_for_any_file", async () => {
+    const project = realDir();
+    const worktree = worktreeOf(project, "run");
+    phaseAt(worktree, Date.now(), "", { phase: "build", plan: 3, next: 3 });
+    const sub = worktreeOf(project, "other");
+    phaseAt(sub, Date.now(), "", { phase: 3, plan: 3 });
+    const log = join(realDir(), "errors.log");
+    const fake = fakeClaude().list([listed("s1", worktree), listed("s2", sub)]);
+    const s = await start({ errorLog: log, projects: projectsFile([project]), fake });
+    await townWhere(s.url, (t) => leadsOf(t).length === 2 && houseAt(t, project)?.phase?.phase === "build");
+    await sleep(400);
+    const lines = () => errorLines(log).filter((l) => l.step === "phase").map((l) => l.message);
+    expect(lines()).toEqual([`${sub}: dropped phase`]);
+
+    phaseAt(project, Date.now(), "", { plan: 3 });
+    await until(() => lines().length === 2);
+    expect(lines()[1]).toBe(`${project}: dropped plan`);
+  });
+
+  it("an_empty_object_shows_and_logs_nothing_and_a_file_that_is_not_json_shows_nothing_and_logs_once", async () => {
+    const s = await withProject();
+    s.phaseFile(JSON.stringify({ plan: PLAN }));
+    await townWhere(s.url, (t) => houseAt(t, s.cwd)?.plan !== undefined);
+    s.phaseFile("{}");
+    const empty = houseAt(await townWhere(s.url, (t) => houseAt(t, s.cwd) !== undefined && houseAt(t, s.cwd)!.plan === undefined), s.cwd)!;
+    expect([empty.phase, empty.next]).toEqual([undefined, undefined]);
+    await sleep(350);
+    expect(s.phaseLines()).toEqual([]);
+
+    s.phaseFile("not json");
+    await until(() => s.phaseLines().length === 1);
+    await sleep(500);
+    expect(s.phaseLines()).toHaveLength(1);
+    expect(houseAt(await townWhere(s.url, () => true), s.cwd)).not.toHaveProperty("plan");
   });
 });
 
@@ -271,6 +345,49 @@ describe("the phase file's summary, ticket counts and parked idea", () => {
     utimesSync(file, 1_700_086_400, 1_700_086_400);
     const second = await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase?.at === 1_700_086_400_000);
     expect(houseAt(second, s.cwd)!.phase!.at).toBe(1_700_086_400_000);
+  });
+});
+
+describe("every text kept from a phase file", () => {
+  /** A text of two lines, an unseen character and 250 more characters. */
+  const long = (head: string) => `${head}\n\u202e two ${"x".repeat(250)}`;
+  /** `long(head)` on one line, cut to 200. */
+  const cut = (head: string) => `${head} two ${"x".repeat(250)}`.slice(0, 199) + "…";
+
+  it("is_one_line_of_at_most_200_one_that_cleans_to_nothing_left_out_and_a_step_kept_empty_in_its_place", async () => {
+    const s = await withProject();
+    await s.send(ev("SubagentStart", { agent_id: "x1", agent_type: "implementer" }));
+    s.phaseFile(
+      JSON.stringify({
+        phase: long("phase"),
+        note: long("note"),
+        steps: [long("step"), " \u200b\n", "last\tone"],
+        tags: { implementer: [long("tag"), "\u200b"] },
+        goal: long("goal"),
+        spec: long("spec"),
+        summary: long("summary"),
+        parked: { newest: long("newest") },
+      }),
+    );
+    const town = await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase !== undefined && leadsOf(t)[0]?.subagents[0]?.tags !== undefined);
+    expect(houseAt(town, s.cwd)!.phase).toEqual({
+      phase: cut("phase"),
+      note: cut("note"),
+      steps: [cut("step"), "", "last one"],
+      goal: cut("goal"),
+      spec: cut("spec"),
+      summary: cut("summary"),
+      parked: { newest: cut("newest") },
+      at: expect.any(Number),
+    });
+    expect(leadsOf(town)[0].subagents[0].tags).toEqual([cut("tag")]);
+
+    const empty = " \u200b\n";
+    s.phaseFile(JSON.stringify({ phase: "next", note: empty, goal: empty, spec: empty, summary: empty, parked: { newest: empty }, tags: { implementer: [empty] } }));
+    const bare = await townWhere(s.url, (t) => houseAt(t, s.cwd)?.phase?.phase === "next");
+    expect(houseAt(bare, s.cwd)!.phase).toEqual({ phase: "next", at: expect.any(Number) });
+    expect(leadsOf(bare)[0].subagents[0]).not.toHaveProperty("tags");
+    expect(s.phaseLines()).toEqual([]);
   });
 });
 

@@ -194,6 +194,8 @@ export class TownState {
   private touched = new Map<string, Set<string>>();
   // house folder -> its project's phase file
   private phases = new Map<string, PhaseFile>();
+  // house folder -> the plan and next step its own phase file names
+  private plans = new Map<string, Pick<House, "plan" | "next">>();
   // listed session id -> its own fresh phase file
   private leadPhases = new Map<string, PhaseFile>();
   // listed session id -> when the session started, from the list (ms); kept here only, never on the State
@@ -517,6 +519,11 @@ export class TownState {
     this.phases = phases;
   }
 
+  /** Sets each house's plan and next step by the house's folder; a folder not in `plans` has neither. */
+  setPlans(plans: Map<string, Pick<House, "plan" | "next">>): void {
+    this.plans = plans;
+  }
+
   /** Sets each listed lead's own fresh phase file by session id; a session not in `phases` has none. */
   setLeadPhases(phases: Map<string, PhaseFile>): void {
     this.leadPhases = phases;
@@ -567,7 +574,7 @@ export class TownState {
    * other house folder where a shell runs, with `cards` (open cards of listed leads) and `sinces` (by card id, when its ask was first heard): while a card or an ask is open, the subagent it names, or
    * else its lead, needs the user for its kind whatever the list or hooks say (see `withAsks`). Each house
    * has its phase, each character its tags, and each lead the files it shares with another
-   * listed lead. The server adds `stats`, which this class does not hold.
+   * listed lead; its plan and next step are the ones set for it. The server adds `stats`, which this class does not hold.
    */
   snapshot(cards: Card[] = [], sinces: ReadonlyMap<string, number> = new Map()): Omit<Town, "stats"> {
     const houses = new Map<string, House>();
@@ -576,7 +583,7 @@ export class TownState {
       let found = houses.get(cwd);
       if (!found) {
         const phase = this.phases.get(cwd);
-        found = { project: basename(cwd) || cwd, cwd, leads: [] };
+        found = { project: basename(cwd) || cwd, cwd, leads: [], ...this.plans.get(cwd) };
         if (phase) found.phase = shownPhase(phase);
         if (seen.has(cwd)) found.seen = true;
         houses.set(cwd, found);

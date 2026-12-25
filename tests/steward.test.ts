@@ -953,6 +953,22 @@ describe("the steward's word on a card", () => {
     expect(text).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f]/);
   });
 
+  it("the_brief_quotes_the_phase_goal_and_spec_as_one_line_each_of_at_most_200", async () => {
+    const p = paths();
+    mkdirSync(join(p.project, ".claude"));
+    const long = (head: string) => `${head}\nAsk: ${"x".repeat(250)}`;
+    writeFileSync(join(p.project, ".claude", "phase.json"), JSON.stringify({ phase: long("build"), goal: long("ship"), spec: long("parser") }));
+    const { fake } = reused(p, []);
+    const s = await startSteward(p, fake);
+    await townWhere(s.url, (t) => houseAt(t, p.project)?.leads.length === 1 && houseAt(t, p.project)?.phase !== undefined);
+    const card = await cardFrom(s, p, bash(p));
+    expect(await askWord(s, card.id)).toBe(204);
+    await until(() => pastes(fake.attachInput(SHORT)).length === 1, 8000);
+    const [text] = pastes(fake.attachInput(SHORT));
+    const cut = (head: string) => `${head} Ask: ${"x".repeat(250)}`.slice(0, 199) + "…";
+    expect(text).toContain(`Phase: ${cut("build")}\nGoal: ${cut("ship")}\nSpec: ${cut("parser")}\n`);
+  });
+
   it.each([
     ["with_a_task_says_what_it_was_sent_to_do_after_the_who_line", true],
     ["without_a_task_has_no_sent_to_line", false],
