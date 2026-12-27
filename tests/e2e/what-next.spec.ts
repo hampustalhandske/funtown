@@ -858,7 +858,7 @@ test("two_lines_under_the_title_say_what_last_happened_and_where_the_plan_stands
   // Catches a line gone missing, a merged number that isn't a link a click follows, and the rule with no plan to show.
   recipes([PLAIN]);
   await openHouse(page, { plan: reviewPlan(), phase: phase(), lastMerged: merge(), ...{ parcels: [], parcelsAt: Date.now() } });
-  await expect(pane(page).locator(".lines p")).toHaveText(["Merged #68 Continue here, 3 h ago", "stretch spec 1 of 1 · What next · PR open"]);
+  await expect(pane(page).locator(".lines p")).toHaveText(["Merged #68 Continue here, 3 h ago", "stretch spec 1 of 1 · What next · PR open P plan"]);
   const link = pane(page).locator(".lines").getByRole("link", { name: "#68" });
   await expect(link).toHaveAttribute("href", "https://example.test/pull/68");
   await expect(link).toHaveAttribute("target", "_blank");
