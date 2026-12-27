@@ -764,7 +764,8 @@ export class TownState {
         step: null,
       };
       const known = this.tasks.get(`${lead.id}\0${id}`);
-      if (known) agent.task = known.task;
+      // The age is checked here too: `expire` runs only at a poll, and one may not have come since.
+      if (known && Date.now() - known.at <= this.unlistedMs) agent.task = known.task;
       this.tasks.delete(`${lead.id}\0${id}`);
       lead.subagents.push(agent);
     }
