@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { blankOf, blanksOf, fillPrompt } from "../../server/recommended.ts";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
 import { byKeyboard, paneOf, useKey, useLayer } from "./keys.ts";
 import type { Failure } from "./post.ts";
-import { blanksOf, fillPrompt, orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type Place, type Row } from "./recipes.ts";
+import { orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type Place, type Row } from "./recipes.ts";
 import { Starting, type StartRequest } from "./Starts.tsx";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
@@ -132,7 +133,7 @@ function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: Ho
       {recipe && blanksOf(recipe.prompt).map((name) => (
         <label key={name} className="blank">
           {name}
-          <input type="text" value={values[name] ?? ""} disabled={edited !== null} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
+          <input type="text" value={blankOf(values, name)} disabled={edited !== null} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
         </label>
       ))}
       {!recipe && <Where place={own.place} onChoose={setChosen} />}

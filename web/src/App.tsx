@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState, useRef, type FormEvent } from "react";
+import { isOldPhase } from "../../server/recommended.ts";
 import type { Card, Character, Closed, House, Lead, Parcel, Stage, Town } from "../../server/types.ts";
 import { AnswerCard, LetterById, SentNote } from "./AnswerCard.tsx";
 import { keepApp } from "./app-query.ts";
@@ -12,7 +13,7 @@ import { closePanes, useKey, useLayer, useWalk, walkOn } from "./keys.ts";
 import { useKeptCards } from "./kept-cards.ts";
 import { TerminalOnlyButton } from "./terminal-only.tsx";
 import { CHECK_WORDS, FIRE_UNDER_FOG, fogLine, fogWords, glanceOf, LOST_MS, townFog, WAITS, type Glance } from "./glance.ts";
-import { ageWords, givenCounts, isOldPhase, oldDays } from "./phase-words.ts";
+import { ageWords, givenCounts, oldDays } from "./phase-words.ts";
 import { nextWords, planWords } from "./plan-words.ts";
 import { KeySheet, useKeySheet } from "./KeySheet.tsx";
 import { post, type Failure } from "./post.ts";

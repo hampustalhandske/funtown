@@ -1,6 +1,6 @@
 import { SplineCurve, Vector2 } from "three";
 import type { House } from "../../../server/types.ts";
-import { isOldPhase } from "../phase-words.ts";
+import { isOldPhase } from "../../../server/recommended.ts";
 import { CHECKS } from "./colours.ts";
 import { openPrs, pressWords, type Words } from "./board-words.ts";
 import { colourFor } from "./kit/palette.ts";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { OLD_PHASE_MS } from "../../web/src/phase-words.ts";
+import { OLD_PHASE_MS } from "../../server/recommended.ts";
 import type { Recipe } from "../../server/recipes.ts";
-import { blanksOf, fillPrompt, orderRows, ownStart, startWait } from "../../web/src/recipes.ts";
+import { orderRows, ownStart, startWait } from "../../web/src/recipes.ts";
 
 const NOW = 10 * OLD_PHASE_MS;
 const fresh = (phase: string, over: { at?: number } = {}) => ({ phase, at: NOW - 1000, ...over });
@@ -33,39 +33,6 @@ describe("orderRows", () => {
 
   test("no recipes leaves only the own prompt", () => {
     expect(labels(orderRows([], fresh("Plan"), NOW))).toEqual(["OWN"]);
-  });
-});
-
-describe("blanksOf", () => {
-  test("names come in order of first use, a repeat once", () => {
-    expect(blanksOf("{spec} then {ticket-2} then {spec}")).toEqual(["spec", "ticket-2"]);
-  });
-
-  test("{house} has no field", () => {
-    expect(blanksOf("in {house} do {spec}")).toEqual(["spec"]);
-  });
-
-  test("names that are not blanks are left alone", () => {
-    expect(blanksOf("{Spec} {1x} {} {a_b} { a } {a b} {-a}")).toEqual([]);
-  });
-});
-
-describe("fillPrompt", () => {
-  test("each blank gets its field, {house} the folder", () => {
-    expect(fillPrompt("{spec} in {house}, {spec} again", { spec: "S" }, "/p")).toBe("S in /p, S again");
-  });
-
-  test("an empty or missing field leaves its blank", () => {
-    expect(fillPrompt("{a} {b}", { a: "" }, "/p")).toBe("{a} {b}");
-  });
-
-  test("a value holding a blank is never filled again", () => {
-    expect(fillPrompt("{a} {b}", { a: "{b}", b: "B" }, "/p")).toBe("{b} B");
-    expect(fillPrompt("{a}", { a: "{house}" }, "/p")).toBe("{house}");
-  });
-
-  test("a blank named like an object property is left alone", () => {
-    expect(fillPrompt("{constructor}", {}, "/p")).toBe("{constructor}");
   });
 });
 

@@ -1,7 +1,8 @@
 import type { House, Parcel } from "../../../server/types.ts";
 import { oneLine } from "../../../server/one-line.ts";
 import { CHECK_WORDS } from "../glance.ts";
-import { ageWords, givenCounts, isOldPhase, oldDays, type TicketState } from "../phase-words.ts";
+import { isOldPhase } from "../../../server/recommended.ts";
+import { ageWords, givenCounts, oldDays, type TicketState } from "../phase-words.ts";
 
 /**
  * One line of the pressed board's words, by what it is: the painter styles a row by its `kind`, and the accessible list reads

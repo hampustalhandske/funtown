@@ -32,7 +32,9 @@ It throws when the text isn't a JSON object. A spec with a bad slug or an unknow
 nameless spec goes whole. A blank whose value isn't a short value (one word of letters, digits, `.`, `_` and `-`, at most 64)
 is left out and named in `next.refused`. Every text it keeps is one line of at most 200 characters (`one-line.ts`), except
 the recipe label, which is only trimmed; one that cleans to nothing is left out, but a step stays, empty. `plan.ts` holds the types and what is worked out from a plan
-(`currentSpec`, `planDone`); it is pure, so the page can import it. `tests/phase-files/` holds files the workflow plugin
+(`currentSpec`, `planDone`); it is pure, so the page can import it. `recommended.ts`, pure too, holds the rules the server and
+the page share about the recommended step: blanks and fill, the recipe match, the same step, whether the plan moved,
+when a step was started and how old a phase file is. `tests/phase-files/` holds files the workflow plugin
 wrote, which must be read with nothing dropped.
 
 `app.ts` reads the files at each poll (`readPhaseFile`), each from one open (`readSmallFile` in `files.ts`): only a

@@ -297,6 +297,10 @@ or plan mode: the page says "the plan's specs" or the plan's name, and the State
 `House.plan`, never on a lead.
 _Avoid_: roadmap, map (the wayfinder's document), steps (the workflow's phases)
 
+**The plan moved**:
+A PR merged in the house, a spec of the plan changed state, or the house has another plan.
+_Avoid_: progress
+
 **Spec state**:
 Where one spec of the plan stands, in the project's word: not written, spec written, building, PR
 open, merged, dropped.
