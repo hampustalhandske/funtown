@@ -80,8 +80,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
    | a lead is on its way and the page keeps what I type for it | goes to the lead, like every key |
    | the house has no plan | nothing |
 
-   Where P does nothing, the key line says nothing. Beat: a sentence for the house without a plan, because the key line
-   belongs to the Recommended section, which such a pane may not have, and nothing there promises P: no button, no list.
+   Where P does nothing, the key line says nothing. Beat: a sentence for the house without a plan, because nothing in
+   such a pane promises P: it has no button and no list.
 4. **Showing or hiding the list is not touching** (spec 3, decision 31). An untouched pane goes on following the file.
    It is no pick and no change to the row either: it doesn't stop the undo window, start Enter's second again or clear a
    refusal or a key line. Beat: counting it as touched, because then a pane I only looked at would hold on to
