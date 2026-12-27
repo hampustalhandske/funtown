@@ -319,7 +319,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 21. **`offer`** is the house's next step as it stood at the request. It is absent when no next step matched a recipe,
     except on a `recommended` line, where that is `changed`. A `recommended` line is `changed` too when the posted
     `recipe` doesn't match the next step's label, or when `sent` is `named` or `filled` and a value the file gives for
-    a blank of the prompt differs from the posted one: the row showed a step the file no longer names (decision 31).
+    a blank of the prompt differs from the posted one, or when `sent` is `named` and the file no longer gives a
+    posted blank's value at all: the row showed a step the file no longer names (decision 31).
     Else `old` when the file was over 3 days old; else `started`, also while one is on its way; else `ready`.
     `started` is judged at the request, with the plan as the file gives it then, also when no poll has seen the plan
     move yet; the `over` line is still the poll's to write.
