@@ -1,6 +1,11 @@
 /* The What next pane: one look on the town and in the plain list. It is a .panel, which each page places on the right. */
 .panel.what-next { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --amber: #f0c26a;
   width: min(30rem, calc(100vw - 2rem)); overflow: auto; display: block; color: var(--ink); font-size: 15px; line-height: 1.35; }
+/* It has the keyboard when it opens, which needs no ring. */
+.what-next:focus { outline: none; }
+/* In view while the rows scroll under it: at the pane's top edge, over its padding, and below the close button. */
+.what-next > .keyline { position: sticky; top: -0.75rem; z-index: 2; margin-bottom: 0.4rem; }
+.what-next > .keyline:empty { margin: 0; }
 .what-next h2 { margin: 0 2.5rem 0.4rem 0; }
 .what-next .lines { padding-bottom: 0.4rem; border-bottom: 1.5px dashed var(--edge); overflow-wrap: anywhere; }
 .what-next .lines p { margin: 0.1rem 0; font-size: 0.85rem; }
@@ -51,6 +56,9 @@
 .what-next .starts { margin: 0.35rem 0 0; font-size: 0.8rem; color: var(--muted); }
 .what-next .act { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.4rem; }
 .what-next .start { padding: 0.15rem 1rem; font: inherit; font-weight: 700; color: var(--ink); background: var(--amber); border: 2px solid var(--ink); border-radius: 0.5rem; cursor: pointer; }
+.what-next .start kbd { min-width: 0; margin-left: 0.3rem; padding: 0 0.3rem; font-size: 0.72rem; line-height: 1.3; }
+/* On the window's dark strip. */
+.what-next .sending kbd { color: inherit; background: transparent; border-color: currentColor; }
 .what-next .start:disabled { color: #888; background: #ddd; border-color: #aaa; cursor: default; }
 .what-next .start[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
 .what-next .wait { font-size: 0.8rem; color: #b0363b; }

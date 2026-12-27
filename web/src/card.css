@@ -141,9 +141,9 @@
 .answer-card .lab kbd { margin-right: 0.4rem; color: var(--muted); }
 .answer-card .go kbd, .answer-card .tail kbd { margin-left: 0.45rem; }
 /* The undo window: what is about to go, and a line that drains over the 1.5 s (UNDO_MS in keys.ts). */
-.answer-card .sending { position: relative; overflow: hidden; padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--ink); color: #fff; font-weight: 650; }
-.answer-card .sending small { margin-left: 0.4rem; font-weight: 500; opacity: 0.85; }
-.answer-card .sending::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #f0c060; animation: drain 1.5s linear forwards; }
+:is(.answer-card, .what-next) .sending { position: relative; overflow: hidden; padding: 0.5rem 0.75rem; border-radius: 0.6rem; background: var(--ink); color: #fff; font-weight: 650; }
+:is(.answer-card, .what-next) .sending small { margin-left: 0.4rem; font-weight: 500; opacity: 0.85; }
+:is(.answer-card, .what-next) .sending::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #f0c060; animation: drain 1.5s linear forwards; }
 @keyframes drain { to { width: 0; } }
 .answer-card .sent { font-weight: 650; color: var(--green); }
 .answer-card .sent small { display: block; margin-top: 0.2rem; font-size: 0.84rem; font-weight: 400; color: var(--muted); }

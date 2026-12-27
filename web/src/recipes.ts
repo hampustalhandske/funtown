@@ -40,9 +40,12 @@ export function ownStart(chosen: Place | undefined, text: string, project: strin
   return { place, call: "sessions", line };
 }
 
+/** The first of the recipe's blanks still in `text`, or undefined with none left. */
+export const blankLeft = (recipe: Recipe, text: string): string | undefined => blanksOf(recipe.prompt).find((name) => text.includes(`{${name}}`));
+
 /** What a recipe's Start waits on, as the words for the user, or undefined when it can start: an empty prompt, else the first of the recipe's blanks still in `text` ("Fill <name> first"). */
 export function startWait(recipe: Recipe, text: string): string | undefined {
   if (text.trim() === "") return "Write a prompt first";
-  const open = blanksOf(recipe.prompt).find((name) => text.includes(`{${name}}`));
+  const open = blankLeft(recipe, text);
   return open === undefined ? undefined : `Fill ${open} first`;
 }

@@ -45,7 +45,7 @@ function newestWords(house: House, now: number): Part[] | undefined {
 }
 
 /** Whether the pane says anything of where `house` stands: it has a phase, a plan or a next step. */
-const stands = (house: House): boolean => Boolean(house.phase || house.plan || house.next);
+export const stands = (house: House): boolean => Boolean(house.phase || house.plan || house.next);
 
 /** Line 1, what last happened in `house`, or undefined with nothing to say. */
 export function lastWords(house: House, now: number): Part[] | undefined {
