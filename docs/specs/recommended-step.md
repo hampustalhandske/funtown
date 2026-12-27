@@ -442,7 +442,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     - the plan is done: "The plan is done, and the phase file names no next step.";
     - else: 'The phase file names no next step for "<spec>" (<state words>).'
 
-    Under a `review` sentence stand the house's open PRs as buttons, the newest three, then "and 2 more": "#71 The
+    Under a `review` sentence stand the house's open PRs as buttons, three of them, those with failed checks first, then
+    those that wait for me, then the newest, then "and 2 more": "#71 The
     phase file says..., draft, checks passed". A press opens the PR's own pane in Funtown in place of this one. The
     file doesn't say which PR is the spec's, so all are listed and none is called the one. Beat: opening GitHub at
     once, because the PR pane is where checks and the Queen's review are.
@@ -524,9 +525,10 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     isn't old by the page's clock, and nobody of the house works by the rule its chimney smokes by, so smoke and
     signpost never show together. A blank left for me doesn't hide it. It isn't in the urgency list and makes no sound,
     toast, flag or line. While the server is lost it stays as it was, like everything else.
-42. **What.** A wooden post with an arrow board in the project's colour, about 0.9 high, below the eaves, facing as the
-    house does with its tip pointing away from the house. Made of the box part alone, the tip a box turned 45 degrees,
-    and drawn with the town's other still things, so it adds no part kind. It doesn't move.
+42. **What.** A wooden post with an arrow board in the project's colour, about 1.1 high, below the eaves, its board
+    about 0.6 long and turned to face the town's camera, so it is never seen edge-on, with its tip pointing away from
+    the house. Made of the box part alone, the tip a box turned 45 degrees, and drawn with the town's other still
+    things, so it adds no part kind. It doesn't move.
 43. **Where.** Each lot has one place, the same whoever stands there today. The candidates, in the house's own frame:
     1.8, 2.1 or 2.7 left or right of its middle, and 1.2 or 0.6 back, level, or 0.6, 1.2, 1.8 or 2.4 forward. A
     candidate is clear when the post's foot and the tip of its board are on dry ground, it is on its own lot and 1.0
