@@ -493,11 +493,11 @@ test("one_pane_on_the_right_at_a_time_a_characters_panel_and_what_next_replace_e
 });
 
 /** The town with house "alpha" in the temp folder: a resting lead and a green PR #13, its phase `build`. Gives its stream. */
-async function openTown(page: Page, path = "/") {
+async function openTown(page: Page, path = "/", over: Record<string, unknown> = {}) {
   recipes([PLAIN]);
   await addProjectFolder(cwd);
   const resting = { id: "r1", name: "rester", stage: "done", activity: null, step: null, tty: null, termProgram: null, kind: "terminal", shortId: null, subagents: [] };
-  const stream = await stubStream(page, town([{ project: "alpha", cwd, leads: [resting], phase: phase(), parcels: [pr(13)], parcelsAt: Date.now() }]));
+  const stream = await stubStream(page, town([{ project: "alpha", cwd, leads: [resting], phase: phase(), parcels: [pr(13)], parcelsAt: Date.now(), ...over }]));
   await page.route("**/letters?*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.goto(path);
   await settledTown(page);
@@ -596,6 +596,101 @@ test("settings_a_prs_pane_and_a_characters_panel_each_close_what_next", async ({
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
+});
+
+const planned = () => ({ plan: { name: "stretch", specs: [{ name: "Spec 1", state: "building" }], at: Date.now() - 60_000 } });
+const planButton = (page: Page) => pane(page).getByRole("button", { name: "P plan" });
+const planList = (page: Page) => pane(page).getByRole("list", { name: "The plan's specs" });
+
+test("p_opens_what_next_for_the_marked_house_with_the_plan_shown_also_after_i_folded_it", async ({ page }) => {
+  // Catches P opening a pane for no house, a folded list left folded, and a pane that hasn't the keyboard.
+  await openTown(page, "/", planned());
+  await page.keyboard.press("p");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("p");
+  await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText("What next in alpha");
+  await expect(planList(page)).toBeVisible();
+  await expect(pane(page)).toBeFocused();
+  await page.keyboard.press("p");
+  await expect(planList(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("p");
+  await expect(planList(page)).toBeVisible();
+});
+
+test("p_in_a_room_with_its_board_pressed_opens_the_rooms_house_with_the_plan_shown", async ({ page }) => {
+  await openTown(page, `/#in=${encodeURIComponent(cwd)}`, planned());
+  const board = page.getByRole("button", { name: "alpha board" });
+  await expect(board).toBeAttached();
+  await page.keyboard.press("Enter");
+  await expect(board).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("p");
+  await expect(planList(page)).toBeVisible();
+  await expect(pane(page)).toBeFocused();
+});
+
+test("with_another_pane_or_the_key_sheet_open_p_does_nothing", async ({ page }) => {
+  // Catches P opening over a panel, the PR pane, Settings, Morning or the key sheet, or showing the list behind them.
+  await openTown(page, "/", planned());
+  await page.keyboard.press("ArrowLeft");
+  for (const [open, name] of [
+    [() => townButton(page, /^rester/).click(), "rester details"],
+    [() => townButton(page, /^#13/).click(), "Pull request 13"],
+    [() => page.getByRole("button", { name: "Settings" }).click(), "Settings"],
+    [() => page.getByRole("button", { name: "Morning", exact: true }).click(), "Morning"],
+    [() => page.keyboard.press("?"), "Key sheet"],
+  ] as const) {
+    await open();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await page.keyboard.press("p");
+    await expect(pane(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await page.keyboard.press("n");
+  await expect(planButton(page)).toHaveAttribute("aria-expanded", "false");
+});
+
+test("p_in_a_house_without_a_plan_opens_what_next_as_n_does_and_leaves_the_list_folded", async ({ page }) => {
+  // Catches P doing nothing there, and a list shown later by a press that had nothing to show.
+  const { send } = await openTown(page);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("p");
+  await expect(pane(page)).toBeFocused();
+  await expect(planButton(page)).toHaveCount(0);
+  await expect(planList(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  send(town([{ project: "alpha", cwd, leads: [], ...planned() }]));
+  await page.keyboard.press("n");
+  await expect(planButton(page)).toHaveAttribute("aria-expanded", "false");
+});
+
+test("on_the_work_view_p_does_nothing_with_no_pane_and_works_after_next_step", async ({ page }) => {
+  // Catches P picking some house of the list.
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], ...planned() }]));
+  await page.goto("/work.html");
+  await expect(nextButton(page)).toBeVisible();
+  await page.keyboard.press("p");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await nextButton(page).click();
+  await expect(planButton(page)).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("p");
+  await expect(planList(page)).toBeVisible();
+});
+
+test("while_a_lead_i_started_is_on_its_way_p_is_the_leads_and_opens_nothing", async ({ page }) => {
+  await openTown(page, "/", planned());
+  const starts = await holdStarts(page);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("n");
+  await page.keyboard.press("0");
+  await page.keyboard.press("Enter");
+  await starts.answer(201, JSON.stringify({ id: "abcd1234" }));
+  await expect(pane(page)).toHaveCount(0);
+  await page.keyboard.press("p");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a_start_from_the_town_posts_the_run_and_closes_the_pane", async ({ page }) => {

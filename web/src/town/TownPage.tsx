@@ -269,7 +269,7 @@ export function TownPage() {
   useLayer("press", showing && pressed, () => setPressed(false));
   useLayer("classroom", showing, () => go(null));
 
-  // No pane is open (a panel, Settings, a pull request's, What next, Morning, the key sheet): then the arrows, Enter and N act.
+  // No pane is open (a panel, Settings, a pull request's, What next, Morning, the key sheet): then the arrows, Enter, N and P act.
   const free = !shown && !ended && !settings && !pr && !next && !morning && !sheet;
   // The arrows and Enter move the mark in the town alone.
   const keysOn = !showing && free;
@@ -292,7 +292,14 @@ export function TownPage() {
   useKey("Enter", () => setPressed(true), showing && free);
   // N opens What next for the room's house, else the marked one.
   const nextCwd = classroom?.cwd ?? (hasMark ? marked : null);
-  useKey("n", () => nextCwd !== null && openNext(nextCwd), free && nextCwd !== null);
+  const canNext = free && nextCwd !== null;
+  useKey("n", () => nextCwd !== null && openNext(nextCwd), canNext);
+  // P opens it too, with the plan's specs shown; a house without a plan leaves that choice as it was.
+  useKey("p", () => {
+    if (nextCwd === null) return;
+    if (index.houses.get(nextCwd)?.plan) planShown.onShown(true);
+    openNext(nextCwd);
+  }, canNext);
 
   /** Opens parcel `number` of `cwd`: the Queen's review when it is ready, else the PR pane (never GitHub). */
   const openParcel = useCallback(

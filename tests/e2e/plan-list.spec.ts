@@ -239,6 +239,23 @@ test("seven_specs_dont_scroll_and_a_short_window_gives_the_list_35_percent", asy
   await expect.poll(() => list(page).evaluate((el) => el.clientHeight)).toBe(175);
 });
 
+test("the_list_is_in_the_tab_order_only_while_it_scrolls", async ({ page }) => {
+  // Catches a long list the keyboard reaches in Chromium alone, and a short one that takes a Tab for nothing.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const { send } = await openPane(page, { plan: long(1) });
+  await page.keyboard.press("p");
+  await expect(list(page)).toHaveAttribute("tabindex", "0");
+  send(planned(["building", "todo", "todo"]));
+  await expect(rows(page)).toHaveCount(3);
+  await expect(list(page)).not.toHaveAttribute("tabindex");
+  await button(page).focus();
+  await page.keyboard.press("Tab");
+  await expect(list(page)).not.toBeFocused();
+  // A shorter window alone makes it scroll.
+  await page.setViewportSize({ width: 1280, height: 150 });
+  await expect(list(page)).toHaveAttribute("tabindex", "0");
+});
+
 test("showing_it_brings_it_into_view_and_hiding_it_scrolls_the_pane_nowhere", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 400 });
   await openPane(page, ready({}, planned()));

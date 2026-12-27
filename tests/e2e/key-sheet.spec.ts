@@ -175,7 +175,7 @@ test("question_mark_opens_the_key_sheet_listing_every_key_and_where_it_works", a
     ["Space", "any pane"], ["Shift+Space", "any pane"], ["Enter", "An open card"], ["Enter", "no pane open"], ["Enter", "Classroom, no pane open"], ["Esc", "board pressed"], ["Esc", "terminal"],
     ["← → ↑ ↓", "no pane open"], ["1–4", "An open card"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
     ["Cmd+Enter", "reply box"], ["M", "typing places"], ["L", "typing places"], ["?", "typing places"], ["Cmd+Esc", "terminal"],
-    ["N", "the room you're in"], ["1–9", "puts the keyboard in its first empty blank"], ["Enter", "Starts the recommended step, a second after it shows; Esc stops it for 1.5 s; when it won't it says why."],
+    ["N", "the room you're in"], ["P", "Shows or hides the plan's specs"], ["1–9", "puts the keyboard in its first empty blank"], ["Enter", "Starts the recommended step, a second after it shows; Esc stops it for 1.5 s; when it won't it says why."],
     ["Cmd+Enter", "a field of the open row"], ["0", "Picks your own prompt and goes to Start: Enter starts."],
   ]) {
     await expect(row(key, where), `${key} (${where})`).toBeVisible();
@@ -212,6 +212,17 @@ test("the_key_sheets_q_row_says_a_second_after_the_card_shows_and_one_ask_per_pr
   const row = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^Q$/ }) }).filter({ hasText: "An open card" });
   await expect(row).toContainText("an open card, a second after it shows; one ask per press");
   await expect(row).not.toContainText("Enter's rule");
+});
+
+test("the_key_sheets_p_row_stands_after_ns_and_says_where_p_works_and_what_it_shows", async ({ page }) => {
+  await open(page, lettered());
+  await page.keyboard.press("?");
+  const after = sheet(page).locator("tr").filter({ has: page.locator("td.key", { hasText: /^N$/ }) }).locator("+ tr").locator("td");
+  await expect(after).toHaveText([
+    "P",
+    "The What next pane; town with a marked house, classroom, no pane open",
+    "Shows or hides the plan's specs, each with its state, the current one marked. Outside the pane it opens What next with them shown. In a house without a plan there is nothing to show.",
+  ]);
 });
 
 test("the_keyboard_icon_opens_the_key_sheet_on_the_town_and_the_work_view", async ({ page }) => {
