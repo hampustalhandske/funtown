@@ -107,8 +107,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 10. **A click** does what P does. The focus behaves as with every button: after a mouse click no button keeps it, a
     field that had it loses it and keeps its text (Enter's second then starts again, by spec 3's decision 35), and P and
     Enter work on the page. Pressed by Tab and Enter, the button keeps the focus, being the same element shown and
-    hidden. In the undo window a mouse click still works and stops nothing. While a start is on its way the button works
-    too.
+    hidden. In the undo window a mouse click still works and stops nothing, and so does Enter on the button when it has
+    the focus, since Enter presses a focused button everywhere. While a start is on its way the button works too.
 
 **The list**
 
@@ -134,7 +134,7 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 
     | Row | Look |
     |---|---|
-    | current, file fresh | ink rule on its left, pale amber ground, bold name, tag "now", amber chip |
+    | current, file fresh | ink rule at left, pale amber ground, bold name, tag "now", amber chip (grey if unknown) |
     | current, file old | the rule in the muted colour, no amber, bold name, tag "last known", grey chip |
     | merged | muted text; the chip pale green |
     | dropped | muted text, the name alone struck through; the chip grey |
@@ -146,8 +146,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 15. **The foot line,** muted, under the list and outside its scroll: "From <project>'s phase file, written 2 h ago. P
     folds it." with the age in the phase badge's words. For an old file: "From <project>'s phase file, old: 6 days. P
     folds it." P is a keycap. The time is the plan's own `at`.
-16. **A done plan** shows every row grey and none marked. **A plan of one spec** is a list of one row. Neither has words
-    of its own; line 2 has said it.
+16. **A done plan** shows every row as the table has merged and dropped rows, and none marked. **A plan of one spec** is
+    a list of one row. Neither has words of its own; line 2 has said it.
 17. **A long plan.** A file may hold up to 24 specs (spec 2, decision 3). The list is as tall as its rows up to 15rem or
     35% of the window's height, whichever is less, then scrolls inside itself. A plan of seven one-line names fits
     without scrolling in a window 800 px high. Beat: letting it grow, because the list stays shown, and N then Enter
@@ -157,8 +157,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     never the pane. With no current spec it starts at the top. Tab reaches a list that scrolls, and the arrows scroll
     it.
 19. **The pane's scroll.** When P or the button shows the list, the pane scrolls just enough to bring line 2 and the
-    list into view, so P never seems dead far down the pane. Hiding it, or opening the pane with it shown already,
-    scrolls nothing.
+    list into view, so P never seems dead far down the pane. Hiding it, or opening the pane with it shown already (by P
+    from the town too), scrolls the pane nothing; the list still puts its current spec in view.
 20. **For a screen reader** it is an ordered list named "The plan's specs", and stays a list although its own numbers
     are drawn as text. A row reads in the order number, name, tag, state: "3 What next recommends one step now
     building". Showing it announces nothing beyond the button's state, and it is no live region.
