@@ -918,3 +918,193 @@ test("a_house_with_no_phase_file_shows_no_lines_and_no_section", async ({ page }
   await expect(headings(page)).toHaveCount(0);
   await expectRows(page, ["1 Plain step own worktree", "0 Your own prompt in the house or own worktree"]);
 });
+
+/** A house whose phase file, a minute old, names the next step "Build one ticket" with `spec` filled and `ticket` refused; `over` is laid on the step, `more` on the house. */
+const ready = (over: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => ({
+  phase: phase(),
+  next: { recipe: "Build one ticket", blanks: { spec: "alpha" }, refused: ["ticket"], why: "It is next on the plan.", at: Date.now() - 60_000, ...over },
+  recommended: {},
+  ...more,
+});
+const DAY = 86_400_000;
+const filled = { blanks: { spec: "alpha", ticket: "05" }, refused: undefined };
+/** Holds every `/runs` the page posts unanswered, and gives their bodies. */
+async function watchRuns(page: Page) {
+  const bodies: Record<string, unknown>[] = [];
+  await page.route("**/runs", (r) => void bodies.push(r.request().postDataJSON()));
+  return bodies;
+}
+const inSection = (page: Page) => row(page, "Build one ticket");
+const promptOf = (page: Page) => inSection(page).getByRole("textbox", { name: "Prompt" });
+
+test("the_next_step_is_the_first_row_open_and_filled_and_start_says_it_was_filled", async ({ page }) => {
+  // Catches the step listed twice, its digit or the ones after it wrong, a field that hides where its value came from, and a start that doesn't say how it was sent.
+  recipes([GRILL, PLAIN, BUILD]);
+  const bodies = await watchRuns(page);
+  await openHouse(page, ready());
+  await expect(headings(page)).toHaveText(["Recommended", "Other steps"]);
+  await expectRows(page, [
+    "1 Build one ticket next step own worktree sends implementer, reviewer",
+    "2 Grill this in the house sends no agents",
+    "3 Plain step own worktree",
+    "0 Your own prompt in the house or own worktree",
+  ]);
+  const picked = inSection(page);
+  await expect(picked).toContainText("It is next on the plan.");
+  await expect(pane(page)).toContainText("The next step is from alpha's phase file.");
+  const [spec, ticket] = [picked.getByRole("textbox", { name: "spec", exact: true }), picked.getByRole("textbox", { name: "ticket", exact: true })];
+  await expect(spec).toHaveValue("alpha");
+  await expect(spec).toHaveAccessibleDescription("from the next step");
+  await expect(ticket).toHaveAttribute("placeholder", "type ticket");
+  await expect(ticket).toHaveAccessibleDescription("left for you: its value wasn't one short word");
+  await expect(picked.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await spec.fill("beta");
+  await expect(spec).toHaveAccessibleDescription("");
+  await spec.fill("alpha");
+  await expect(spec).toHaveAccessibleDescription("from the next step");
+  await ticket.fill("05");
+  await expect(promptOf(page)).toHaveValue("Build alpha ticket 05, then alpha again");
+  await picked.getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => bodies).toEqual([
+    { cwd, prompt: "Build alpha ticket 05, then alpha again", where: "run", recipe: "Build one ticket", step: { row: "recommended", sent: "filled", blanks: { spec: "alpha", ticket: "05" } } },
+  ]);
+});
+
+test("a_field_of_another_recipe_row_says_nothing_of_the_next_step", async ({ page }) => {
+  recipes([GRILL, BUILD]);
+  await openHouse(page, ready());
+  await page.keyboard.press("2");
+  const topic = row(page, "Grill this").getByRole("textbox", { name: "topic" });
+  await expect(topic).toHaveAccessibleDescription("");
+  await expect(topic).not.toHaveAttribute("placeholder");
+});
+
+test("a_started_step_arrives_folded_says_a_merge_the_file_lacks_and_opens_and_starts_by_click", async ({ page }) => {
+  recipes([BUILD]);
+  const bodies = await watchRuns(page);
+  const started = { recommended: { started: Date.now() - 5 * 60_000 - 5_000 }, lastMerged: { ...merge(), number: 71, at: Date.now() - 60_000 } };
+  await openHouse(page, ready({ ...filled, at: Date.now() - 10 * 60_000 }, started));
+  await expect(inSection(page)).toContainText("started 5 min ago");
+  await expect(inSection(page)).toContainText("#71 merged since, and the phase file hasn't caught up. It moves when a session starts here or main is pulled.");
+  await expect(promptOf(page)).toHaveCount(0);
+  await inSection(page).getByRole("button", { name: "Build one ticket" }).click();
+  await inSection(page).getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => bodies.map((b) => b.step)).toEqual([{ row: "recommended", sent: "named", blanks: { spec: "alpha", ticket: "05" } }]);
+});
+
+test("an_old_files_step_is_open_with_its_age_and_starts_by_click", async ({ page }) => {
+  recipes([BUILD]);
+  const bodies = await watchRuns(page);
+  await openHouse(page, ready({ ...filled, at: Date.now() - 6 * DAY - 60_000 }, { recommended: { started: Date.now() - 5 * DAY - 60_000 } }));
+  await expect(inSection(page).locator(".tags")).toHaveText("last known, 6 days old started 5 days ago");
+  await inSection(page).getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+});
+
+test("a_label_that_matches_no_recipe_gives_a_note_and_picks_nothing", async ({ page }) => {
+  recipes([BUILD]);
+  await openHouse(page, ready({ recipe: "Build <b>two</b>" }, { recommended: undefined }));
+  await expect(headings(page)).toHaveText(["Recommended", "Fits build now", "Other steps"]);
+  await expect(pane(page).locator(".unmatched")).toHaveText(`The next step names "Build <b>two</b>", which isn't in ${RECIPES}. Nothing is picked.`);
+  await expect(pane(page).getByRole("textbox")).toHaveCount(0);
+});
+
+test("a_row_picked_before_the_recipes_come_stays_open_with_its_text_and_the_step_arrives_folded", async ({ page }) => {
+  recipes([BUILD]);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/recipes", async (route: Route) => {
+    await held;
+    await route.continue();
+  });
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], ...ready() }]));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await page.keyboard.press("0");
+  const own = row(page, "Your own prompt").getByRole("textbox", { name: "Prompt" });
+  await own.fill("mine");
+  release();
+  await expect(inSection(page)).toContainText("next step");
+  await expect(promptOf(page)).toHaveCount(0);
+  await expect(own).toHaveValue("mine");
+  await expect(own).toBeFocused();
+});
+
+/** The pane of a house as `openHouse`, with what sends the house's next State. */
+async function followed(page: Page, over: Record<string, unknown>) {
+  await addProjectFolder(cwd);
+  const state = (o: Record<string, unknown>) => town([{ project: "alpha", cwd, leads: [], ...o }]);
+  const stream = await stubStream(page, state(over));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await expect(pane(page)).toContainText(`From ${RECIPES}`);
+  return (o: Record<string, unknown>) => stream.send(state(o));
+}
+
+test("untouched_the_row_follows_the_file_and_reads_the_recipes_again", async ({ page }) => {
+  // Catches yesterday's step left in a pane open overnight, a recipe added since that stays unknown, and a started step that stays folded once ready.
+  recipes([BUILD]);
+  const send = await followed(page, ready({}, { recommended: { started: Date.now() } }));
+  await expect(inSection(page)).toContainText("started just now");
+  await expect(promptOf(page)).toHaveCount(0);
+  send(ready());
+  await expect(promptOf(page)).toBeVisible();
+  send(ready({}, { recommended: { started: Date.now() } }));
+  await expect(inSection(page)).toContainText("started just now");
+  await expect(promptOf(page)).toBeVisible();
+  recipes([BUILD, PLAIN]);
+  send(ready({ recipe: "Plain step", blanks: undefined, refused: undefined }));
+  await expect(row(page, "Plain step").getByRole("textbox", { name: "Prompt" })).toHaveValue("Do the plain thing");
+  await expect(promptOf(page)).toHaveCount(0);
+});
+
+test("untouched_a_recipe_the_server_comes_to_know_replaces_the_note", async ({ page }) => {
+  recipes([PLAIN]);
+  const send = await followed(page, ready({}, { recommended: undefined }));
+  await expect(pane(page).locator(".unmatched")).toBeVisible();
+  recipes([PLAIN, BUILD]);
+  send(ready());
+  await expect(promptOf(page)).toBeVisible();
+  await expect(pane(page).locator(".unmatched")).toHaveCount(0);
+});
+
+test("the_keyboard_in_a_field_holds_the_row_and_its_text_and_the_row_says_the_step_changed", async ({ page }) => {
+  recipes([BUILD, PLAIN]);
+  const send = await followed(page, ready());
+  await inSection(page).getByRole("textbox", { name: "ticket" }).fill("mine");
+  await inSection(page).getByRole("textbox", { name: "ticket" }).blur();
+  send(ready({ recipe: "Plain step" }));
+  await expect(inSection(page)).toContainText("The phase file now names another next step. Close and open this pane to see it.");
+  await expect(inSection(page).getByRole("textbox", { name: "ticket" })).toHaveValue("mine");
+  send({ phase: phase() });
+  await expect(inSection(page)).toContainText("The phase file no longer names this step.");
+  await expect(promptOf(page)).toHaveValue("Build alpha ticket mine, then alpha again");
+});
+
+test("a_step_that_first_comes_after_a_pick_arrives_folded_and_leaves_the_open_row_of_its_recipe_alone", async ({ page }) => {
+  // Catches typed text lost when the recipe I am filling turns out to be the next step.
+  recipes([BUILD, PLAIN]);
+  const send = await followed(page, { phase: phase() });
+  await page.keyboard.press("1");
+  await promptOf(page).fill("my own words");
+  send(ready());
+  await expect(headings(page).first()).toHaveText("Recommended");
+  await expect(pane(page).locator("li").first()).toContainText("next step");
+  await expect(pane(page).getByRole("textbox", { name: "Prompt" })).toHaveCount(1);
+  await expect(promptOf(page).last()).toHaveValue("my own words");
+  await expect(promptOf(page).last()).toBeFocused();
+});
+
+test("a_start_on_its_way_from_another_page_stands_in_starts_place_and_no_click_starts", async ({ page }) => {
+  recipes([BUILD]);
+  const bodies = await watchRuns(page);
+  const send = await followed(page, ready(filled, { recommended: { starting: true } }));
+  const picked = inSection(page);
+  await expect(picked).toContainText("next step");
+  await expect(picked.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+  await picked.getByRole("button", { name: "Starting..." }).click({ force: true });
+  send(ready(filled));
+  await expect(picked.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  expect(bodies).toEqual([]);
+});

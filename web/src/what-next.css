@@ -24,9 +24,22 @@
 .what-next .where.house { background: #e3efdf; }
 .what-next .where.run { background: #dbe7ff; }
 .what-next .where.either { background: linear-gradient(90deg, #e3efdf, #dbe7ff); }
+.what-next .tags { font-size: 0.75rem; color: var(--muted); }
+.what-next .tag { padding: 0 0.45rem; font-weight: 700; color: var(--ink); background: var(--amber); border: 1.5px solid var(--ink); border-radius: 0.7rem; }
+.what-next .tag.past { background: #eee6d8; border-color: var(--edge); }
+.what-next .why, .what-next .behind { margin: 0 0.55rem 0.35rem 2rem; font-size: 0.85rem; overflow-wrap: anywhere; }
+.what-next .why { font-style: italic; }
+.what-next .behind { color: #7a5200; }
+.what-next .unmatched { margin: 0; padding: 0.35rem 0.55rem; font-size: 0.85rem; background: #fff3d6; border: 1.5px solid #d9b04f; border-radius: 0.4rem; overflow-wrap: anywhere; }
 .what-next .detail { padding: 0 0.55rem 0.5rem 2rem; }
-.what-next .blank { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0; font-size: 0.8rem; color: var(--muted); }
-.what-next .blank input { flex: 1; min-width: 0; box-sizing: border-box; padding: 0.15rem 0.4rem; font: inherit; font-size: 0.85rem; color: var(--ink); background: #fff; border: 1.5px solid #bbb; border-radius: 0.4rem; }
+.what-next .blank { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.25rem 0; font-size: 0.8rem; color: var(--muted); }
+.what-next .blank label { display: contents; }
+.what-next .blank input { flex: 1; min-width: 6rem; box-sizing: border-box; padding: 0.15rem 0.4rem; font: inherit; font-size: 0.85rem; color: var(--ink); background: #fff; border: 1.5px solid #bbb; border-radius: 0.4rem; }
+.what-next .blank span { font-size: 0.72rem; }
+.what-next .blank.filled span { color: #7a5200; }
+.what-next .blank.filled input { background: #fff6df; border-color: #c79a35; }
+.what-next .blank.left span { color: #b0363b; }
+.what-next .blank.left input { border: 1.5px dashed #b0363b; }
 .what-next .blank input:disabled { background: #eee; color: #999; }
 .what-next .prompt { display: block; margin-top: 0.4rem; font-size: 0.8rem; color: var(--muted); }
 .what-next textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 0.15rem; padding: 0.35rem 0.5rem; font: 0.8rem/1.35 ui-monospace, Menlo, monospace; color: var(--ink); background: #fff; border: 1.5px solid #999; border-radius: 0.4rem; resize: vertical; }
