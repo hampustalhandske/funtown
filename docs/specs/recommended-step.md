@@ -186,7 +186,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
    could be started again from a reopened pane or from a second page. While one is on its way, a second request with
    `row: recommended` for the same house is answered 409 "This step is already starting." and starts nothing. On its way
    ends by itself 5 s after the start's time limit, whatever `claude` does, so a `claude` that never answers can't lock
-   a house's step.
+   a house's step. The step then counts as started, as decision 13 has it for a start stopped at its time limit:
+   `claude` may have started it, so it must not read ready.
 **Started ("taken")**
 
 8. **The rule.** The next step is started when some earlier start of the recommended row, in this house, was the same
