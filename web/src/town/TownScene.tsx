@@ -16,7 +16,9 @@ import { World } from "./World.tsx";
 import { houseParts, signpostParts } from "./houseParts.ts";
 import { chimneyOf, doorOf, hash, HOUSE_TARGET, planOf } from "./houses.ts";
 import { groundHeight } from "./island.ts";
-import { keyOf, SIGNPOST_TARGET, type Placed, type Spot } from "./layout.ts";
+import type { Placed, Spot } from "./layout.ts";
+import { keyOf } from "./placed.ts";
+import { SIGNPOST_FACING, SIGNPOST_TARGET } from "./signpost.ts";
 import { HandFlag } from "./Flag.tsx";
 import { houseFlagParts, tableSlipParts } from "./flag.ts";
 import { PartList, Parts } from "./parts.tsx";
@@ -68,7 +70,7 @@ function Doors({ placed, where }: { placed: Placed[]; where: MutableRefObject<((
 
 /** How high above its spot a thing's name plate floats. */
 const plateHeight = (p: Placed) =>
-  p.kind === "building" ? 2.3 : p.kind === "parcel" ? 0.9 : p.kind === "signpost" ? 1.3 : p.kind === "queen" || p.kind === "you" ? 2.7 : p.pose === "wait" ? 2.4 : 2.1;
+  p.kind === "building" ? 2.3 : p.kind === "parcel" ? 0.9 : p.kind === "signpost" ? 1.5 : p.kind === "queen" || p.kind === "you" ? 2.7 : p.pose === "wait" ? 2.4 : 2.1;
 
 type Props = {
   placed: Placed[];
@@ -126,7 +128,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
   const posts = placed.filter((p): p is Extract<Placed, { kind: "signpost" }> => p.kind === "signpost");
   const stillKey = [
     ...flagged.map((b) => `${b.at.x}|${b.at.z}|${b.facing}|${b.variant}`), head ? `${head.colour}|${note === head.id}` : "",
-    ...posts.map((p) => `${p.at.x}|${p.at.z}|${p.facing}|${p.away}|${p.colour}`),
+    ...posts.map((p) => `${p.at.x}|${p.at.z}|${p.away}|${p.colour}`),
   ].join("\n");
   const stillParts = useMemo(() => {
     const list = new PartList();
@@ -197,7 +199,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
         // The post is instanced parts, which take no clicks; an unseen box round it and its arrow takes them, ending before the house's.
         const { back, out, depth, height } = SIGNPOST_TARGET;
         return (
-          <group position={on(p.at)} rotation-y={p.facing}>
+          <group position={on(p.at)} rotation-y={SIGNPOST_FACING}>
             {pick(
               p,
               <mesh visible={false} position={[(p.away * (out - back)) / 2, height / 2, 0]}>

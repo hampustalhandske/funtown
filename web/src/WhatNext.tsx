@@ -6,11 +6,12 @@ import type { Next } from "../../server/plan.ts";
 import { MODELS, type House } from "../../server/types.ts";
 import { NoStepNote, StandsLines } from "./HouseStands.tsx";
 import { KeyLine, useKeyLine } from "./KeyLine.tsx";
-import { byKeyboard, inTextBox, paneOf, useArmed, useCovered, useEnterTaken, useKey, useLayer, useUndo } from "./keys.ts";
+import { useEnterStart } from "./enter-start.ts";
+import { byKeyboard, inTextBox, paneOf, useKey, useLayer } from "./keys.ts";
 import { noStepWords } from "./pane-words.ts";
 import type { Failure } from "./post.ts";
-import { besideStart, changedWords, enterWaits, fieldMark, followStep, mergedWords, rowWaits, stepSent, tagWords, textWaits, unmatchedWords, waitWords, type EnterWait, type RecommendedRow } from "./recommended-row.ts";
-import { blankLeft, orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type OwnStart, type Place, type Row } from "./recipes.ts";
+import { besideStart, changedWords, enterWaits, fieldMark, followStep, mergedWords, rowWaits, stepSent, tagWords, unmatchedWords, waitWords, type EnterWait, type RecommendedRow } from "./recommended-row.ts";
+import { orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, textWaits, type OwnStart, type Place, type Row, type TextWait } from "./recipes.ts";
 import { Starting, type StartRequest } from "./Starts.tsx";
 import { funtownToken } from "./token.ts";
 import "./what-next.css";
@@ -104,15 +105,15 @@ function Blank({ name, value, off, next, onChange }: { name: string; value: stri
 type Draft = { typed: Record<string, string>; edited: string | null; place?: Place; model: string; agentsModel: string };
 const NO_DRAFT: Draft = { typed: {}, edited: null, model: "", agentsModel: "" };
 
-/** What an open row holds: its fields' `values`, the prompt as `text`, the first `blank` left in it, the words of what Start waits on, what the own row does, and the `request` a start posts. */
-type Held = { values: Record<string, string>; text: string; blank?: string; wait?: string; own: OwnStart; request: Omit<StartRequest, "project" | "pane"> };
+/** What an open row holds: its fields' `values`, the prompt as `text`, what Start waits on (`waits`) and its `words`, what the own row does, and the `request` a start posts. */
+type Content = { values: Record<string, string>; text: string; waits?: TextWait; words?: string; own: OwnStart; request: Omit<StartRequest, "project" | "pane"> };
 
 /**
  * What `row` holds with the user's `draft`. On the recommended row `next` is the step it shows, whose values its fields hold until
  * the user types over them. An empty own prompt starts a plain lead in the house (`/sessions`), a typed one a run or, in the
  * house, a lead with the prompt (`/runs`).
  */
-function heldBy(row: Row, next: Next | undefined, { typed, edited, place, model, agentsModel }: Draft, house: House): Held {
+function contentOf(row: Row, next: Next | undefined, { typed, edited, place, model, agentsModel }: Draft, house: House): Content {
   const recipe = row.kind === "recipe" ? row.recipe : null;
   const values = { ...next?.blanks, ...typed };
   const text = edited ?? (recipe ? fillPrompt(recipe.prompt, values, house.cwd) : "");
@@ -122,30 +123,26 @@ function heldBy(row: Row, next: Next | undefined, { typed, edited, place, model,
   const kind = where === "house" ? "lead" : "run";
   // Where the start came from, for the server's starts log.
   const step = recipe && next ? stepSent(recipe, next, values, text, house.cwd) : { row: recipe ? "other" : "own" };
-  const request: Held["request"] =
+  const request: Content["request"] =
     !recipe && own.call === "sessions"
       ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models, step } }
       : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }), step } };
-  return { values, text, blank: recipe ? blankLeft(recipe, text) : undefined, wait: recipe ? startWait(recipe, text) : own.wait, own, request };
+  const waits = recipe ? textWaits(recipe, text) : own.wait === undefined ? undefined : { why: "empty" as const };
+  return { values, text, waits, words: recipe ? startWait(recipe, text, edited !== null) : own.wait, own, request };
 }
 
 /**
- * The open row's body, showing what it holds (`held`) and giving what the user changes to `onDraft`. A recipe: one field per blank, the
- * prompt (the fields fill it until it is edited by hand, then they grey), Run on and Agents on, where it starts, and Start. The own
- * prompt: Where, Run on, Agents on, the prompt, the line that says what Start does, and Start. While its start is `pending` Start keeps
- * the focus, says "Starting..." (and, with `keeping`, that what is typed goes to the lead) and takes no second press, and after a failure
- * everything is kept. On the recommended row `next` is the step it shows, and with `elsewhere`, a start of the step on its way from
- * another page, Start reads "Starting..." and starts nothing. While `waiting`, in the undo window, words stand in Start's place. `cap`
- * shows the Enter key on Start, `beside` is what stands beside it, `onStart` a press of it (by the keyboard or not), and
- * Cmd+Enter in any field is `onCmdEnter`.
+ * The open row's body, showing its `content` and giving what the user changes to `onDraft`: a recipe's fields, prompt and models, or
+ * the own prompt's place, and Start. `next` is the recommended row's step; `pending` is a start from this pane, `elsewhere` one of
+ * the step from another page, `waiting` the undo window; `cap` shows the Enter key on Start and `beside` stands beside it.
  */
-function Picked({ row, next, house, draft, onDraft, held, pending, elsewhere, waiting, keeping, cap, beside, onStart, onCmdEnter }: {
-  row: Row; next?: Next; house: House; draft: Draft; onDraft: (draft: Draft) => void; held: Held;
+function Picked({ row, next, house, draft, onDraft, content, pending, elsewhere, waiting, keeping, cap, beside, onStart, onCmdEnter }: {
+  row: Row; next?: Next; house: House; draft: Draft; onDraft: (draft: Draft) => void; content: Content;
   pending: boolean; elsewhere: boolean; waiting: boolean; keeping: boolean; cap: boolean; beside: string;
   onStart: (byKey: boolean) => void; onCmdEnter: () => void;
 }) {
   const recipe = row.kind === "recipe" ? row.recipe : null;
-  const { values, text, wait, own } = held;
+  const { values, text, waits, own } = content;
   const choices = (
     <div className="choices">
       <Choice label="Run on" value={draft.model} onChange={(model) => onDraft({ ...draft, model })} />
@@ -178,8 +175,8 @@ function Picked({ row, next, house, draft, onDraft, held, pending, elsewhere, wa
         <div className="act sending" role="status">Starting {labelOf(row)}... <small><kbd>Esc</kbd> to undo</small></div>
       ) : (
         <div className="act">
-          <button type="button" className="start" disabled={!pending && !elsewhere && wait !== undefined} aria-disabled={pending || elsewhere || undefined} aria-busy={pending || elsewhere || undefined} onClick={(e) => onStart(byKeyboard(e))}>{elsewhere ? "Starting..." : "Start"}{cap && <kbd aria-hidden="true">Enter</kbd>}</button>
-          <span className={`wait${pending || wait === undefined ? " ok" : ""}`}><Starting on={pending} keeping={keeping} />{!pending && !elsewhere && beside}</span>
+          <button type="button" className="start" disabled={!pending && !elsewhere && waits !== undefined} aria-disabled={pending || elsewhere || undefined} aria-busy={pending || elsewhere || undefined} onClick={(e) => onStart(byKeyboard(e))}>{elsewhere ? "Starting..." : "Start"}{cap && <kbd aria-hidden="true">Enter</kbd>}</button>
+          <span className={`wait${pending || waits === undefined ? " ok" : ""}`}><Starting on={pending} keeping={keeping} />{!pending && !elsewhere && beside}</span>
         </div>
       )}
     </div>
@@ -187,21 +184,11 @@ function Picked({ row, next, house, draft, onDraft, held, pending, elsewhere, wa
 }
 
 /**
- * The What next pane of `house`, shared by both pages (a `pane` layer: Esc closes it): two lines on where the house
- * stands, under "Recommended" the project's next step as the first row (`followStep`, listed nowhere else), a note when its label
- * matches no recipe, or why a plan has none (with its open PRs, which `onPr` opens), the rows of the
- * recipes file (read each time the pane opens) with the house's phase put first, then "Your own prompt", which is there at once and
- * keeps what was typed and chosen in it when the recipes come above it. The pane takes the keyboard when it opens. Outside typing
- * places keys 1 to 9 pick a recipe, which as a click on one puts the keyboard in its first empty blank, and
- * 0 picks the own prompt and puts the keyboard on its Start, or in its prompt while Start waits for one. Enter starts the
- * recommended step, once it has been ready for a second and through the 1.5 s undo window, at whose end all is checked again;
- * Cmd+Enter in a field starts the open row at once; either says in the key line why it doesn't. `now` is the
- * page's clock, which judges the phase file's age. Until the user touches the pane (picks a row, has the keyboard in one, or starts)
- * the recommended row is the house's as it is now, and the recipes are read again when the step changes or the server comes to know it or not;
- * from then on, until the pane closes, the row, what is in it and the order of the rows stay. A start goes to `start`, the
- * page's one place for them, which closes this pane once it worked, if it is still open. While one is on its way no other
- * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick. `keeping` is the
- * house name of the start that what is typed goes to (`useStarts`).
+ * The What next pane of `house`, shared by both pages: where the house stands, its next step as the first row (`followStep`) or
+ * why it has none (`onPr` opens one of its PRs), the recipes file's rows, and the own prompt, which is there before the recipes are
+ * read. Once the user touches the pane, the rows, their order and what is in them stay until it closes. `now` is the page's clock,
+ * `start` the page's one place for starts, which closes this pane once one worked, and `keeping` the house name of the start
+ * that what is typed goes to (`useStarts`).
  */
 export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onPr: (number: number) => void; onClose: () => void }) {
   const box = useLayer("pane", true, onClose);
@@ -245,10 +232,10 @@ export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house:
   const rows: Keyed[] = step ? [{ key: NEXT_KEY, row: { kind: "recipe", recipe: step.recipe, fits: false } }, ...others] : others;
   const open = rows.find(({ key }) => key === picked);
   const shownStep = picked === NEXT_KEY ? step : undefined;
-  const held = open && heldBy(open.row, shownStep?.next, draft, house);
+  const content = open && contentOf(open.row, shownStep?.next, draft, house);
   // For what is done right after a pick is drawn.
-  const latest = useRef(held);
-  latest.current = held;
+  const latest = useRef(content);
+  latest.current = content;
   const choose = (key: string) => {
     touch();
     if (picked === key) return;
@@ -260,9 +247,11 @@ export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house:
   /** Puts the keyboard in the first blank left of the open row: its field or, in a prompt edited by hand, the blank there, selected. Says whether there was one. */
   const toBlank = (): boolean => {
     const li = box.current?.querySelector("li.on");
-    const blank = latest.current?.blank;
+    const waits = latest.current?.waits;
+    if (waits?.why !== "blank") return false;
+    const blank = waits.name;
     const input = [...(li?.querySelectorAll<HTMLInputElement>("[data-blank]") ?? [])].find((el) => el.dataset.blank === blank);
-    if (!li || blank === undefined || !input) return false;
+    if (!li || !input) return false;
     if (!input.disabled) input.focus();
     else {
       const prompt = li.querySelector("textarea")!;
@@ -273,16 +262,16 @@ export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house:
     return true;
   };
   /** Says in the key line why a key starts nothing, and does what goes with it: opens a folded step, goes to a blank left. */
-  const refuse = (why: EnterWait) => {
-    const words = waitWords(why, { now, next: step?.next ?? next, started: step?.started, open: picked !== null, blank: held?.blank, edited: draft.edited !== null });
-    if (why === "folded") choose(NEXT_KEY);
+  const refuse = (wait: EnterWait) => {
+    const words = waitWords(wait, { now, open: picked !== null, edited: draft.edited !== null });
+    if (wait.why === "folded") choose(NEXT_KEY);
     if (words) keyLine.say(words);
-    if (why === "blank") toBlank();
+    if (wait.why === "blank") toBlank();
   };
   const pickRecipe = (key: string) => {
     if (starting) return;
     // Only a row that is open already can have a prompt edited by hand.
-    if (picked === key && draft.edited !== null && held?.blank !== undefined) return refuse("blank");
+    if (picked === key && draft.edited !== null && content?.waits?.why === "blank") return refuse(content.waits);
     // Drawn before the focus moves, and before the next key comes.
     flushSync(() => choose(key));
     if (!toBlank()) box.current?.focus();
@@ -294,51 +283,31 @@ export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house:
     setFailed(await start({ ...what, project: house.project, pane: paneOf(box.current) }));
     setStarting(false);
   };
-  // Enter: the arm rule's second runs while all else would let it start, and again for another request.
-  const covered = useCovered(box);
-  const enterTaken = useEnterTaken();
   const onItsWay = starting || Boolean(recommended?.starting);
-  const waitsOn = (armed: boolean) =>
-    enterWaits(step, {
-      house, now, armed, starting: onItsWay, text: held?.text ?? "",
-      recipes: loaded === NOT_READ ? "reading" : loaded.readable ? "read" : "unreadable",
-      picked: picked === null ? "none" : shownStep ? "this" : "another",
-    });
-  const asked = JSON.stringify(held?.request);
-  const why = waitsOn(useArmed(waitsOn(true) === undefined, asked));
-  const [waiting, startUndo, , stop] = useUndo((request: Held["request"]) => {
-    if (covered) return;
-    if (why) refuse(why);
-    else void startFrom(request);
-  }, true, true);
-  const outdated = waiting !== null && (Boolean(shownStep?.changed) || JSON.stringify(waiting) !== asked);
-  useLayoutEffect(() => {
-    if (!outdated) return;
-    stop();
-    keyLine.say("Not started: the row changed.");
-  }, [outdated]);
-  useKey("Enter", () => {
-    if (covered) return;
-    if (why || !held) return why && refuse(why);
-    touch();
-    keyLine.clear();
-    startUndo(held.request);
+  const { waiting, stop, cap } = useEnterStart({
+    box, request: content?.request, stepChanged: Boolean(shownStep?.changed), refuse, say: keyLine.say, clear: keyLine.clear, touch,
+    send: (request) => void startFrom(request),
+    waits: (armed) =>
+      enterWaits(step, {
+        house, now, armed, starting: onItsWay, text: content?.text ?? "",
+        recipes: loaded === NOT_READ ? "reading" : loaded.readable ? "read" : "unreadable",
+        picked: picked === null ? "none" : shownStep ? "this" : "another",
+      }),
   });
   const startNow = (byKey: boolean) => {
-    if (!held || held.wait !== undefined || starting || (shownStep && onItsWay)) return;
+    if (!content || content.waits !== undefined || starting || (shownStep && onItsWay)) return;
     keyLine.clear();
     // Out of the field: what is typed after Cmd+Enter is the lead's, and the field goes with the pane.
-    if (byKey && held.request.kind === "lead") box.current?.querySelector<HTMLElement>(".start")?.focus();
-    void startFrom(held.request);
+    if (byKey && content.request.kind === "lead") box.current?.querySelector<HTMLElement>(".start")?.focus();
+    void startFrom(content.request);
   };
   const cmdEnter = () => {
-    if (!open || !held) return;
+    if (!content) return;
     // It sends what waits in the undo window at once: Start is back before it takes the focus.
     if (waiting) flushSync(stop);
-    const wait = shownStep ? rowWaits(shownStep, { now, starting: onItsWay, open: true, text: held.text })
-      : starting ? "starting"
-      : open.row.kind === "recipe" ? textWaits(open.row.recipe, held.text)
-      : held.wait && "empty";
+    const wait: EnterWait | undefined = shownStep ? rowWaits(shownStep, { now, starting: onItsWay, open: true, text: content.text })
+      : starting ? { why: "starting" }
+      : content.waits;
     if (wait) refuse(wait);
     else startNow(true);
   };
@@ -368,7 +337,7 @@ export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house:
       <li key={key} className={picked === key ? "on" : undefined} onFocus={touch}>
         <button type="button" className="pick" aria-expanded={picked === key} aria-disabled={(starting && picked !== key) || undefined} onMouseDown={(e) => starting && picked !== key && e.preventDefault()} onClick={() => (row.kind === "recipe" ? pickRecipe(key) : !starting && choose(key))}>
           {digit && <kbd>{digit}</kbd>} <span className="label">{labelOf(row)}</span>{" "}
-          {tags && <span className="tags"><span className={tags.tag === "next step" ? "tag" : "tag past"}>{tags.tag}</span>{tags.also && ` ${tags.also}`} </span>}
+          {tags && <span className="tags"><span className={tags.tag === "next step" ? "tag" : "tag past"}>{tags.tag}</span>{tags.also && ` ${tags.also}`}{picked !== key && recommended?.starting && " Starting..."} </span>}
           <span className="meta">
             <span className={`where ${whereOf(row)}`}>{WHERE_WORDS[whereOf(row)]}</span>
             {sends && <> {sends}</>}
@@ -377,11 +346,11 @@ export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house:
         {shown?.next.why && <p className="why">{shown.next.why}</p>}
         {merged && <p className="behind">{merged}</p>}
         {shown?.changed && <p className="behind">{changedWords(shown.changed)}</p>}
-        {picked === key && held && (
+        {picked === key && content && (
           <Picked
-            row={row} next={shown?.next} house={house} draft={draft} onDraft={setDraft} held={held}
+            row={row} next={shown?.next} house={house} draft={draft} onDraft={setDraft} content={content}
             pending={starting} elsewhere={Boolean(shown && !starting && recommended?.starting)} waiting={waiting !== null} keeping={keeping === house.project}
-            cap={Boolean(shown) && !why && !covered && !enterTaken} beside={shown ? besideStart(shown, held.text, now) : held.wait ?? "Cmd+Enter in a field starts too"}
+            cap={Boolean(shown) && cap} beside={shown ? besideStart(shown, { text: content.text, edited: draft.edited !== null, now }) : content.words ?? "Cmd+Enter in a field starts too"}
             onStart={startNow} onCmdEnter={cmdEnter}
           />
         )}

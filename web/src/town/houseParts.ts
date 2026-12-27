@@ -2,6 +2,7 @@ import { GOLD, shade } from "./colours.ts";
 import { chimneyFoot, DOOR, paintOf, planOf, type Variant } from "./houses.ts";
 import { groundHeight } from "./island.ts";
 import type { PartList, Vec } from "./parts.tsx";
+import { SIGNPOST, SIGNPOST_FACING } from "./signpost.ts";
 import type { Spot } from "./layout.ts";
 
 const TRIM = "#7a5a42";
@@ -174,12 +175,15 @@ export function houseParts(list: PartList, { cwd, colour, at, facing, variant }:
 }
 
 /**
- * The parts of a signpost at `at` on a house turned `facing`: a wooden post about 0.9 high with an arrow board in the project
- * `colour`, its tip (a box turned 45 degrees) pointing to the house's left (`away` -1) or right (1), away from it.
+ * The parts of a signpost at `at`, turned to the camera: a wooden post with an arrow board in the project `colour`, its tip (a
+ * box turned 45 degrees) pointing left (`away` -1) or right (1).
  */
-export function signpostParts(list: PartList, { colour, at, facing, away }: { colour: string; at: Spot; facing: number; away: -1 | 1 }): void {
-  list.at(at.x, groundHeight(at.x, at.z), at.z, facing);
-  list.put("box", [0, 0.45, 0], { s: [0.1, 0.9, 0.1], c: TRIM });
-  list.put("box", [away * 0.12, 0.72, 0.07], { s: [0.46, 0.22, 0.06], c: colour });
-  list.put("box", [away * 0.35, 0.72, 0.07], { r: [0, 0, Math.PI / 4], s: [0.2, 0.2, 0.06], c: colour });
+export function signpostParts(list: PartList, { colour, at, away }: { colour: string; at: Spot; away: -1 | 1 }): void {
+  const { height, board, tip } = SIGNPOST;
+  // The tip box's half diagonal is 0.18, so its middle stands that far in from the tip.
+  const [side, middle] = [0.18 * Math.SQRT2, height - 0.2];
+  list.at(at.x, groundHeight(at.x, at.z), at.z, SIGNPOST_FACING);
+  list.put("box", [0, height / 2, 0], { s: [0.12, height, 0.12], c: TRIM });
+  list.put("box", [away * (tip - 0.18 - board.length / 2), middle, 0.08], { s: [board.length, board.height, 0.06], c: colour });
+  list.put("box", [away * (tip - 0.18), middle, 0.08], { r: [0, 0, Math.PI / 4], s: [side, side, 0.06], c: colour });
 }

@@ -1,7 +1,8 @@
 import { LANE, WALK_SPEED, type Drawn } from "./folk.ts";
 import { LEAVE_MS } from "./interior.ts";
 import { doorOf } from "./houses.ts";
-import { keyOf, type FolkPose } from "./layout.ts";
+import type { FolkPose } from "./layout.ts";
+import { keyOf } from "./placed.ts";
 import { FOOT_PLACES, type FlagMode, type InLine } from "./line.ts";
 import { PILE_DROP } from "./court.ts";
 import { castleLocal, castleSpot, HILL, onPlateau, onStair } from "./hill.ts";

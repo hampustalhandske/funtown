@@ -9,6 +9,13 @@ export const MAX_LABEL = 60;
 /** A blank's name, as a recipe's prompt writes it between braces: the source of a pattern, lowercase letters, digits and hyphens, starting with a letter. */
 export const BLANK_NAME = "[a-z][a-z0-9-]*";
 
+/** The most blanks a next step, or a start's `step`, may carry. */
+export const MAX_BLANKS = 8;
+
+const WHOLE_BLANK_NAME = new RegExp(`^${BLANK_NAME}$`);
+/** Whether `name` is a blank's name of at most 64 characters, the most a next step or a start's `step` may name one by. */
+export const isBlankName = (name: string): boolean => name.length <= 64 && WHOLE_BLANK_NAME.test(name);
+
 /** Where one spec of a plan stands, in the project's own word: not written, spec written, building, PR open, merged, dropped. */
 export const SPEC_STATES = ["todo", "written", "building", "review", "merged", "dropped"] as const;
 export type SpecState = (typeof SPEC_STATES)[number];

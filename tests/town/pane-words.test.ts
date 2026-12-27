@@ -113,16 +113,21 @@ describe("a plan with no next step", () => {
     expect(said({})).toBeUndefined();
   });
 
-  test("gives_the_newest_three_open_prs_under_a_review_sentence_and_how_many_more", () => {
-    const parcels = [pr(75, { draft: true }), pr(74, { checks: "red" }), pr(73, { checks: "none" }), pr(72), pr(71)];
-    expect(noStepWords(house({ plan: plan("review"), ...read(parcels) }), NOW)).toMatchObject({
+  test("gives_three_open_prs_the_failed_first_then_those_that_wait_then_the_newest_and_how_many_more", () => {
+    // Catches the PR that needs me hidden behind "and 2 more".
+    const parcels = [pr(76, { checks: "running" }), pr(75, { checks: "running" }), pr(74, { draft: true }), pr(73, { checks: "none" }), pr(72, { checks: "red" })];
+    const given = (list: Parcel[], over: Partial<House> = {}) => noStepWords(house({ plan: plan("review"), ...read(list), ...over }), NOW)!;
+    expect(given(parcels)).toMatchObject({
       prs: [
-        { number: 75, words: "#75 PR 75, draft, checks passed" },
-        { number: 74, words: "#74 PR 74, checks failed" },
+        { number: 72, words: "#72 PR 72, checks failed" },
+        { number: 74, words: "#74 PR 74, draft, checks passed" },
         { number: 73, words: "#73 PR 73, no checks" },
       ],
       more: 2,
     });
+    // While a lead works none waits for me: after the failed one, the newest.
+    expect(given(parcels, { leads: [lead("one")] }).prs.map((p) => p.number)).toEqual([72, 76, 75]);
+    expect(given(parcels.slice(0, 2)).prs.map((p) => p.number)).toEqual([76, 75]);
   });
 
   test("gives_no_pr_under_another_sentence", () => {

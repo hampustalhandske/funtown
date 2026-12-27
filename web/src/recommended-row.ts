@@ -3,14 +3,14 @@
  * it tells the server, and what keeps a key from starting it and how that is said. Pure: the page's clock is passed in.
  */
 import { oneLine } from "../../server/one-line.ts";
-import { isShortValue, MAX_LABEL, type Next } from "../../server/plan.ts";
+import { isBlankName, isShortValue, MAX_BLANKS, MAX_LABEL, type Next } from "../../server/plan.ts";
 import type { Recipe } from "../../server/recipes.ts";
 import { blankOf, blanksOf, fillPrompt, isOldPhase, matchRecipe, sameLabel } from "../../server/recommended.ts";
 import type { Step } from "../../server/starts.ts";
 import type { House } from "../../server/types.ts";
-import { stands } from "./pane-words.ts";
+import { behindWords, hasStanding } from "./pane-words.ts";
 import { ageWords, oldDays } from "./phase-words.ts";
-import { blankLeft, startWait } from "./recipes.ts";
+import { fillInPrompt, startWait, textWaits, type TextWait } from "./recipes.ts";
 
 /**
  * The row: the step it shows, its recipe and when it was last started (ms, none when it is ready). `open` is whether it is
@@ -53,7 +53,7 @@ export function tagWords({ next, started }: RecommendedRow, now: number): { tag:
 /** What a started row says when a PR merged since the start and the phase file is older than the merge; undefined otherwise. */
 export function mergedWords({ next, started, changed }: RecommendedRow, lastMerged: House["lastMerged"]): string | undefined {
   if (changed || started === undefined || !lastMerged || lastMerged.at <= started || next.at > lastMerged.at) return undefined;
-  return `#${lastMerged.number} merged since, and the phase file hasn't caught up. It moves when a session starts here or main is pulled.`;
+  return behindWords(lastMerged.number, "since");
 }
 
 /** What a held row says of the phase file. */
@@ -74,10 +74,6 @@ export function fieldMark(next: Next, name: string, value: string): { look: "fil
   return { look: "left", words: next.refused?.includes(name) ? "left for you: its value wasn't one short word" : "left for you: the next step doesn't give it" };
 }
 
-/** The most blanks, and characters of a blank's name, the server takes in a `step`. */
-const MAX_BLANKS = 8;
-const MAX_BLANK_NAME = 64;
-
 /**
  * The `step` a start of the row posts: `values` is what its fields hold, `text` the prompt sent, `house` the house's folder.
  * `sent` goes by the text alone. The blanks are the fields' short values, those the file named or refused first; a prompt sent
@@ -91,34 +87,30 @@ export function stepSent(recipe: Recipe, next: Next, values: Record<string, stri
   const held = asNamed ? given : values;
   const ofFile = (name: string) => blankOf(given, name) !== "" || Boolean(next.refused?.includes(name));
   const blanks = [...names.filter(ofFile), ...names.filter((name) => !ofFile(name))]
-    .filter((name) => name.length <= MAX_BLANK_NAME && isShortValue(blankOf(held, name)))
+    .filter((name) => isBlankName(name) && isShortValue(blankOf(held, name)))
     .slice(0, MAX_BLANKS)
     .map((name) => [name, blankOf(held, name)]);
   return { row: "recommended", sent: asNamed ? "named" : asFilled ? "filled" : "edited", blanks: Object.fromEntries(blanks) };
 }
 
-/** Why a prompt can't be sent as it is: it is empty, or a blank of its recipe is left in it. */
-export const textWaits = (recipe: Recipe, text: string): "empty" | "blank" | undefined =>
-  text.trim() === "" ? "empty" : blankLeft(recipe, text) === undefined ? undefined : "blank";
-
-/** Why no key starts the row. */
-export type RowWait = "starting" | "changed" | "old" | "started" | "folded" | "blank" | "empty";
+/** Why no key starts the row, with what the words say of it: when the phase file was written (`old`) or the step started (ms). */
+export type RowWait = { why: "starting" | "changed" | "folded" } | { why: "old" | "started"; at: number } | TextWait;
 
 /**
  * The first reason why no key starts `row` at `now`, or undefined when one may. `starting`: a start of it is on its way, from
  * this pane or another page; `open`: whether it is the open row; `text`: the prompt it holds.
  */
 export function rowWaits(row: RecommendedRow, { now, starting, open, text }: { now: number; starting: boolean; open: boolean; text: string }): RowWait | undefined {
-  if (starting) return "starting";
-  if (row.changed) return "changed";
-  if (isOldPhase(row.next.at, now)) return "old";
-  if (row.started !== undefined) return "started";
-  if (!open) return "folded";
+  if (starting) return { why: "starting" };
+  if (row.changed) return { why: "changed" };
+  if (isOldPhase(row.next.at, now)) return { why: "old", at: row.next.at };
+  if (row.started !== undefined) return { why: "started", at: row.started };
+  if (!open) return { why: "folded" };
   return textWaits(row.recipe, text);
 }
 
 /** Why Enter starts nothing: the row's own reasons, or that there is no row, another row is open, or the row has not been ready for a second. */
-export type EnterWait = RowWait | "nothing" | "no step" | "reading" | "unreadable" | "unmatched" | "another" | "second";
+export type EnterWait = RowWait | { why: "nothing" | "no step" | "reading" | "unreadable" | "another" | "second" } | { why: "unmatched"; label: string };
 
 /** What the pane knows of the recipes file: not read yet, read, or read in vain. */
 export type RecipesRead = "reading" | "read" | "unreadable";
@@ -131,56 +123,56 @@ export function enterWaits(
   row: RecommendedRow | undefined,
   { house, recipes, picked, armed, ...at }: { house: House; recipes: RecipesRead; now: number; starting: boolean; picked: "this" | "another" | "none"; text: string; armed: boolean },
 ): EnterWait | undefined {
-  if (at.starting) return "starting";
-  if (!stands(house)) return "nothing";
-  if (!house.next) return "no step";
-  if (recipes !== "read") return recipes;
-  if (!row) return "unmatched";
-  if (picked === "another") return "another";
-  return rowWaits(row, { ...at, open: picked === "this" }) ?? (armed ? undefined : "second");
+  if (at.starting) return { why: "starting" };
+  if (!hasStanding(house)) return { why: "nothing" };
+  if (!house.next) return { why: "no step" };
+  if (recipes !== "read") return { why: recipes };
+  if (!row) return { why: "unmatched", label: house.next.recipe };
+  if (picked === "another") return { why: "another" };
+  return rowWaits(row, { ...at, open: picked === "this" }) ?? (armed ? undefined : { why: "second" });
 }
 
+/** What the key line says for the reasons that need no more than their name; undefined for one that goes unsaid. */
+const WAIT_WORDS: Record<Exclude<EnterWait["why"], "unmatched" | "old" | "started" | "blank">, string | undefined> = {
+  starting: undefined,
+  nothing: undefined,
+  "no step": "There is no next step to start.",
+  reading: "One moment: reading your recipes.",
+  unreadable: "Your recipes couldn't be read: the note below says why.",
+  another: "Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field.",
+  changed: "The next step has changed. Close and open this pane to see it.",
+  folded: "Opened. Enter starts it a second from now.",
+  empty: "Write a prompt first.",
+  second: "One moment: Enter starts this a second after it shows.",
+};
+
 /**
- * What the key line says when a key starts nothing because of `why`; undefined for a reason that goes unsaid. `next` and `started`
- * are the step's, `open` whether its row is open, `blank` the first blank left in the prompt and `edited` whether that was changed by hand.
+ * What the key line says when a key starts nothing because of `wait`; undefined for a reason that goes unsaid. `open` is
+ * whether the step's row is open, `edited` whether its prompt was changed by hand.
  */
-export function waitWords(why: EnterWait, { now, next, started, open, blank, edited }: { now: number; next?: Next; started?: number; open: boolean; blank?: string; edited: boolean }): string | undefined {
-  switch (why) {
-    case "starting":
-    case "nothing":
-      return undefined;
-    case "no step":
-      return "There is no next step to start.";
-    case "reading":
-      return "One moment: reading your recipes.";
-    case "unreadable":
-      return "Your recipes couldn't be read: the note below says why.";
-    case "unmatched":
-      return `No step is picked: "${oneLine(next?.recipe ?? "", MAX_LABEL)}" isn't in your recipes file.`;
-    case "another":
-      return "Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field.";
-    case "changed":
-      return "The next step has changed. Close and open this pane to see it.";
+export function waitWords(wait: EnterWait, { now, open, edited }: { now: number; open: boolean; edited: boolean }): string | undefined {
+  switch (wait.why) {
+    case "unmatched": {
+      const label = oneLine(wait.label, MAX_LABEL);
+      return `No step is picked: ${label ? `"${label}" isn't in your recipes file` : "the next step's label has no visible characters"}.`;
+    }
     case "old":
-      return `This step is from a phase file ${oldDays(next?.at ?? now, now)} days old. ${open ? "Click Start to start it." : "Press 1 to open it."}`;
+      return `This step is from a phase file ${oldDays(wait.at, now)} days old. ${open ? "Click Start to start it." : "Press 1 to open it."}`;
     case "started":
-      return `You started this step ${ageWords(started ?? now, now)}. ${open ? "Click Start to start it again." : "Press 1 to open it."}`;
-    case "folded":
-      return "Opened. Enter starts it a second from now.";
+      return `You started this step ${ageWords(wait.at, now)}. ${open ? "Click Start to start it again." : "Press 1 to open it."}`;
     case "blank":
-      return edited ? `Fill {${blank}} in the prompt first.` : `Fill ${blank} first. The keyboard goes to that field.`;
-    case "empty":
-      return "Write a prompt first.";
-    case "second":
-      return "One moment: Enter starts this a second after it shows.";
+      return edited ? fillInPrompt(wait.name) : `Fill ${wait.name} first. The keyboard goes to that field.`;
+    default:
+      return WAIT_WORDS[wait.why];
   }
 }
 
-/** The words beside the open row's Start: what Start waits on, and whether Enter or only a click starts it. */
-export function besideStart(row: RecommendedRow, text: string, now: number): string {
-  const wait = startWait(row.recipe, text);
-  const byClick = row.changed || row.started !== undefined || isOldPhase(row.next.at, now);
-  if (byClick) return wait ?? "Click Start to start it";
-  if (wait === undefined) return "Enter starts it";
-  return textWaits(row.recipe, text) === "blank" ? `${wait}, then Enter starts it` : wait;
+/** The words beside the open row's Start, whose prompt is `text`, `edited` by hand or not: what Start waits on, and whether Enter or only a click starts it. */
+export function besideStart(row: RecommendedRow, { text, edited, now }: { text: string; edited: boolean; now: number }): string {
+  const words = startWait(row.recipe, text, edited);
+  const wait = rowWaits(row, { now, starting: false, open: true, text });
+  // Whatever keeps a key from starting it, but for its prompt, leaves it to a click.
+  if (wait && wait.why !== "blank" && wait.why !== "empty") return words ?? "Click Start to start it";
+  if (words === undefined) return "Enter starts it";
+  return wait?.why === "blank" && !edited ? `${words}, then Enter starts it` : words;
 }

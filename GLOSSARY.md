@@ -302,14 +302,14 @@ still at work.
 _Avoid_: taken, done
 
 **Signpost**:
-The small wooden post with an arrow beside a house while its recommended step is ready and nobody of
-the house works. A click opens What next there.
-_Avoid_: sign (the stop sign over a stuck character), marker
+The small wooden post with an arrow beside a house while its recommended step is ready and nobody
+works there. Quiet; a click opens What next.
+_Avoid_: flag, stop sign, marker
 
 **Starts log**:
-The record of the sessions started from the page, one line each: which row the start came from and
-what was on offer then, never the prompt. Kept 90 days in `~/.funtown/starts.jsonl`.
-_Avoid_: journal (the week's letters), history
+The file that holds one line per session started from Funtown: the row it came from, and for a
+recommended step whether it went out as named.
+_Avoid_: journal (that is the letters' and Morning's)
 
 **Plan**:
 The stretch a project is working through: its specs in order, each with a state. Not the plan card

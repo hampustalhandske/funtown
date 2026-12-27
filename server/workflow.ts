@@ -1,7 +1,7 @@
 import { execFileAsync } from "./agents.ts";
 import { isObject } from "./json.ts";
 import { oneLine } from "./one-line.ts";
-import { BLANK_NAME, isShortValue, MAX_LABEL, SPEC_STATES, type Next, type Plan, type SpecState } from "./plan.ts";
+import { isBlankName, isShortValue, MAX_BLANKS, MAX_LABEL, SPEC_STATES, type Next, type Plan, type SpecState } from "./plan.ts";
 import { STATIONS, type House, type Parcel, type Station } from "./types.ts";
 
 /** What Funtown reads from a project's `.claude/phase.json`: what a house shows of it, and the characters' tags and stations. */
@@ -74,12 +74,8 @@ const MAX_PLAN_NAME = 60;
 const MAX_SPECS = 24;
 /** Where a spec's name and the phase's texts, steps and tags are cut. */
 const MAX_TEXT = 200;
-/** The most characters a next step's `why`, and the most blanks, may have. */
+/** The most characters a next step's `why` may have. */
 const MAX_WHY = 160;
-const MAX_BLANKS = 8;
-/** The most characters of a blank's name. */
-const MAX_BLANK_NAME = 64;
-const WHOLE_BLANK_NAME = new RegExp(`^${BLANK_NAME}$`);
 
 /** Whether `value` is one of the six words for a spec's state. */
 const isSpecState = (value: unknown): value is SpecState => (SPEC_STATES as readonly unknown[]).includes(value);
@@ -138,7 +134,7 @@ function readNext(raw: unknown, at: number, dropped: string[]): Next | undefined
   for (const [name, value] of Object.entries(blanks)) {
     if (name === "house") continue;
     // `__proto__` is no blank name, so setting `kept[name]` only ever makes a key of its own.
-    if (name.length > MAX_BLANK_NAME || !WHOLE_BLANK_NAME.test(name)) dropped.push("a blank with a bad name");
+    if (!isBlankName(name)) dropped.push("a blank with a bad name");
     else if (isShortValue(value)) kept[name] = value;
     else {
       refused.push(name);

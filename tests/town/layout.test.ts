@@ -1,8 +1,11 @@
+import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import type { Character, House, Lead, Parcel, Town } from "../../server/types.ts";
 import { char, dist, house as houseOf, lead, of, parcel as parcelOf, samples, town } from "./fixtures.ts";
 import { characterEntries, urgencyList } from "../../web/src/urgency.ts";
-import { DOOR_SPACING, keyOf, layout } from "../../web/src/town/layout.ts";
+import { DOOR_SPACING } from "../../web/src/town/doorway.ts";
+import { layout } from "../../web/src/town/layout.ts";
+import { keyOf } from "../../web/src/town/placed.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";
 import { onHill, onPlateau, onStair } from "../../web/src/town/hill.ts";
 import { landHeight, LIGHTHOUSE, SQUARE, TOWN_CAMERA } from "../../web/src/town/island.ts";
@@ -11,6 +14,8 @@ import { LANES, laneLine } from "../../web/src/town/village.ts";
 import { PILE_DROP } from "../../web/src/town/court.ts";
 import { routeOf } from "../../web/src/town/walk.ts";
 import { doorOf, footprintOf, houseToWorld, VARIANTS, worldToHouse } from "../../web/src/town/houses.ts";
+import { signpostParts } from "../../web/src/town/houseParts.ts";
+import { PartList } from "../../web/src/town/parts.tsx";
 import { hatWidth, hitOf } from "../../web/src/town/rig.ts";
 import { FOLK_SCALE } from "../../web/src/town/folk-parts.ts";
 
@@ -484,15 +489,13 @@ describe("the signpost", () => {
 
   type Post = Extract<Placed, { kind: "signpost" }>;
   /** The ground `length` out along a post's arrow from its foot (negative: back past the post), `side` to the front of it. */
-  const alongArrow = (own: Extract<Placed, { kind: "building" }>, post: Post, length: number, side = 0) => {
-    const [across, forward] = worldToHouse(own, post.at);
-    return houseToWorld(own, [across + post.away * length, 0, forward + side]);
-  };
+  const alongArrow = (post: Post, length: number, side = 0) =>
+    houseToWorld({ at: post.at, facing: Math.atan2(TOWN_CAMERA.x, TOWN_CAMERA.z) }, [post.away * length, 0, side]);
   /** How far the arrow's far end is from the post. */
-  const TIP = 0.5;
-  /** The ground the post's click target covers: from just behind the post to past the arrow's tip, 0.3 deep. */
-  const targetOf = (own: Extract<Placed, { kind: "building" }>, post: Post) =>
-    [-0.18, 0, 0.17, 0.34, 0.52].flatMap((length) => [-0.15, 0, 0.15].map((side) => alongArrow(own, post, length, side)));
+  const TIP = 0.65;
+  /** The ground the post's click target covers: from just behind the post to past the arrow's tip, 0.24 deep. */
+  const targetOf = (post: Post) =>
+    [-0.12, 0, 0.22, 0.44, 0.67].flatMap((length) => [-0.12, 0, 0.12].map((side) => alongArrow(post, length, side)));
   /** A full door at each of `n` houses whose step is ready: seven resting, nine stuck and six parcels. */
   const fullTown = (n: number) => layout(town(Array.from({ length: n }, (_, i) => ({
     ...ready(`p${i}`, [
@@ -512,9 +515,9 @@ describe("the signpost", () => {
       const own = buildings.find((b) => b.cwd === post.cwd)!;
       const toward = (post.at.x - own.at.x) * TOWN_CAMERA.x + (post.at.z - own.at.z) * TOWN_CAMERA.z;
       expect(toward, `${post.cwd} on the camera's side`).toBeGreaterThan(0);
-      for (const point of [post.at, alongArrow(own, post, TIP)]) expect(landHeight(point.x, point.z), `${post.cwd} dry`).toBeGreaterThanOrEqual(0.12);
+      for (const point of [post.at, alongArrow(post, TIP)]) expect(landHeight(point.x, point.z), `${post.cwd} dry`).toBeGreaterThanOrEqual(0.12);
       for (const b of buildings) if (b !== own) expect(dist(post.at, own.at), `${post.cwd} on its own lot`).toBeLessThan(dist(post.at, b.at));
-      for (const point of targetOf(own, post)) {
+      for (const point of targetOf(post)) {
         for (const b of buildings) {
           const [across, forward] = worldToHouse(b, point);
           // The house's own click target is a box this far round its middle.
@@ -532,11 +535,26 @@ describe("the signpost", () => {
     }
   });
 
-  test("at_the_first_60_lots_no_post_or_arrow_tip_is_over_water", () => {
-    const all = layout(town(Array.from({ length: 60 }, (_, i) => ready(`p${i}`))), [], 1_000_000, false);
+  test("its_board_is_turned_to_the_camera_and_points_away_from_the_house_at_every_lot", () => {
+    // Catches a board seen edge-on, which reads as a stick, and an arrow into its own house.
+    const all = fullTown(12);
     for (const post of of(all, "signpost")) {
       const own = of(all, "building").find((b) => b.cwd === post.cwd)!;
-      for (const point of [post.at, alongArrow(own, post, TIP)]) expect(landHeight(point.x, point.z), `${post.cwd} dry`).toBeGreaterThanOrEqual(0.12);
+      const list = new PartList();
+      signpostParts(list, post);
+      const [wood, board, tip] = list.parts.map(({ matrix }) => ({ at: new Vector3().setFromMatrixPosition(matrix), front: new Vector3().setFromMatrixColumn(matrix, 2).normalize(), size: new Vector3().setFromMatrixScale(matrix) }));
+      expect(board.front.angleTo(new Vector3(TOWN_CAMERA.x, 0, TOWN_CAMERA.z)), post.cwd).toBeLessThan(1e-6);
+      expect(board.size.x).toBeCloseTo(0.6);
+      expect(wood.size.y).toBeCloseTo(1.1);
+      expect(dist(tip.at, own.at), post.cwd).toBeGreaterThan(dist(post.at, own.at));
+    }
+  });
+
+  test("at_the_first_60_lots_no_post_or_arrow_tip_is_over_water", () => {
+    const all = layout(town(Array.from({ length: 60 }, (_, i) => ready(`p${i}`))), [], 1_000_000, false);
+    expect(of(all, "signpost")).toHaveLength(29);
+    for (const post of of(all, "signpost")) {
+      for (const point of [post.at, alongArrow(post, TIP)]) expect(landHeight(point.x, point.z), `${post.cwd} dry`).toBeGreaterThanOrEqual(0.12);
     }
   });
 

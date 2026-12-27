@@ -11,7 +11,7 @@
 .what-next .lines p { margin: 0.1rem 0; font-size: 0.85rem; }
 .what-next .lines a { color: inherit; }
 .what-next .lines .stands { color: var(--muted); }
-.what-next .lines .stands.old { color: #999; }
+.what-next .lines .stands.old { color: #6e6e6e; }
 .what-next .no-step { font-size: 0.85rem; overflow-wrap: anywhere; }
 .what-next .no-step p { margin: 0 0 0.3rem; }
 .what-next .no-step button { display: block; width: 100%; box-sizing: border-box; margin-bottom: 0.25rem; padding: 0.25rem 0.55rem; font: inherit; color: inherit; text-align: left; background: #fff; border: 1.5px solid var(--edge); border-radius: 0.55rem; cursor: pointer; }
@@ -21,7 +21,9 @@
 .what-next li { margin-bottom: 0.35rem; border: 1.5px solid var(--edge); border-radius: 0.55rem; background: #fff; }
 .what-next li.on { border-color: var(--ink); box-shadow: 0 0 0 3px var(--amber); }
 .what-next .pick { display: block; width: 100%; box-sizing: border-box; padding: 0.35rem 0.55rem; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
-.what-next .pick[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+/* Paler while a start is on its way, by colours that still read (4.5 to 1), as everywhere in the pane: never by opacity. */
+.what-next .pick[aria-disabled="true"], .what-next .pick[aria-disabled="true"] :is(.where, .tag) { color: var(--muted); cursor: default; }
+.what-next .pick[aria-disabled="true"] .tag { background: #f3ecdf; border-color: var(--edge); }
 .what-next .pick kbd { min-width: 0; margin-right: 0.3rem; padding: 0 0.3rem; font-size: 0.72rem; line-height: 1.3; }
 .what-next .label { font-weight: 700; }
 .what-next .meta { display: block; margin: 0.1rem 0 0 1.5rem; font-size: 0.8rem; color: var(--muted); }
@@ -45,7 +47,8 @@
 .what-next .blank.filled input { background: #fff6df; border-color: #c79a35; }
 .what-next .blank.left span { color: #b0363b; }
 .what-next .blank.left input { border: 1.5px dashed #b0363b; }
-.what-next .blank input:disabled { background: #eee; color: #999; }
+.what-next .blank input:disabled { background: #eee; color: #5f5f5f; opacity: 1; }
+.what-next ::placeholder { color: #666; opacity: 1; }
 .what-next .prompt { display: block; margin-top: 0.4rem; font-size: 0.8rem; color: var(--muted); }
 .what-next textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 0.15rem; padding: 0.35rem 0.5rem; font: 0.8rem/1.35 ui-monospace, Menlo, monospace; color: var(--ink); background: #fff; border: 1.5px solid #999; border-radius: 0.4rem; resize: vertical; }
 .what-next .choices { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin-top: 0.4rem; font-size: 0.85rem; }
@@ -59,8 +62,8 @@
 .what-next .start kbd { min-width: 0; margin-left: 0.3rem; padding: 0 0.3rem; font-size: 0.72rem; line-height: 1.3; }
 /* On the window's dark strip. */
 .what-next .sending kbd { color: inherit; background: transparent; border-color: currentColor; }
-.what-next .start:disabled { color: #888; background: #ddd; border-color: #aaa; cursor: default; }
-.what-next .start[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
+.what-next .start:disabled { color: #5a5a5a; background: #ddd; border-color: #aaa; opacity: 1; cursor: default; }
+.what-next .start[aria-disabled="true"] { color: #5c5160; background: #f6dcaa; border-color: #8a7f8c; cursor: progress; }
 .what-next .wait { font-size: 0.8rem; color: #b0363b; }
 .what-next .wait.ok { color: var(--muted); }
 .what-next .error, .what-next .problem { margin: 0.4rem 0 0; font-size: 0.85rem; color: #b0363b; overflow-wrap: anywhere; }

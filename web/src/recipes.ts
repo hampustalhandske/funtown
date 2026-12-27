@@ -40,12 +40,23 @@ export function ownStart(chosen: Place | undefined, text: string, project: strin
   return { place, call: "sessions", line };
 }
 
-/** The first of the recipe's blanks still in `text`, or undefined with none left. */
-export const blankLeft = (recipe: Recipe, text: string): string | undefined => blanksOf(recipe.prompt).find((name) => text.includes(`{${name}}`));
+/** Why a prompt can't be sent as it is: it is empty, or the blank `name` of its recipe is left in it. */
+export type TextWait = { why: "empty" } | { why: "blank"; name: string };
 
-/** What a recipe's Start waits on, as the words for the user, or undefined when it can start: an empty prompt, else the first of the recipe's blanks still in `text` ("Fill <name> first"). */
-export function startWait(recipe: Recipe, text: string): string | undefined {
-  if (text.trim() === "") return "Write a prompt first";
-  const open = blankLeft(recipe, text);
-  return open === undefined ? undefined : `Fill ${open} first`;
+/** What the prompt `text` of `recipe` waits on, or undefined when it can be sent: an empty prompt, else the first of the recipe's blanks still in it. */
+export function textWaits(recipe: Recipe, text: string): TextWait | undefined {
+  if (text.trim() === "") return { why: "empty" };
+  const name = blanksOf(recipe.prompt).find((blank) => text.includes(`{${blank}}`));
+  return name === undefined ? undefined : { why: "blank", name };
+}
+
+/** What is said of the blank `name` left in a prompt edited by hand, whose fields are off: beside Start and in the key line. */
+export const fillInPrompt = (name: string): string => `Fill {${name}} in the prompt first.`;
+
+/** What a recipe's Start waits on (`textWaits`), as the words for the user, or undefined when it can start; `edited` is whether the prompt was changed by hand. */
+export function startWait(recipe: Recipe, text: string, edited: boolean): string | undefined {
+  const wait = textWaits(recipe, text);
+  if (!wait) return undefined;
+  if (wait.why === "empty") return "Write a prompt first";
+  return edited ? fillInPrompt(wait.name) : `Fill ${wait.name} first`;
 }

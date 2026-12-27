@@ -47,12 +47,12 @@ export interface StartRoutesDeps {
   pageBody: (req: IncomingMessage, res: ServerResponse) => Promise<Record<string, unknown> | null>;
   /** The string `field` of a POST body from the page, or null once it has answered 403, 400 or 413. */
   pageField: (req: IncomingMessage, res: ServerResponse, field: string) => Promise<string | null>;
-  /** The house at a folder as it stands now: the plan and next step its phase file names, read fresh, and its last merged PR. */
+  /** The house at a folder as it stands now: the plan and next step its phase file names, read fresh and from then on the State's too, and its last merged PR. */
   houseNow: (house: string) => HouseNow;
   /** The short ids of the sessions still at work. */
   working: () => ReadonlySet<string>;
-  /** The starts of a recommended row on their way. */
-  known: Pick<ReturnType<typeof createKnownSteps>, "isStarting" | "begin">;
+  /** The starts of a recommended row on their way, and the recipes a start is judged by. */
+  known: Pick<ReturnType<typeof createKnownSteps>, "isStarting" | "begin" | "recipesNow">;
   /** The folders where a session or a run may start. */
   startCwds: () => string[];
   /** The added projects' folders, real paths. */
@@ -94,21 +94,26 @@ export function createStartRoutes(deps: StartRoutesDeps) {
    * Starts a session for the request that came at `at` in the folder `cwd` (`as` and `models` as `startBackground` takes
    * them) and gives its short id, with its line in the starts log. What the line says of the house is read before `claude`
    * runs, since the new session may rewrite the phase file. A start of the recommended row shows as on its way until
-   * `claude` has answered, and one stopped at its time limit is kept as one that may have started.
+   * `claude` has answered; one stopped at its time limit, or that `claude` hangs on past it, is kept as one that may have started.
    */
   const launch = async (at: number, cwd: string, step: Step | undefined, recipe: string | undefined, as: Parameters<typeof startBackground>[2], models: Pick<StartLine, "model" | "agentsModel">) => {
     const house = houseOf(cwd, projects());
     const now = houseNow(house);
     const soFar = { starting: known.isStarting(house), starts: starts.startsIn(house), working: working() };
-    const facts = offered(at, now, now.next && recipes ? readRecipes(recipes).recipes : [], step, recipe, soFar);
+    const facts = offered(at, now, now.next && known.recipesNow(), step, recipe, soFar);
     const line = { kind: "start" as const, at, cwd: house, row: step?.row, recipe, sent: step?.sent, blanks: step?.blanks, ...facts, ...models };
-    const end = step?.row === "recommended" ? known.begin(house) : undefined;
+    let kept = false;
+    const mayHaveStarted = () => {
+      if (!kept) starts.mayHaveStarted(line);
+      kept = true;
+    };
+    const end = step?.row === "recommended" ? known.begin(house, mayHaveStarted) : undefined;
     try {
       const shortId = await startBackground(claude, cwd, as, startMs, models);
       starts.append({ ...line, shortId });
       return shortId;
     } catch (err) {
-      if (timedOut(err)) starts.mayHaveStarted(line);
+      if (timedOut(err)) mayHaveStarted();
       throw err;
     } finally {
       end?.();
@@ -242,8 +247,8 @@ export function createStartRoutes(deps: StartRoutesDeps) {
       if (body === null) return true;
       const { cwd, prompt, where = "run", model, agentsModel, recipe } = body;
       const step = readStep(body.step, path, recipe);
-      if (step === null || 
-        typeof cwd !== "string" || typeof prompt !== "string" ||
+      if (
+        step === null || typeof cwd !== "string" || typeof prompt !== "string" ||
         (where !== "house" && where !== "run") || !modelOk(model) || !modelOk(agentsModel) ||
         (recipe !== undefined && (typeof recipe !== "string" || recipe.length < 1 || recipe.length > MAX_LABEL))
       ) {

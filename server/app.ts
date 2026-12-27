@@ -68,6 +68,8 @@ const defaultRun = async (file: string, args: string[]) => {
 
 const MAX_PAGE_BODY = 64 * 1024;
 const MAX_REASON = 1_000;
+/** How long past its time limit a start may show as on its way (ms), whatever `claude` does. */
+const LAPSE_MS = 5_000;
 /** The most dropped parts of a phase file its log line names; the rest are counted. */
 const MAX_NAMED = 5;
 
@@ -255,8 +257,8 @@ export async function startServer(opts: {
   const prFailing = new Set<string>();
   const usage = createUsage({ changed: () => broadcast() });
   const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
-  const known = createKnownSteps({ recipes: opts.recipes, starts, changed: () => broadcast() });
-  /** The plan and next step each house folder's own phase file names, by the folder, from the last poll. */
+  const known = createKnownSteps({ recipes: opts.recipes, starts, lapseMs: startMs + LAPSE_MS, changed: () => broadcast() });
+  /** The plan and next step each house folder's own phase file names, by the folder, from the last poll or a start since. */
   let plans = new Map<string, Pick<House, "plan" | "next">>();
   // cwd -> what its last logged phase file held (or the read error), logged once until it changes
   const phaseFailed = new Map<string, string>();
@@ -594,7 +596,14 @@ export async function startServer(opts: {
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; ` +
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
   const text = { "content-type": "text/plain; charset=utf-8" };
-  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs, starts, known, houseNow: (house) => ({ ...readPhaseFile(house), lastMerged: mergedPrs.last(house) }), working: () => atWork(snapshot().houses) });
+  /** The house at `house` as its phase file has it now, which the State then says too, so that a start is shown by the plan it was judged by. */
+  const houseNow = (house: string) => {
+    const { plan, next } = readPhaseFile(house);
+    const named = { ...(plan ? { plan } : {}), ...(next ? { next } : {}) };
+    plans.set(house, named);
+    return { ...named, lastMerged: mergedPrs.last(house) };
+  };
+  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs, starts, known, houseNow, working: () => atWork(snapshot().houses) });
 
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;

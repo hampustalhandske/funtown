@@ -52,9 +52,11 @@ week doesn't cut it short and an older server's journal prune can't delete its l
 has the lines' shape.
 
 The server reads the recommended row's starts back when it opens the log, so a started step stays started over a restart.
-`known-step.ts` works out each house's `recommended` from them, the recipes file (read at each poll) and the phase file.
+`known-step.ts` works out each house's `recommended` from them, the phase file and the recipes
+file (looked at each poll, read when it changed; one that can't be read leaves the recipes last read well at a start).
 The poll that first sees the plan moved for a start adds its `over` line, which keeps it over when the plan goes back. A
-start stopped at its time limit has no session to name, so it counts in memory alone, until a restart.
+start stopped at its time limit, or that `claude` still hangs on 5 s later, has no session to name, so it counts in memory
+alone, until a restart.
 
 ## The error log
 

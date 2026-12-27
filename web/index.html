@@ -137,10 +137,10 @@
       kbd { display: inline-block; min-width: 1.6em; padding: 0 0.4rem; border: 2px solid var(--ink); border-bottom-width: 3px; border-radius: 0.4rem;
         background: var(--stone); font: 600 0.85rem/1.5 ui-monospace, Menlo, monospace; text-align: center; white-space: nowrap; }
       button { font: inherit; color: inherit; }
-      /* A card styles its own buttons (card.css). */
-      :is(.pane, .panel, .morning, .letters) button:not(.icon, .answer-card *) { background: var(--stone); border: 2px solid var(--ink); border-radius: 0.6rem;
+      /* A card styles its own buttons (card.css), and so does the What next pane inside its blocks (what-next.css): its close button is this one. */
+      :is(.pane, .panel, .morning, .letters) button:not(.icon, .answer-card *, .what-next > * *) { background: var(--stone); border: 2px solid var(--ink); border-radius: 0.6rem;
         box-shadow: 0 2px 0 var(--ink); padding: 0.2rem 0.7rem; cursor: pointer; }
-      :is(.pane, .panel, .morning) button:not(.icon, .answer-card *):active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
+      :is(.pane, .panel, .morning) button:not(.icon, .answer-card *, .what-next > * *):active { transform: translateY(1px); box-shadow: 0 1px 0 var(--ink); }
       :is(.pane, .panel, .morning) button[aria-pressed="true"] { background: #e6dccb; }
       button:disabled { opacity: 0.5; cursor: default; }
       input, textarea { font: inherit; color: inherit; border: 2px solid var(--ink); border-radius: 0.5rem; padding: 0.3rem 0.5rem; background: #fff; }

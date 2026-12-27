@@ -1,8 +1,8 @@
 /** The words the What next pane says of a house above its rows. Pure: the page's clock is passed in. */
 import type { House, Lead, Parcel } from "../../server/types.ts";
 import { currentSpec } from "../../server/plan.ts";
-import { isOldPhase } from "../../server/recommended.ts";
-import { CHECK_WORDS, FOG_AFTER_MS, fogWords, glanceOf } from "./glance.ts";
+import { DAY_MS, isOldPhase } from "../../server/recommended.ts";
+import { CHECK_WORDS, fogWords, glanceOf } from "./glance.ts";
 import { ageWords, oldDays } from "./phase-words.ts";
 import { planWords } from "./plan-words.ts";
 import { characters, leftToTerminal } from "./urgency.ts";
@@ -11,7 +11,7 @@ import { characters, leftToTerminal } from "./urgency.ts";
 export type Part = string | { words: string; url: string };
 
 /** How old the newest fact about a house may be, in ms, before line 1 leaves it out. */
-const LAST_MS = 7 * 86_400_000;
+const LAST_MS = 7 * DAY_MS;
 
 /**
  * The lead `house` waits on or works through: the first that asks (itself or a subagent) or is stuck, else the ones
@@ -45,11 +45,11 @@ function newestWords(house: House, now: number): Part[] | undefined {
 }
 
 /** Whether the pane says anything of where `house` stands: it has a phase, a plan or a next step. */
-export const stands = (house: House): boolean => Boolean(house.phase || house.plan || house.next);
+export const hasStanding = (house: House): boolean => Boolean(house.phase || house.plan || house.next);
 
 /** Line 1, what last happened in `house`, or undefined with nothing to say. */
 export function lastWords(house: House, now: number): Part[] | undefined {
-  if (!stands(house)) return undefined;
+  if (!hasStanding(house)) return undefined;
   const live = liveWords(house);
   if (!live) return newestWords(house, now);
   return [live.more > 0 ? `${live.name} and ${live.more} more are working` : `${live.name} ${live.does}`];
@@ -68,6 +68,10 @@ export function planLineWords(house: House, now: number): { words: string; old: 
   return { words: `${phase.phase}${about ? ` · ${about}` : ""}${old ? ` · old: ${oldDays(phase.at, now)} days` : ""}`, old };
 }
 
+/** What the pane says of a phase file older than the merge of the PR `number`, merged `when`; `says` is the state it still gives the spec, if that is said. */
+export const behindWords = (number: number, when: string, says?: string): string =>
+  `#${number} merged ${when}, and the phase file hasn't caught up${says === undefined ? "" : `: it still says ${says}`}. It moves when a session starts here or main is pulled.`;
+
 /** What the Recommended section says of a plan with no next step: the sentence, its open PRs to press and how many are left out. */
 export type NoStep = { words: string; prs: { number: number; words: string }[]; more: number };
 
@@ -82,7 +86,7 @@ const sentence = (words: string, open: Parcel[] = []): NoStep => ({
 
 /** Why `house`, with a plan and no next step, has none: the first sentence that holds. Undefined with no plan or with a next step. */
 export function noStepWords(house: House, now: number): NoStep | undefined {
-  const { plan, next, lastMerged, parcels, parcelsAt } = house;
+  const { plan, next, lastMerged, parcels } = house;
   if (!plan || next) return undefined;
   const at = currentSpec(plan);
   const spec = at === undefined ? undefined : plan.specs[at];
@@ -94,16 +98,18 @@ export function noStepWords(house: House, now: number): NoStep | undefined {
     if (live) return sentence(`${name} is being built: ${live.name} ${live.does}.`);
   }
   if ((state === "building" || state === "review") && lastMerged && lastMerged.at > plan.at && parcels?.length === 0) {
-    return sentence(`#${lastMerged.number} merged ${ageWords(lastMerged.at, now)}, and the phase file hasn't caught up: it still says ${stateWords}. It moves when a session starts here or main is pulled.`);
+    return sentence(behindWords(lastMerged.number, ageWords(lastMerged.at, now), stateWords));
   }
   if (isOldPhase(plan.at, now)) return sentence(`The phase file is ${oldDays(plan.at, now)} days old and names no next step.`);
   if (state === "review") {
-    const open = parcels ?? [];
-    if (glanceOf(house, now).waiting.length > 0) return sentence(`${name}: its PR waits for you.`, open);
+    const { red, waiting, fog } = glanceOf(house, now);
+    // The ones that need the user first; the rest stay as GitHub lists them, the newest first.
+    const rank = (p: Parcel) => (red.includes(p) ? 0 : waiting.includes(p) ? 1 : 2);
+    const open = [...(parcels ?? [])].sort((a, b) => rank(a) - rank(b));
+    if (waiting.length > 0) return sentence(`${name}: its PR waits for you.`, open);
     if (open.length > 0) return sentence(`${name}: its PR is open.`, open);
-    const read = parcelsAt !== undefined && now - parcelsAt <= FOG_AFTER_MS;
     const says = `The phase file says ${name}'s PR is open`;
-    return sentence(read && parcels ? `${says}, but GitHub lists no open PR of yours here.` : `${says}. ${fogWords(house)}.`);
+    return sentence(!fog && parcels ? `${says}, but GitHub lists no open PR of yours here.` : `${says}. ${fogWords(house)}.`);
   }
   if (state === "building") return sentence(`The phase file says ${name} is being built, but no lead works here.`);
   if (!spec) return sentence("The plan is done, and the phase file names no next step.");

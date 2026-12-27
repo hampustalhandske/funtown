@@ -1,45 +1,25 @@
 import { expect, it } from "vitest";
-import { errorLines, ev, frames, houseAt, jsonLines, listedBg, merged, post, postPage, realDir, start, stepProject, townWhere, until } from "./helpers.ts";
-import type { Listed } from "./fake-claude.ts";
-import { mkdirSync, rmdirSync, writeFileSync } from "node:fs";
+import { errorLines, ev, frames, houseAt, listedBg, mainEnv, merged, post, realDir, RECIPES, sleep, startMain, stepProject, tokenOf, townWhere, until, withStep as serverWithStep } from "./helpers.ts";
+import { alive, type Listed } from "./fake-claude.ts";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { House, Town } from "../server/types.ts";
+import { createKnownSteps } from "../server/known-step.ts";
+import { openStarts } from "../server/starts.ts";
+import type { House } from "../server/types.ts";
 
 const PLAN = { name: "Stretch", specs: [{ name: "One", slug: "one", state: "merged" }, { name: "Two", slug: "two", state: "written" }] };
 const PHASE = { phase: "build", next: { recipe: "Build  it", blanks: { spec: "alpha" } }, plan: PLAN };
 
-/**
- * A server on a project whose phase file names the step `PHASE` does. `houseWhere` waits for a State whose house satisfies
- * `ok`; `send` posts a start of the recommended row, as named unless `step` or `more` says otherwise; `restart` closes the
- * server and starts another on the same files.
- */
-async function withStep(options: Parameters<typeof start>[0] = {}) {
-  const project = stepProject();
-  const { cwd } = project;
-  project.phase(PHASE);
-  let s = await start({ ...project.options, ...options });
-  const { fake } = s;
-  const houseWhere = async (ok: (h: House, t: Town) => boolean) => houseAt(await townWhere(s.url, (t) => houseAt(t, cwd) !== undefined && ok(houseAt(t, cwd)!, t)), cwd)!;
-  const send = (step: object = {}, more: object = {}) =>
-    postPage(s, "/runs", { cwd, prompt: "go", recipe: "Build it", step: { row: "recommended", sent: "named", blanks: { spec: "alpha" }, ...step }, ...more });
-  const restart = async () => {
-    await s.close();
-    s = await start({ ...project.options, ...options, fake });
-  };
-  return {
-    ...project, fake, houseWhere, send, restart,
-    /** Posts to the server running now. */
-    post: (path: string, body: object) => postPage(s, path, body),
-    url: () => s.url,
-    lines: () => jsonLines(project.starts),
-    /** Resolves once a poll that began after this call is on the State. */
-    polled: async () => {
-      const now = Date.now();
-      const seen = await townWhere(s.url, (t) => (t.listedAt ?? 0) > now);
-      await townWhere(s.url, (t) => t.listedAt! > seen.listedAt!);
-    },
-  };
-}
+/** A recipes file that isn't JSON, in a fresh temp folder. */
+const brokenRecipes = () => {
+  const file = join(realDir(), "recipes.json");
+  writeFileSync(file, "{ half");
+  return file;
+};
+
+/** `withStep` on a project whose phase file names the step `PHASE` does. */
+const withStep = (options: Parameters<typeof serverWithStep>[0] = {}) => serverWithStep({ phase: PHASE, ...options });
 
 const isStarted = (h: House) => h.recommended?.started !== undefined;
 const isReady = (h: House) => h.recommended !== undefined && h.recommended.started === undefined && h.recommended.starting === undefined;
@@ -66,6 +46,39 @@ it("a_recipes_file_that_breaks_or_changes_is_seen_at_the_next_poll_and_never_log
   s.recipes([{ label: "Other", prompt: "Build" }]);
   await s.houseWhere((h) => h.next !== undefined && h.recommended === undefined);
   expect(errorLines(errorLog)).toEqual([]);
+});
+
+it("a_recipes_file_that_appears_makes_the_step_known", async () => {
+  // Catches a server that settles at its start that there are no recipes.
+  const s = await withStep({ recipes: join(realDir(), "recipes.json") });
+  await s.houseWhere((h) => h.next !== undefined && h.recommended === undefined);
+  await s.polled();
+  s.recipes([{ label: "Build it", prompt: "Build" }], s.options.recipes);
+  await s.houseWhere(isReady);
+});
+
+it("a_step_started_while_the_recipes_file_is_broken_is_started_once_the_file_is_mended", async () => {
+  // Catches a file saved half edited at the moment of a start making the step look new, and started twice.
+  const s = await withStep();
+  await s.houseWhere(isReady);
+  s.recipes("{ half");
+  await s.houseWhere((h) => h.next !== undefined && h.recommended === undefined);
+  expect((await s.send()).status).toBe(201);
+  expect(s.lines()[0]).toMatchObject({ offer: "ready", named: { spec: "alpha" } });
+  s.recipes(RECIPES);
+  expect((await s.houseWhere((h) => h.recommended !== undefined)).recommended).toEqual({ started: s.lines()[0].at });
+});
+
+it("a_start_with_recipes_never_read_has_no_offer_and_is_not_remembered", async () => {
+  const s = await withStep({ recipes: brokenRecipes() });
+  await s.houseWhere((h) => h.next !== undefined);
+  expect((await s.send()).status).toBe(201);
+  expect(s.lines()[0]).toMatchObject({ row: "recommended", plan: { name: "Stretch" } });
+  expect(s.lines()[0]).not.toHaveProperty("offer");
+  s.recipes(RECIPES, s.options.recipes);
+  expect((await s.houseWhere((h) => h.recommended !== undefined)).recommended).toEqual({});
+  await s.restart();
+  expect((await s.houseWhere((h) => h.recommended !== undefined)).recommended).toEqual({});
 });
 
 it("a_started_step_stays_started_over_a_phase_move_and_a_restart_with_the_time_of_its_line", async () => {
@@ -117,6 +130,23 @@ it("a_merge_ends_a_started_step_only_when_it_came_after_the_start_and_the_file_w
   s.phase(PHASE);
   await s.houseWhere(isReady);
   await until(() => s.lines().length === 2);
+});
+
+it("a_merge_under_a_newer_file_leaves_a_step_started_while_its_session_works", async () => {
+  // Catches "Orchestrate the plan" being offered again beside the session that made the merge.
+  const s = await withStep({ mergedMs: 100 });
+  await s.houseWhere(isReady);
+  const { id } = (await (await s.send()).json()) as { id: string };
+  const list = (status: Listed["status"]) => s.fake.list([listedBg(`${id}-0000-4000-8000-000000000000`, s.cwd, { status })]);
+  list("busy");
+  await s.houseWhere((h) => h.leads[0]?.stage === "working");
+  s.fake.merged(s.cwd, [merged(71, new Date((s.lines()[0].at as number) + 1))]);
+  await s.houseWhere((h) => h.lastMerged?.number === 71);
+  s.phase(PHASE);
+  await until(() => s.lines().length === 2); // the merge is seen to move the plan
+  await s.houseWhere((h) => h.leads[0]?.stage === "working" && isStarted(h));
+  list("idle");
+  await s.houseWhere((h) => h.leads[0]?.needs === "turn ended" && isReady(h));
 });
 
 it("a_started_step_outlives_a_moved_plan_while_its_session_or_one_of_its_agents_works_or_asks", async () => {
@@ -183,6 +213,85 @@ it("a_start_on_its_way_shows_at_once_and_refuses_a_second_one_until_claude_answe
   await until(() => shown().at(-1) === JSON.stringify({ started: at }));
   expect([...new Set(shown())]).toEqual([{}, { starting: true }, { started: at }].map((r) => JSON.stringify(r)));
 });
+
+it("a_start_after_the_file_moved_the_plan_since_the_last_poll_shows_as_started_at_once", async () => {
+  // Catches a frame after the 201 that offers the step again, judged with the plan of the last poll.
+  const s = await withStep({ pollMs: 600_000 }); // no poll sees the move
+  await s.houseWhere(isReady);
+  s.phase({ ...PHASE, plan: planWith("building") });
+  expect((await s.send()).status).toBe(201);
+  expect((await s.houseWhere((h) => h.recommended?.starting === undefined)).recommended).toEqual({ started: s.lines()[0].at });
+});
+
+/** A start `claude` hangs on, 5 s after its time limit: it has just stopped showing as on its way. `answer` is what the request gets in the end. */
+async function lapsed(hang: (fake: Awaited<ReturnType<typeof withStep>>["fake"]) => void) {
+  const s = await withStep({ startMs: 200 });
+  await s.houseWhere(isReady);
+  hang(s.fake);
+  const answer = s.send();
+  await s.houseWhere((h) => h.recommended?.starting === true);
+  await sleep(4000);
+  expect((await s.send()).status).toBe(409);
+  const { recommended } = await s.houseWhere((h) => h.recommended !== undefined && h.recommended.starting === undefined);
+  return { ...s, answer, recommended, kill: () => s.fake.bgPids().filter(alive).forEach((pid) => process.kill(pid, "SIGKILL")) };
+}
+
+it("a_start_claude_never_answers_shows_as_started_5_s_after_its_time_limit_and_can_be_started_again", async () => {
+  // Catches a claude that ignores its kill locking the house's step, or its step offered as new although it may have started.
+  const s = await lapsed((fake) => fake.hangBg());
+  expect(s.recommended).toEqual({ started: expect.any(Number) });
+  s.fake.hangBg(false);
+  expect((await s.send()).status).toBe(201);
+  expect(s.lines()).toMatchObject([{ offer: "started" }]);
+  s.kill();
+  await s.answer;
+}, 15_000);
+
+it("a_start_that_fails_after_it_lapsed_stays_started_until_the_plan_moves", async () => {
+  const s = await lapsed((fake) => fake.hangBg());
+  s.kill();
+  expect((await s.answer).status).toBe(500);
+  await s.polled();
+  expect((await s.houseWhere(() => true)).recommended).toEqual(s.recommended);
+  s.phase({ ...PHASE, plan: planWith("building") });
+  await s.houseWhere((h) => h.plan?.specs[1].state === "building" && isReady(h));
+  expect(s.lines()).toEqual([]);
+}, 15_000);
+
+it("a_start_claude_answers_after_it_lapsed_is_recorded_with_its_session", async () => {
+  const s = await lapsed((fake) => fake.answerLate(6500));
+  const res = await s.answer;
+  expect(res.status).toBe(201);
+  const { id } = (await res.json()) as { id: string };
+  expect(s.lines()).toMatchObject([{ kind: "start", at: s.recommended!.started, shortId: id, offer: "ready" }]);
+  await s.polled();
+  expect((await s.houseWhere(() => true)).recommended).toEqual(s.recommended);
+  s.phase({ ...PHASE, plan: planWith("building") });
+  await s.houseWhere((h) => h.plan?.specs[1].state === "building" && isReady(h));
+  expect(s.lines().slice(1)).toMatchObject([{ kind: "over", shortId: id }]);
+}, 15_000);
+
+it("a_broadcast_that_throws_as_a_start_begins_leaves_no_step_on_its_way", () => {
+  // Catches a house whose step answers 409 for good.
+  const known = createKnownSteps({ recipes: undefined, starts: openStarts(undefined, () => {}), lapseMs: 1000, changed: () => { throw new Error("broadcast"); } });
+  expect(() => known.begin("/work/a", () => {})).toThrow("broadcast");
+  expect(known.isStarting("/work/a")).toBe(false);
+});
+
+it("a_recipes_file_that_is_a_pipe_never_stalls_the_server", async () => {
+  // In a server of its own: one that opened the pipe would block this test's process too, and no time limit could end it.
+  const project = stepProject();
+  project.phase(PHASE);
+  const pipe = join(realDir(), "recipes.json");
+  execFileSync("mkfifo", [pipe]);
+  const m = mainEnv();
+  const main = startMain(join(import.meta.dirname, "..", "server", "main.ts"), { ...m.env, FUNTOWN_RECIPES: pipe, FUNTOWN_PROJECTS: project.options.projects });
+  await main.running();
+  const now = Date.now();
+  await townWhere(main.url(), (t) => houseAt(t, project.cwd)?.next !== undefined && t.listedAt! > now, 8000);
+  const reply = await fetch(`${main.url()}/recipes`, { headers: { "x-funtown-token": await tokenOf(main.url()) } });
+  expect(await reply.json()).toEqual({ recipes: [], problem: `Couldn't read ${pipe}: not a regular file`, file: pipe });
+}, 15_000);
 
 it("a_failed_start_clears_starting_records_nothing_and_leaves_the_step_ready", async () => {
   const s = await withStep();
@@ -252,6 +361,29 @@ it("a_start_whose_line_cant_be_written_counts_until_a_restart", async () => {
   rmdirSync(s.starts);
   await s.restart();
   await s.houseWhere(isReady);
+});
+
+it("a_start_after_a_half_written_line_is_read_back", async () => {
+  // Catches a start glued to a line cut short, by a crash before the log was opened or by a write that failed since.
+  const s = await withStep();
+  await s.houseWhere(isReady);
+  await s.restart();
+  writeFileSync(s.starts, '{"kind":"start","at":17');
+  await s.restart();
+  await s.houseWhere(isReady);
+  expect((await s.send()).status).toBe(201);
+  const at = (await s.houseWhere(isStarted)).recommended!.started;
+  await s.restart();
+  expect((await s.houseWhere((h) => h.recommended !== undefined)).recommended).toEqual({ started: at });
+  rmSync(s.starts);
+  mkdirSync(s.starts);
+  await s.send(); // fails to write
+  rmdirSync(s.starts);
+  writeFileSync(s.starts, '{"kind":"start","at":17');
+  await s.send();
+  await s.restart();
+  await s.houseWhere(isStarted);
+  expect(readFileSync(s.starts, "utf8").split("\n")).toHaveLength(3);
 });
 
 it("a_start_line_of_another_shape_is_passed_over_and_the_good_ones_are_still_read_back", async () => {

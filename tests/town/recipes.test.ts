@@ -40,20 +40,21 @@ describe("startWait", () => {
   const picked = recipe("r", { prompt: "{one} and {two}" });
 
   test("names the first of the recipe's blanks still in the text", () => {
-    expect(startWait(picked, "x {two} y {one}")).toBe("Fill one first");
-    expect(startWait(picked, "x {two}")).toBe("Fill two first");
+    expect(startWait(picked, "x {two} y {one}", false)).toBe("Fill one first");
+    expect(startWait(picked, "x {two}", false)).toBe("Fill two first");
+    expect(startWait(picked, "x {two}", true)).toBe("Fill {two} in the prompt first.");
   });
 
   test("nothing to wait on once every blank is filled", () => {
-    expect(startWait(picked, "x y")).toBeUndefined();
+    expect(startWait(picked, "x y", false)).toBeUndefined();
   });
 
   test("a blank typed into the box that the recipe does not have does not wait", () => {
-    expect(startWait(picked, "x y {other}")).toBeUndefined();
+    expect(startWait(picked, "x y {other}", true)).toBeUndefined();
   });
 
   test("an empty prompt waits", () => {
-    expect(startWait(picked, "  \n")).toBe("Write a prompt first");
+    expect(startWait(picked, "  \n", true)).toBe("Write a prompt first");
   });
 });
 

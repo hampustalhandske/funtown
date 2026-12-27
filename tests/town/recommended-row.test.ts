@@ -164,52 +164,58 @@ describe("the first reason why Enter does not start the step", () => {
     ["an_empty_prompt_before_the_second", {}, { text: " ", armed: false }, "empty"],
     ["the_second", {}, { armed: false }, "second"],
   ])("%s", (_what, over, at, why) => {
-    expect(enterWaits(arrival(over), { ...AT, house: house(over), ...at })).toBe(why);
+    expect(enterWaits(arrival(over), { ...AT, house: house(over), ...at })?.why).toBe(why);
   });
 
   test("a_changed_step_before_its_old_file_and_none_named_now_before_that", () => {
     const now = house({ next: next({ recipe: "Plain step" }) });
     const held = followStep(arrival(OLD), now, RECIPES, true, NOW)!;
-    expect(enterWaits(held, { ...AT, house: now })).toBe("changed");
-    expect(enterWaits(held, { ...AT, house: house({ next: undefined, ...plan }) })).toBe("no step");
+    expect(enterWaits(held, { ...AT, house: now })?.why).toBe("changed");
+    expect(enterWaits(held, { ...AT, house: house({ next: undefined, ...plan }) })?.why).toBe("no step");
   });
 });
 
 describe("the key line", () => {
-  const says = (why: Parameters<typeof waitWords>[0], over: Partial<Parameters<typeof waitWords>[1]> = {}) =>
-    waitWords(why, { now: NOW, next: next({ at: NOW - 6 * DAY }), started: NOW - 5 * MIN, open: true, blank: "effort", edited: false, ...over });
-  test.each<[Parameters<typeof waitWords>[0], Parameters<typeof says>[1], string | undefined]>([
-    ["starting", {}, undefined],
-    ["nothing", {}, undefined],
-    ["no step", {}, "There is no next step to start."],
-    ["reading", {}, "One moment: reading your recipes."],
-    ["unreadable", {}, "Your recipes couldn't be read: the note below says why."],
-    ["unmatched", { next: next({ recipe: "Build\nthat" }) }, 'No step is picked: "Build that" isn\'t in your recipes file.'],
-    ["another", {}, "Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field."],
-    ["changed", {}, "The next step has changed. Close and open this pane to see it."],
-    ["old", {}, "This step is from a phase file 6 days old. Click Start to start it."],
-    ["old", { open: false }, "This step is from a phase file 6 days old. Press 1 to open it."],
-    ["started", {}, "You started this step 5 min ago. Click Start to start it again."],
-    ["started", { open: false }, "You started this step 5 min ago. Press 1 to open it."],
-    ["folded", {}, "Opened. Enter starts it a second from now."],
-    ["blank", {}, "Fill effort first. The keyboard goes to that field."],
-    ["blank", { edited: true }, "Fill {effort} in the prompt first."],
-    ["empty", {}, "Write a prompt first."],
-    ["second", {}, "One moment: Enter starts this a second after it shows."],
-  ])("%s %j", (why, over, words) => {
-    expect(says(why, over)).toBe(words);
+  test.each<[Parameters<typeof waitWords>[0], Partial<Parameters<typeof waitWords>[1]>, string | undefined]>([
+    [{ why: "starting" }, {}, undefined],
+    [{ why: "nothing" }, {}, undefined],
+    [{ why: "no step" }, {}, "There is no next step to start."],
+    [{ why: "reading" }, {}, "One moment: reading your recipes."],
+    [{ why: "unreadable" }, {}, "Your recipes couldn't be read: the note below says why."],
+    [{ why: "unmatched", label: "Build\nthat" }, {}, 'No step is picked: "Build that" isn\'t in your recipes file.'],
+    [{ why: "unmatched", label: "\u200b\u2060" }, {}, "No step is picked: the next step's label has no visible characters."],
+    [{ why: "another" }, {}, "Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field."],
+    [{ why: "changed" }, {}, "The next step has changed. Close and open this pane to see it."],
+    [{ why: "old", at: NOW - 6 * DAY }, {}, "This step is from a phase file 6 days old. Click Start to start it."],
+    [{ why: "old", at: NOW - 6 * DAY }, { open: false }, "This step is from a phase file 6 days old. Press 1 to open it."],
+    [{ why: "started", at: NOW - 5 * MIN }, {}, "You started this step 5 min ago. Click Start to start it again."],
+    [{ why: "started", at: NOW - 5 * MIN }, { open: false }, "You started this step 5 min ago. Press 1 to open it."],
+    [{ why: "folded" }, {}, "Opened. Enter starts it a second from now."],
+    [{ why: "blank", name: "effort" }, {}, "Fill effort first. The keyboard goes to that field."],
+    [{ why: "blank", name: "effort" }, { edited: true }, "Fill {effort} in the prompt first."],
+    [{ why: "empty" }, {}, "Write a prompt first."],
+    [{ why: "second" }, {}, "One moment: Enter starts this a second after it shows."],
+  ])("%j %j", (wait, over, words) => {
+    expect(waitWords(wait, { now: NOW, open: true, edited: false, ...over })).toBe(words);
   });
 });
 
-test.each<[string, Partial<House>, string, string]>([
-  ["a_ready_row", {}, "Build alpha with high", "Enter starts it"],
-  ["a_ready_row_with_a_blank_left", {}, "Build alpha with {effort}", "Fill effort first, then Enter starts it"],
-  ["a_ready_row_with_no_prompt", {}, "", "Write a prompt first"],
-  ["a_started_row", started(MIN), "Build alpha with high", "Click Start to start it"],
-  ["an_old_row", OLD, "Build alpha with high", "Click Start to start it"],
-  ["an_old_row_whose_start_waits_for_a_blank", OLD, "Build alpha with {effort}", "Fill effort first"],
-])("beside_start_on_%s", (_what, over, text, words) => {
-  expect(besideStart(arrival(over), text, NOW)).toBe(words);
+test.each<[string, Partial<House>, string, boolean, string]>([
+  ["a_ready_row", {}, "Build alpha with high", false, "Enter starts it"],
+  ["a_ready_row_with_a_blank_left", {}, "Build alpha with {effort}", false, "Fill effort first, then Enter starts it"],
+  ["a_ready_row_with_a_blank_left_in_a_prompt_edited_by_hand", {}, "Now build with {effort}", true, "Fill {effort} in the prompt first."],
+  ["a_ready_row_with_no_prompt", {}, "", true, "Write a prompt first"],
+  ["a_started_row", started(MIN), "Build alpha with high", false, "Click Start to start it"],
+  ["an_old_row", OLD, "Build alpha with high", false, "Click Start to start it"],
+  ["an_old_row_whose_start_waits_for_a_blank", OLD, "Build alpha with {effort}", false, "Fill effort first"],
+  ["an_old_row_whose_start_waits_for_a_blank_in_a_prompt_edited_by_hand", OLD, "Now build with {effort}", true, "Fill {effort} in the prompt first."],
+])("beside_start_on_%s", (_what, over, text, edited, words) => {
+  expect(besideStart(arrival(over), { text, edited, now: NOW })).toBe(words);
+});
+
+test("beside_start_on_a_held_row", () => {
+  const held = followStep(arrival(), house({ next: undefined }), RECIPES, true, NOW)!;
+  expect(besideStart(held, { text: "Build alpha with high", edited: false, now: NOW })).toBe("Click Start to start it");
 });
 
 test.each([

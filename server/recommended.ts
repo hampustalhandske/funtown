@@ -49,7 +49,7 @@ export type StartedStep = { recipe: string; named?: Record<string, string>; blan
  * Whether `next` is the step `start` started, `prompt` being the recipe's: the labels match, and every blank of the
  * prompt that `next` gives a value has the value the file named at the start or, where it named none, the one sent.
  */
-export function sameStep(start: StartedStep, next: Next, prompt: string): boolean {
+function sameStep(start: StartedStep, next: Next, prompt: string): boolean {
   if (!sameLabel(start.recipe, next.recipe)) return false;
   return blanksOf(prompt).every((name) => {
     const now = blankOf(next.blanks ?? {}, name);

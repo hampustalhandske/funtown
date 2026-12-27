@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { readIfExists } from "./files.ts";
 import { isObject } from "./json.ts";
 import { MAX_LABEL } from "./plan.ts";
@@ -75,9 +76,51 @@ export function parseRecipes(text: string, file: string): Recipes {
 export function readRecipes(path: string): Recipes & { file: string } {
   let text: string | undefined;
   try {
+    // A pipe would hold the whole server until something is written to it.
+    if (statSync(path, { throwIfNoEntry: false })?.isFile() === false) throw new Error("not a regular file");
     text = readIfExists(path);
   } catch (err) {
     return { recipes: [], problem: `Couldn't read ${path}: ${(err as Error).message}`, file: path };
   }
   return { ...(text === undefined ? { recipes: [] } : parseRecipes(text, path)), file: path };
+}
+
+/** Follows the recipes file at `path` for the server; with no path there are no recipes. */
+export function followRecipes(path: string | undefined) {
+  // the time and size of the file at the last read, and whether that read gave its recipes
+  let seen: string | undefined;
+  let readable = true;
+  // what the file held when it was last read well; undefined until then
+  let good: Recipe[] | undefined = path === undefined ? [] : undefined;
+  const read = (file: string) => {
+    const { recipes, problem } = readRecipes(file);
+    readable = recipes.length > 0 || problem === undefined;
+    if (readable) good = recipes;
+    // What kept it from being read may go without the file changing, so the next poll reads it again.
+    else seen = undefined;
+  };
+  const stampOf = (file: string): string | undefined => {
+    try {
+      const stat = statSync(file, { throwIfNoEntry: false });
+      return stat ? `${stat.mtimeMs} ${stat.size}` : "no file";
+    } catch {
+      return undefined; // the read says what is wrong
+    }
+  };
+  return {
+    /** The recipes for a poll, none when the file can't be read; it is read only when its time or size changed. */
+    poll(): Recipe[] {
+      const stamp = path && stampOf(path);
+      if (path && (stamp === undefined || stamp !== seen)) {
+        seen = stamp;
+        read(path);
+      }
+      return (readable && good) || [];
+    },
+    /** The recipes for a start: read fresh, or, when the file can't be read, as it was last read well; undefined when it never was. */
+    now(): Recipe[] | undefined {
+      if (path) read(path);
+      return good;
+    },
+  };
 }

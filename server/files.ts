@@ -11,6 +11,24 @@ export function readIfExists(path: string): string | undefined {
   }
 }
 
+/** Whether the file at `path` ends in a line end, so that a line added to it starts a new one; true for an empty file and for none. */
+export function endsInLineEnd(path: string): boolean {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw err;
+  }
+  try {
+    const { size } = fstatSync(fd);
+    const last = Buffer.alloc(1);
+    return size === 0 || (readSync(fd, last, 0, 1, size - 1) === 1 && last.toString() === "\n");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The largest file `readSmallFile` takes, in bytes: 64 KB. */
 const SMALL = 65_536;
 
