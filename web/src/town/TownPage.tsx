@@ -377,7 +377,7 @@ export function TownPage() {
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
-      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
       {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       <Toasts
         toasts={toasts}

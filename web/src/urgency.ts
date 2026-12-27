@@ -63,7 +63,7 @@ const rankOf = (c: Character, tier: Tier): number => {
 };
 
 /** Every character (lead or subagent) of `town`, in the town's order, with its house, its lead's id and whether that lead is terminal-only. */
-export function* characters(town: Town | null): Generator<{ c: Character; house: House; lead: string; terminalOnly: boolean }> {
+export function* characters(town: Pick<Town, "houses"> | null): Generator<{ c: Character; house: House; lead: string; terminalOnly: boolean }> {
   for (const house of town?.houses ?? [])
     for (const lead of house.leads) for (const c of [lead, ...lead.subagents]) yield { c, house, lead: lead.id, terminalOnly: lead.terminalOnly === true };
 }

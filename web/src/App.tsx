@@ -825,7 +825,7 @@ function hashedHouse(): string {
 /** The town page: one house per project, its leads and their subagents, with a list of everyone waiting for you. */
 export function App() {
   const [town, restarted, lostAt] = useTown();
-  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
+  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop } = useSelection(town, lostAt);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openWaiting, "/");
   useNeedLink(town, waiting, openWaiting);
   // `/work.html#<cwd>` scrolls to that house once the town has listed it.
@@ -887,7 +887,7 @@ export function App() {
       {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
-      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}
       <Toasts
         toasts={toasts}

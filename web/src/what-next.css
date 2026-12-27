@@ -2,6 +2,15 @@
 .panel.what-next { --ink: #2b2230; --muted: #6d6270; --edge: #d9cdb9; --amber: #f0c26a;
   width: min(30rem, calc(100vw - 2rem)); overflow: auto; display: block; color: var(--ink); font-size: 15px; line-height: 1.35; }
 .what-next h2 { margin: 0 2.5rem 0.4rem 0; }
+.what-next .lines { padding-bottom: 0.4rem; border-bottom: 1.5px dashed var(--edge); overflow-wrap: anywhere; }
+.what-next .lines p { margin: 0.1rem 0; font-size: 0.85rem; }
+.what-next .lines a { color: inherit; }
+.what-next .lines .stands { color: var(--muted); }
+.what-next .lines .stands.old { color: #999; }
+.what-next .no-step { font-size: 0.85rem; overflow-wrap: anywhere; }
+.what-next .no-step p { margin: 0 0 0.3rem; }
+.what-next .no-step button { display: block; width: 100%; box-sizing: border-box; margin-bottom: 0.25rem; padding: 0.25rem 0.55rem; font: inherit; color: inherit; text-align: left; background: #fff; border: 1.5px solid var(--edge); border-radius: 0.55rem; cursor: pointer; }
+.what-next .no-step .more { color: var(--muted); }
 .what-next h3 { margin: 0.7rem 0 0.25rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .what-next ol { list-style: none; margin: 0; padding: 0; }
 .what-next li { margin-bottom: 0.35rem; border: 1.5px solid var(--edge); border-radius: 0.55rem; background: #fff; }

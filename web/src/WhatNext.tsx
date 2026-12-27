@@ -3,7 +3,9 @@ import { flushSync } from "react-dom";
 import { blankOf, blanksOf, fillPrompt } from "../../server/recommended.ts";
 import type { Recipes } from "../../server/recipes.ts";
 import { MODELS, type House } from "../../server/types.ts";
+import { NoStepNote, StandsLines } from "./HouseStands.tsx";
 import { byKeyboard, paneOf, useKey, useLayer } from "./keys.ts";
+import { noStepWords } from "./pane-words.ts";
 import type { Failure } from "./post.ts";
 import { orderRows, ownStart, OWN_LABEL, RUN_LINE, startWait, type Place, type Row } from "./recipes.ts";
 import { Starting, type StartRequest } from "./Starts.tsx";
@@ -24,8 +26,8 @@ type Keyed = { key: string; row: Row };
 const OWN_KEY = "own";
 const keyed = (rows: Row[]): Keyed[] => rows.map((row, i) => ({ key: row.kind === "own" ? OWN_KEY : `${i} ${row.recipe.label}`, row }));
 
-/** What the pane lists: the rows in their order, the phase name the fitting ones fit, the file's `problem` as written and the `file` it read. */
-type Loaded = { rows: Keyed[]; phase?: string; problem?: string; file?: string };
+/** What the pane lists: the rows in their order, the phase name the fitting ones fit, the file's `problem` as written and the `file` it read. `readable` once the recipes have been read: not when the request failed, or the file gave none and a problem. */
+type Loaded = { rows: Keyed[]; readable: boolean; phase?: string; problem?: string; file?: string };
 
 /** Reads `/recipes` and orders its rows for `house` at `now`; a failed read leaves only the own prompt, with the reason as the problem. */
 async function load(house: House, now: number): Promise<Loaded> {
@@ -33,9 +35,9 @@ async function load(house: House, now: number): Promise<Loaded> {
     const reply = await fetch("/recipes", { headers: { "x-funtown-token": funtownToken() } });
     if (!reply.ok) throw new Error(`Funtown answered ${reply.status}`);
     const { recipes, problem, file } = (await reply.json()) as Recipes & { file?: string };
-    return { rows: keyed(orderRows(recipes, house.phase, now)), phase: house.phase?.phase, problem, file };
+    return { rows: keyed(orderRows(recipes, house.phase, now)), readable: recipes.length > 0 || !problem, phase: house.phase?.phase, problem, file };
   } catch (err) {
-    return { rows: keyed([{ kind: "own" }]), problem: `Couldn't read the recipes: ${(err as Error).message}` };
+    return { rows: keyed([{ kind: "own" }]), readable: false, problem: `Couldn't read the recipes: ${(err as Error).message}` };
   }
 }
 
@@ -150,8 +152,9 @@ function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: Ho
 }
 
 /**
- * The What next pane of `house`, shared by both pages (a `pane` layer: Esc closes it): the rows of the recipes file
- * (read each time the pane opens) with the house's phase put first, then "Your own prompt", which is there at once and
+ * The What next pane of `house`, shared by both pages (a `pane` layer: Esc closes it): two lines on where the house
+ * stands, under "Recommended" why a plan has no next step (with its open PRs, which `onPr` opens), the rows of the
+ * recipes file (read each time the pane opens) with the house's phase put first, then "Your own prompt", which is there at once and
  * keeps what was typed and chosen in it when the recipes come above it. Outside typing places keys 1 to 9 pick a recipe, and
  * 0 picks the own prompt and puts the keyboard on its Start, or in its prompt while Start waits for one. `now` is the
  * page's clock, which judges the phase file's age; the rows keep the order they were opened in. A start goes to `start`, the
@@ -159,9 +162,9 @@ function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: Ho
  * row can be picked; a failure shows its reason under the row, with the setup hint after a 500, until the next start or pick. `keeping` is the
  * house name of the start that what is typed goes to (`useStarts`).
  */
-export function WhatNext({ house, now, start, keeping, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onClose: () => void }) {
+export function WhatNext({ house, now, start, keeping, onPr, onClose }: { house: House; now: number; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onPr: (number: number) => void; onClose: () => void }) {
   const box = useLayer("pane", true, onClose);
-  const [loaded, setLoaded] = useState<Loaded>({ rows: keyed([{ kind: "own" }]) });
+  const [loaded, setLoaded] = useState<Loaded>({ rows: keyed([{ kind: "own" }]), readable: false });
   const [picked, setPicked] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<Failure | null>(null);
@@ -201,6 +204,7 @@ export function WhatNext({ house, now, start, keeping, onClose }: { house: House
     goal?.scrollIntoView({ block: "nearest" });
   });
   const fitting = rows.filter(({ row }) => row.kind === "recipe" && row.fits).length;
+  const noStep = loaded.readable ? noStepWords(house, now) : undefined;
   const item = ({ key, row }: Keyed, i: number) => {
     const sends = sendsWords(row);
     const digit = row.kind === "own" ? "0" : DIGITS[i];
@@ -227,13 +231,20 @@ export function WhatNext({ house, now, start, keeping, onClose }: { house: House
     <aside ref={box} className="panel what-next" role="dialog" aria-label={`What next in ${house.project}`}>
       <button type="button" className="close" aria-label="Close" onClick={onClose}>✕</button>
       <h2>What next in {house.project}</h2>
+      <StandsLines house={house} now={now} />
+      {noStep && (
+        <>
+          <h3>Recommended</h3>
+          <NoStepNote noStep={noStep} onPr={onPr} />
+        </>
+      )}
       {fitting > 0 && (
         <>
           <h3>Fits {loaded.phase} now</h3>
           <ol>{rows.slice(0, fitting).map(item)}</ol>
-          <h3>Other steps</h3>
         </>
       )}
+      {(fitting > 0 || noStep) && <h3>Other steps</h3>}
       {/* One list with or without the headings, so the own row stays the same element when the recipes come. */}
       <ol>{rows.slice(fitting).map((row, i) => item(row, fitting + i))}</ol>
       {loaded.problem && <p className="problem">{loaded.problem}</p>}

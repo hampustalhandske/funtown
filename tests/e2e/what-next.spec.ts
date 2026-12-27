@@ -804,3 +804,87 @@ test("on_the_town_a_start_closes_the_pane_at_its_201_and_the_panel_opens_at_the_
   await expect(page.getByRole("dialog", { name: "later details" }).getByRole("button", { name: "Show terminal" })).toBeVisible();
   await expect(ready).toHaveCount(0);
 });
+
+/** The pane of a house "alpha" the stub gives as `over`, opened from the work view; `read` is false when the recipes can't be read. */
+async function openHouse(page: Page, over: Record<string, unknown>, read = true) {
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], ...over }]));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await expect(pane(page)).toContainText(read ? `From ${RECIPES}` : "recipes.json");
+}
+const reviewPlan = () => ({ name: "stretch", specs: [{ name: "What next", state: "review" }], at: Date.now() - 60_000 });
+const merge = () => ({ number: 68, title: "Continue here", url: "https://example.test/pull/68", at: Date.now() - 3 * 3_600_000 - 60_000 });
+const headings = (page: Page) => pane(page).getByRole("heading", { level: 3 });
+
+test("two_lines_under_the_title_say_what_last_happened_and_where_the_plan_stands", async ({ page }) => {
+  // Catches a line gone missing, a merged number that isn't a link a click follows, and the rule with no plan to show.
+  recipes([PLAIN]);
+  await openHouse(page, { plan: reviewPlan(), phase: phase(), lastMerged: merge(), ...{ parcels: [], parcelsAt: Date.now() } });
+  await expect(pane(page).locator(".lines p")).toHaveText(["Merged #68 Continue here, 3 h ago", "stretch spec 1 of 1 · What next · PR open"]);
+  const link = pane(page).locator(".lines").getByRole("link", { name: "#68" });
+  await expect(link).toHaveAttribute("href", "https://example.test/pull/68");
+  await expect(link).toHaveAttribute("target", "_blank");
+});
+
+test("a_plan_with_no_next_step_says_why_under_recommended_and_a_pr_button_opens_its_pane_in_place", async ({ page }) => {
+  // Catches the section missing or under the rows, "Other steps" missing, and a PR press that leaves the page or both panes open.
+  recipes([PLAIN]);
+  await openHouse(page, { plan: reviewPlan(), phase: phase(), parcels: [74, 73, 72, 71].map((n) => pr(n)), parcelsAt: Date.now() });
+  await expect(headings(page)).toHaveText(["Recommended", "Other steps"]);
+  await expect(pane(page).locator(".no-step")).toContainText("What next: its PR waits for you.");
+  await expect(pane(page).locator(".no-step")).toContainText("and 1 more");
+  await expect(pane(page).locator(".no-step button")).toHaveText(["#74 PR 74, checks passed", "#73 PR 73, checks passed", "#72 PR 72, checks passed"]);
+  await expectRows(page, ["1 Plain step own worktree", "0 Your own prompt in the house or own worktree"]);
+  await pane(page).getByRole("button", { name: "#73 PR 73" }).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 73" })).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("a_pr_button_on_the_town_opens_the_prs_pane_too", async ({ page }) => {
+  recipes([PLAIN]);
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], plan: reviewPlan(), parcels: [pr(71)], parcelsAt: Date.now() }]));
+  await page.goto("/");
+  await settledTown(page);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("n");
+  await pane(page).getByRole("button", { name: "#71 PR 71" }).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 71" })).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("recipes_that_cant_be_read_leave_the_lines_and_no_recommended_section", async ({ page }) => {
+  writeFileSync(RECIPES, "{ not json");
+  await openHouse(page, { plan: reviewPlan() }, false);
+  await expect(pane(page).locator(".problem")).toBeVisible();
+  await expect(pane(page).locator(".lines p")).toHaveCount(1);
+  await expect(headings(page)).toHaveCount(0);
+});
+
+test("before_the_recipes_are_read_the_pane_shows_the_lines_and_your_own_prompt_only", async ({ page }) => {
+  recipes([PLAIN]);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/recipes", async (route: Route) => {
+    await held;
+    await route.continue();
+  });
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], plan: reviewPlan() }]));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await expect(pane(page).locator(".lines p")).toHaveCount(1);
+  await expectRows(page, ["0 Your own prompt in the house or own worktree"]);
+  await expect(headings(page)).toHaveCount(0);
+  release();
+  await expect(headings(page)).toHaveText(["Recommended", "Other steps"]);
+});
+
+test("a_house_with_no_phase_file_shows_no_lines_and_no_section", async ({ page }) => {
+  recipes([PLAIN]);
+  await openHouse(page, { leads: [], lastMerged: merge() });
+  await expect(pane(page).locator(".lines")).toHaveCount(0);
+  await expect(headings(page)).toHaveCount(0);
+  await expectRows(page, ["1 Plain step own worktree", "0 Your own prompt in the house or own worktree"]);
+});
