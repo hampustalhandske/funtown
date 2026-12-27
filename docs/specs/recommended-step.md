@@ -232,10 +232,11 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     know when it opens the journal, and while these PRs are unmerged an older background server will open it; the
     count before carry on rests on these lines. If a line can't be written, that is logged (`server starts`), once
     until a write succeeds, and the start counts in memory until a restart.
-13. A start counts only once `claude` has answered with a session. A failed start records nothing. One exception:
-    a `claude --bg` stopped at its time limit may have started anyway. A recommended start that ends so counts as
-    started, in memory until a restart, with no session to be at work, and the 500 of both routes then adds "It may
-    have started anyway: look for it in its house before you try again."
+13. A start counts only once `claude` has answered with a session. A failed start records nothing. One exception: a
+    `claude --bg` stopped at its time limit may have started anyway. The 500 of either route, for any start that ends
+    so, adds "It may have started anyway: look for it in its house before you try again." A recommended start that
+    ends so also counts as started, in memory until a restart: it has no session to be at work and no line in the log,
+    and when the plan moves it is over in memory alone.
 14. **From a prototype.** The rules of 8 to 11 were run as a throwaway script over 22 cases: a phase move, a restart, a
     merge read late, a merge after, a session still at work, a spec moved, added and renamed, another plan, the plan or
     the step gone for one poll, a file that completes a blank, a label in another Unicode form. All came out as written
@@ -320,6 +321,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     `recipe` doesn't match the next step's label, or when `sent` is `named` or `filled` and a value the file gives for
     a blank of the prompt differs from the posted one: the row showed a step the file no longer names (decision 31).
     Else `old` when the file was over 3 days old; else `started`, also while one is on its way; else `ready`.
+    `started` is judged at the request, with the plan as the file gives it then, also when no poll has seen the plan
+    move yet; the `over` line is still the poll's to write.
 22. **The count this makes possible.** The gate before carry on: 10 starts of the recommended step by hand, at least 9
     sent as named. Take the lines whose `offer` is `ready` and whose `row` is `recommended`, `other` or `own`. There
     must be 10, and in at least 9 of the latest 10 `row` is `recommended` and `sent` is `named`. So another row, an
@@ -333,10 +336,12 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 23. They show for a house with a phase, a plan or a next step, right under the title, with a dashed rule under them.
     With neither line there is no rule. Their words come from a pure function beside the plan line's words.
 24. **Line 1, what last happened,** in ink. The first that holds:
-    - a lead of the house or one of its subagents asks or is stuck (never the steward): "<name> asks you" or "<name>
-      is stuck", by the lead's name, the first in the house's order, an ask before a stuck one;
+    - a lead of the house or one of its subagents asks or is stuck (never the steward, and not an ask that is left to
+      its terminal, the urgency list's own rule): "<name> asks you" or "<name> is stuck", by the lead's name, the first
+      in the house's order, an ask before a stuck one;
     - leads of the house work: "<name> is working"; with more, "<name> and 2 more are working", the first in the
       house's order;
+    - a lead's ask is left to its terminal: "<name> waits in its terminal";
     - the newest of `lastMerged`, a lead whose turn has ended and an ended session: "Merged #68 Continue here, 3 h
       ago", "<name> finished 20 min ago" (by the `since` that the work view's "finished 20m ago" reads) or "<name>
       ended in its terminal 20 min ago" (by `endedAt`), the ages as the phase badge writes them. On a tie, the merge.
@@ -402,16 +407,20 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 31. **The pane follows the file until I touch it.** Touched means that I picked a row, changed anything in one, have the
     keyboard in one, or a start is waiting or on its way. Untouched, the section always shows the State as it is now:
     another step replaces the row, reads the recipes again and starts Enter's second again, and a started step that
-    becomes ready opens as on arrival and starts that second again. Touched, the row and everything in it stay. When the
-    house's next step is then another one (another label, value or refused blank), the row says "The phase file now
-    names another next step. Close and open this pane to see it.", or, when there is none any more, "The phase file no
-    longer names this step.", and Enter and Cmd+Enter don't start it. A changed `why` or file time alone is no other
-    step. The tag, the ages and the two lines always follow the State. Beat: holding what the pane opened with, as the
-    order of the other rows does, because the app stays open for days.
+    becomes ready opens as on arrival and starts that second again. Touched, the row and everything in it stay, and the
+    pane stays touched until it closes. A next step that first appears, or first matches a recipe, after the pane was
+    touched arrives as a folded row, and nothing else moves. When the house's next step is then another one (another
+    label, value or refused blank), the row says "The phase file now names another next step. Close and open this pane
+    to see it.", or, when there is none any more, "The phase file no longer names this step.", and Enter and Cmd+Enter
+    don't start it. A changed `why` or file time alone is no other step. The tag, the ages and the two lines always
+    follow the State. Beat: holding what the pane opened with, as the order of the other rows does, because the app
+    stays open for days.
 32. **A plan and no next step.** The first that holds, where <spec> is the current spec's name:
-    - the current spec is `building` and a lead of the house or one of its subagents asks or is stuck: "<spec> is
-      being built: <name> asks you." or "<spec> is being built: <name> is stuck.";
+    - the current spec is `building` and a lead of the house or one of its subagents asks or is stuck, by line 1's
+      rule: "<spec> is being built: <name> asks you." or "<spec> is being built: <name> is stuck.";
     - the current spec is `building` and a lead of the house works: "<spec> is being built: <name> is working.";
+    - the current spec is `building` and a lead's ask is left to its terminal: "<spec> is being built: <name> waits in
+      its terminal.";
     - it is `building` or `review`, and `lastMerged` is newer than the plan's file, and the last good read holds no
       open PR: "#71 merged 5 min ago, and the phase file hasn't caught up: it still says <state words>. It moves when a
       session starts here or main is pulled.";
@@ -436,7 +445,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 34. **The pane takes the keyboard when it opens:** the focus goes to the pane itself, not to a control, so the button
     that opened it doesn't take the Enter meant for the step. When the recipes come later nothing moves the focus. This
     holds in every house.
-35. **Enter starts the recommended row** outside typing places when the row is open, fresh, not started, with no
+35. **Enter starts the recommended row** outside typing places, with no key sheet or other pane over this one, when
+    the row is open, fresh, not started, with no
     start of it on its way, not held by decision 31, with no blank left and a prompt that isn't empty, and once it has
     been so for the arm rule's second (as a card: the second starts again when the focus leaves a typing place and
     when the window comes to the front). Then the undo window, 1.5 s: in Start's place stands "Starting <label>... Esc
@@ -451,15 +461,18 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 
     Start shows the Enter cap only while Enter would start. A click on Start, and Cmd+Enter, start at once as today:
     each is a deliberate act on this row.
-36. **Every refused Enter says why** in one key line under the section, for 4 s. The first that holds:
+36. **Every refused Enter says why** in one key line, for 4 s. The key line stands at the top of the pane's list,
+    under the two lines, in every house. The first that holds:
 
     | When | The key line |
     |---|---|
-    | the recipes aren't read yet | One moment: reading your recipes. |
     | a start is on its way, from this pane or another page | nothing: the row says "Starting..." |
-    | another row is open | Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field. |
-    | no recipe matches | No step is picked: "<label>" isn't in your recipes file. |
+    | the house has no phase, plan or next step | nothing, as today |
     | no next step | There is no next step to start. |
+    | the recipes aren't read yet | One moment: reading your recipes. |
+    | the recipes couldn't be read | Your recipes couldn't be read: the note below says why. |
+    | no recipe matches | No step is picked: "<label>" isn't in your recipes file. |
+    | another row is open | Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field. |
     | the step changed under me | The next step has changed. Close and open this pane to see it. |
     | the file is old | This step is from a phase file 6 days old. Click Start to start it. |
     | the step was started | You started this step 5 min ago. Click Start to start it again. |
@@ -469,8 +482,13 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     | within the second | One moment: Enter starts this a second after it shows. |
 
     When the row is folded, the old and the started line end "Press 1 to open it." in place of the sentence about Start.
-    Cmd+Enter in the recommended row says the same for the changed, old, started, blank and empty rows. A pane without
-    the section takes no Enter, as today. On a focused button Enter presses that button, as everywhere.
+    Cmd+Enter in the recommended row says the same for the changed, old, started, blank and empty rows; in any other
+    row, in every house, it says the blank and the empty line. On a focused button Enter presses that button, as
+    everywhere.
+
+    While a start of the step is on its way from another page, the row keeps its tag and stays open or folded as it
+    was, "Starting..." stands in Start's place, and Start, Enter and Cmd+Enter start nothing. An open row whose step
+    becomes started while the pane is untouched stays open: a row folds only on arrival.
 37. **Picking a row puts the keyboard in its first empty blank,** by its digit or by a click, in every recipe row. The
     digit of the row that is open already does it too, so 1 reaches the blank the recommended step has left. With no
     empty blank the focus stays on the pane. Opening the pane is no pick and moves nothing into a field, so a digit
@@ -481,8 +499,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 38. **Cmd+Enter starts from any field of the open row:** a blank, the prompt, Run on, Agents on, in the own row too.
     With a blank left it goes to that blank. While text is being composed it does nothing.
 39. The words beside Start: "Fill effort first, then Enter starts it" or "Enter starts it" on a recommended row that
-    Enter can start; "Click Start to start it" on an old or started one; on the others today's wait words, else
-    "Cmd+Enter in a field starts too".
+    Enter can start; "Click Start to start it" on an old or started one and on one held by decision 31; on the others
+    today's wait words, else "Cmd+Enter in a field starts too".
 40. The key sheet gains "Enter, the What next pane: starts the recommended step, a second after it shows; Esc stops it
     for 1.5 s; when it won't it says why" and "Cmd+Enter, a field of the open row: starts it". Its row for 1 to 9 says
     that the keyboard goes to the first empty blank.
@@ -517,8 +535,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     next pane and its rules, the keys and the town's door; the State line (`House.recommended`); a Starts line in the
     Contracts (the file, its two lines, 90 days); the Env line (`STARTS`); `/runs` and `/sessions` (`step`, the 409).
     GLOSSARY.md: the terms in Further Notes. The server's README names the starts log beside the journal. The web README
-    names no pane today and gets nothing. One CHANGELOG line. No ADR: 0011 holds, since a step is still a recipe of my
-    file and `where` is still the recipe's.
+    names no pane today and gets nothing. One CHANGELOG line, written with the keys and extended by the signpost's
+    ticket. No ADR: 0011 holds, since a step is still a recipe of my file and `where` is still the recipe's.
 
 ## Testing Decisions
 
