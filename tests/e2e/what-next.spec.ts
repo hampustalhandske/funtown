@@ -8,6 +8,7 @@ import { groundHeight } from "../../web/src/town/island.ts";
 import { layout } from "../../web/src/town/layout.ts";
 import { boundsOf, viewOf } from "../../web/src/town/view.ts";
 import { E2E_FAKE_DIR, FakeClaude } from "../fake-claude.ts";
+import { plan, planButton, planList } from "./next-keys.ts";
 import { addProjectFolder, fresh, house, note, pr, removeProjectFolder, settledTown, stubStream, town } from "./stream.ts";
 
 const fake = FakeClaude.at(E2E_FAKE_DIR);
@@ -598,9 +599,7 @@ test("settings_a_prs_pane_and_a_characters_panel_each_close_what_next", async ({
   }
 });
 
-const planned = () => ({ plan: { name: "stretch", specs: [{ name: "Spec 1", state: "building" }], at: Date.now() - 60_000 } });
-const planButton = (page: Page) => pane(page).getByRole("button", { name: "P plan" });
-const planList = (page: Page) => pane(page).getByRole("list", { name: "The plan's specs" });
+const planned = () => ({ plan: plan(["building"]) });
 
 test("p_opens_what_next_for_the_marked_house_with_the_plan_shown_also_after_i_folded_it", async ({ page }) => {
   // Catches P opening a pane for no house, a folded list left folded, and a pane that hasn't the keyboard.
@@ -628,6 +627,16 @@ test("p_in_a_room_with_its_board_pressed_opens_the_rooms_house_with_the_plan_sho
   await page.keyboard.press("p");
   await expect(planList(page)).toBeVisible();
   await expect(pane(page)).toBeFocused();
+});
+
+test("p_in_a_room_with_its_board_not_pressed_opens_the_rooms_house_with_the_plan_shown", async ({ page }) => {
+  await openTown(page, `/#in=${encodeURIComponent(cwd)}`, planned());
+  const board = page.getByRole("button", { name: "alpha board" });
+  await expect(board).toBeAttached();
+  await page.keyboard.press("p");
+  await expect(planList(page)).toBeVisible();
+  await expect(pane(page)).toBeFocused();
+  await expect(board).toHaveAttribute("aria-pressed", "false");
 });
 
 test("with_another_pane_or_the_key_sheet_open_p_does_nothing", async ({ page }) => {

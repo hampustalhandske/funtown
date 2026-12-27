@@ -78,7 +78,7 @@ describe("planList", () => {
 
   test("each_state_and_none_has_its_words_and_chip_and_a_row_per_spec_in_the_files_order", () => {
     // Catches a word or colour out of step with line 2, and rows sorted or numbered by anything but their place.
-    const rows = list(["merged", "dropped", "todo", "written", "building", "review", undefined]).rows;
+    const rows = list(["merged", "dropped", "todo", "written", "building", "review", undefined, "todo"]).rows;
     expect(rows.map((r) => [r.number, r.name, r.state, r.chip, r.ended])).toEqual([
       [1, "Spec 1", "merged", "green", "merged"],
       [2, "Spec 2", "dropped", "grey", "dropped"],
@@ -87,11 +87,8 @@ describe("planList", () => {
       [5, "Spec 5", "building", "blue", undefined],
       [6, "Spec 6", "PR open", "blue", undefined],
       [7, "Spec 7", "state unknown", "grey", undefined],
+      [8, "Spec 8", "not written", "grey", undefined],
     ]);
-  });
-
-  test("a_current_spec_that_is_not_written_and_not_current_is_grey", () => {
-    expect(list(["building", "todo"]).rows[1]).toMatchObject({ state: "not written", chip: "grey" });
   });
 
   const marked = (states: (SpecState | undefined)[]) => list(states).rows.filter((r) => r.current || r.tag).map((r) => [r.number, r.current, r.tag, r.chip]);

@@ -72,7 +72,8 @@ describe("line 2, where the plan stands", () => {
     ["an_old_phase_alone", { phase: phase({ at: NOW - 6 * DAY }) }, { words: "Spec · old: 6 days", old: true }],
     ["no_line_with_only_a_next_step", { phase: undefined, next: { recipe: "R", at: NOW } }, undefined],
   ])("is_%s", (_what, over, line) => {
-    expect(planLineWords(house(over), NOW)).toEqual(line);
+    const said = planLineWords(house(over), NOW);
+    expect(said && { ...said, words: said.words.map((part) => (typeof part === "string" ? part : part.name)).join("") }).toEqual(line);
   });
 });
 

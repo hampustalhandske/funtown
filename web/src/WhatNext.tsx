@@ -7,7 +7,7 @@ import { MODELS, type House } from "../../server/types.ts";
 import { NoStepNote, StandsLines } from "./HouseStands.tsx";
 import { KeyLine, useKeyLine } from "./KeyLine.tsx";
 import { useEnterStart } from "./enter-start.ts";
-import type { PlanShown } from "./PlanStands.tsx";
+import type { PlanView } from "./PlanStands.tsx";
 import { byKeyboard, inTextBox, paneOf, useKey, useLayer } from "./keys.ts";
 import { noStepWords } from "./pane-words.ts";
 import type { Failure } from "./post.ts";
@@ -189,9 +189,9 @@ function Picked({ row, next, house, draft, onDraft, content, pending, elsewhere,
  * why it has none (`onPr` opens one of its PRs), the recipes file's rows, and the own prompt, which is there before the recipes are
  * read. Once the user touches the pane, the rows, their order and what is in them stay until it closes. `now` is the page's clock,
  * `start` the page's one place for starts, which closes this pane once one worked, and `keeping` the house name of the start
- * that what is typed goes to (`useStarts`). `planShown` is whether the plan's specs show under line 2, kept by the page.
+ * that what is typed goes to (`useStarts`). `planView` says whether the plan's specs show under line 2, kept by the page.
  */
-export function WhatNext({ house, now, start, keeping, planShown, onPr, onClose }: { house: House; now: number; planShown: PlanShown; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onPr: (number: number) => void; onClose: () => void }) {
+export function WhatNext({ house, now, start, keeping, planView, onPr, onClose }: { house: House; now: number; planView: PlanView; start: (what: StartRequest) => Promise<Failure | null>; keeping: string | null; onPr: (number: number) => void; onClose: () => void }) {
   const box = useLayer("pane", true, onClose);
   const [loaded, setLoaded] = useState<Loaded>(NOT_READ);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -368,7 +368,7 @@ export function WhatNext({ house, now, start, keeping, planShown, onPr, onClose 
     <aside ref={box} tabIndex={-1} className="panel what-next" role="dialog" aria-label={`What next in ${house.project}`}>
       <button type="button" className="close" aria-label="Close" onClick={onClose}>✕</button>
       <h2>What next in {house.project}</h2>
-      <StandsLines house={house} now={now} planShown={planShown} />
+      <StandsLines house={house} now={now} planView={planView} />
       <KeyLine text={keyLine.text} />
       {(step || unmatched || noStep) && (
         <>

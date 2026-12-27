@@ -214,7 +214,7 @@ function Settings({ town, muted, onMute, open, onClose }: SettingsProps) {
 /** The town page: the village in one canvas, a row of icon buttons, panels on demand, and a hidden list for screen readers. */
 export function TownPage() {
   const [town, restarted, lostAt] = useTown();
-  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop, planShown } = useSelection(town, lostAt);
+  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop, planView } = useSelection(town, lostAt);
   const lost = fog?.why === "lost";
   // The house the keys last reached: it shows its name plate, as a hover does. Gone with its house.
   const [marked, setMarked] = useState<string | null>(null);
@@ -297,7 +297,7 @@ export function TownPage() {
   // P opens it too, with the plan's specs shown; a house without a plan leaves that choice as it was.
   useKey("p", () => {
     if (nextCwd === null) return;
-    if (index.houses.get(nextCwd)?.plan) planShown.onShown(true);
+    if (index.houses.get(nextCwd)?.plan) planView.setShown(true);
     openNext(nextCwd);
   }, canNext);
 
@@ -391,7 +391,7 @@ export function TownPage() {
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
-      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} planShown={planShown} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} planView={planView} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
       {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       <Toasts
         toasts={toasts}

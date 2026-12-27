@@ -708,8 +708,8 @@ export function useSelection(town: Town | null, lostAt: number | null) {
   // The town page's Settings pane; the work page never opens it.
   const [settings, setSettings] = useState(false);
   // Whether What next shows the plan's specs: the user's wish, not a house's, so it holds over the pane until a reload.
-  const [shown, onShown] = useState(false);
-  const planShown = { shown, onShown };
+  const [isShown, setShown] = useState(false);
+  const planView = { isShown, setShown };
   // One pane at a time: a character's panel, a PR's pane and a house's What next pane replace each other, and Settings and What next replace each other. `setSelectionOnly` leaves the others be.
   const show = useCallback((pane: { selection?: Selection; pr?: PrTarget; next?: string }) => {
     setSelectionOnly(pane.selection ?? null);
@@ -768,7 +768,7 @@ export function useSelection(town: Town | null, lostAt: number | null) {
     closePanes();
     setSelection({ lead, id: lead, terminal, typed });
   }, [setSelection]));
-  return { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop, planShown };
+  return { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, settings, toggleSettings, closeSettings, current, toasts, drop, planView };
 }
 
 /** The key `#need=<key>` in the page's address names, or null when the address holds none ("" when it can't be decoded). */
@@ -828,7 +828,7 @@ function hashedHouse(): string {
 /** The town page: one house per project, its leads and their subagents, with a list of everyone waiting for you. */
 export function App() {
   const [town, restarted, lostAt] = useTown();
-  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop, planShown } = useSelection(town, lostAt);
+  const { starts, selection, setSelection, onClose, lead, house, selected, ended, openSession, waiting, fog, now, muted, toggleMute, openWaiting, openPr, pr, closePr, next, openNext, closeNext, current, toasts, drop, planView } = useSelection(town, lostAt);
   const [sheet, showSheet, hideSheet] = usePageKeys(town, waiting, current, openWaiting, "/");
   useNeedLink(town, waiting, openWaiting);
   // `/work.html#<cwd>` scrolls to that house once the town has listed it.
@@ -890,7 +890,7 @@ export function App() {
       {lead && house && selected && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
-      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} planShown={planShown} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} planView={planView} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
       {sheet && <KeySheet onClose={hideSheet} />}
       <Toasts
         toasts={toasts}

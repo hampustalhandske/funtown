@@ -1,4 +1,4 @@
-/** The words of the plain list's two lines about a house's plan and next step. Pure: the page's clock is passed in. */
+/** The words about a house's plan and next step: the plain list's two lines and the What next pane's list. Pure: the page's clock is passed in. */
 import { oneLine } from "../../server/one-line.ts";
 import { currentSpec, MAX_LABEL, planDone, type Next, type Plan, type SpecState } from "../../server/plan.ts";
 import { isOldPhase } from "../../server/recommended.ts";
@@ -15,6 +15,9 @@ const STATE_WORDS: Record<SpecState, string> = {
 
 /** A spec's state in words, for the plan line and the plan's list. */
 const stateWords = (state: SpecState | undefined): string => (state ? STATE_WORDS[state] : "state unknown");
+
+/** Where in `plan` the current spec stands: none when no spec has a known state, or none is left. */
+export const knownCurrent = (plan: Plan): number | undefined => (plan.specs.every((s) => s.state === undefined) ? undefined : currentSpec(plan));
 
 /**
  * The plan line: the plan's `name`, what follows it, the current spec's `state` words when the line names a spec, and a
@@ -36,8 +39,8 @@ export function planWords(plan: Plan, now: number): PlanWords {
     });
     return { ...line, text: `· done: ${ended.join(", ")}` };
   }
-  if (specs.every((s) => s.state === undefined)) return { ...line, text: `· ${specs.length} ${specs.length === 1 ? "spec" : "specs"} · states unknown` };
-  const current = currentSpec(plan)!;
+  const current = knownCurrent(plan);
+  if (current === undefined) return { ...line, text: `· ${specs.length} ${specs.length === 1 ? "spec" : "specs"} · states unknown` };
   const spec = specs[current]!;
   return { ...line, text: `spec ${current + 1} of ${specs.length} · ${spec.name}`, state: stateWords(spec.state) };
 }
@@ -57,7 +60,7 @@ const CHIPS: Record<SpecState, PlanRow["chip"]> = { todo: "grey", written: "blue
  */
 export function planList(plan: Plan, project: string, now: number): { old: boolean; rows: PlanRow[]; from: string } {
   const old = isOldPhase(plan.at, now);
-  const at = plan.specs.every((s) => s.state === undefined) ? undefined : currentSpec(plan);
+  const at = knownCurrent(plan);
   const rows = plan.specs.map(({ name, state }, i): PlanRow => {
     const current = i === at;
     const chip = old || !state ? "grey" : current ? "amber" : CHIPS[state];
