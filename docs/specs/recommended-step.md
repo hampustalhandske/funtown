@@ -515,11 +515,16 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 42. **What.** A wooden post with an arrow board in the project's colour, about 0.9 high, below the eaves, facing as the
     house does with its tip pointing away from the house. Made of the box part alone, the tip a box turned 45 degrees,
     and drawn with the town's other still things, so it adds no part kind. It doesn't move.
-43. **Where.** Beside the house, left of its front: 2.1 left of the house's middle and 0.6 forward of it, in the
-    house's own frame. A throwaway search over the real layout found it: at all twelve lots of the ring it is on dry
-    ground, on its own lot, outside every kind of house, 1.0 from the nearest place where anyone stands, 0.6 from the
-    nearest parcel and 1.0 from the way folk walk; at the first 60 lots it is dry. Beat: right of the door as drawn in
-    the picture, because no spot there was clear at all twelve lots.
+43. **Where.** Each lot has one place, the same whoever stands there today. The candidates, in the house's own frame:
+    1.8, 2.1 or 2.7 left or right of its middle, and 1.2 or 0.6 back, level, or 0.6, 1.2, 1.8 or 2.4 forward. A
+    candidate is clear when the post's foot and the tip of its board are on dry ground, it is on its own lot and 1.0
+    from the ways folk walk, and its click target is outside every house of the ring and of the lots before it, and
+    off every place where anyone can stand with full doors, the line's places at the stair's foot too, and every
+    parcel. Of the clear ones the lot takes the one most toward the town's camera, so the post stands on the side of
+    the house that I see. A lot with no clear candidate has no signpost: all twelve lots of the ring have one, 29 of
+    the first 60. One gap is accepted: with all twelve lots built, the harbour lot's post is behind its neighbour's
+    roof. Beat: one fixed spot left of the house (this spec's first pick), because in the built town half the posts
+    hid behind their own roofs.
 44. **A click** opens What next for that house. Its hover plate reads "Next step: <label>", the label cleaned to one
     line. In the town's list it is a button after its house: "<project>, signpost, next step ready". Its target ends
     before the house's own. In a room there is none; N opens the pane there.
@@ -578,9 +583,9 @@ already; the highest is the State over the stream, and nothing new is needed.
   touched; the undo window stopped by another pick, a changed row, a changed step and a closed pane, and Space, Enter
   and a digit in it; `starting` arriving in the window; recipes that can't be read; and a blank left in a prompt
   edited by hand.
-- **The signpost**: the layout's own tests (when it stands, and its place dry, on its lot and clear of everyone at all
-  twelve lots with a full door) and one browser test (the list's button opens the pane). The frame budget's test must
-  stay green, with a signpost at one of the busy town's houses.
+- **The signpost**: the layout's own tests (when it stands; at all twelve lots a place that is dry, on its lot, clear
+of every house and of everyone with full doors, and on the camera's side of its house) and one browser test (the list's
+  button opens the pane). The frame budget's test must stay green, with a signpost at one of the busy town's houses.
 - Tests that pin today's behaviour and change with it: "Cmd+Enter in the prompt starts too", and the picks after which
   a digit is pressed on the page.
 - **Live checks,** run by an agent in the review stage. Port 4791, never 4777; every `FUNTOWN_*` path in a temp folder
@@ -626,7 +631,7 @@ already; the highest is the State over the stream, and nothing new is needed.
   change of the plan.
 - A session still at work keeps its step started, whatever merges meanwhile.
 - The pane follows a changed file until it is touched. The planning didn't say.
-- The prompt isn't tinted, and the signpost stands left of the house, not right.
+- The prompt isn't tinted, and the signpost stands where each lot shows it best, not always right of the door.
 - A digit after a pick is typed into the blank, so looking through rows by digits needs Esc between two that have
   blanks. That is the price of the keyboard going to the blank.
 
