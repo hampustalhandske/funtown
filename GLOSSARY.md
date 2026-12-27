@@ -301,6 +301,11 @@ A recommended step the user has started from What next since the plan last moved
 still at work.
 _Avoid_: taken, done
 
+**Signpost**:
+The small wooden post with an arrow beside a house while its recommended step is ready and nobody of
+the house works. A click opens What next there.
+_Avoid_: sign (the stop sign over a stuck character), marker
+
 **Starts log**:
 The record of the sessions started from the page, one line each: which row the start came from and
 what was on offer then, never the prompt. Kept 90 days in `~/.funtown/starts.jsonl`.

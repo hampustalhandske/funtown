@@ -96,6 +96,8 @@ export function squareEdge(p: { x: number; z: number }): { x: number; z: number 
   const [d, reach] = [Math.hypot(dx, dz), SQUARE.radius + 0.3];
   return d <= reach ? null : { x: SQUARE.x + (dx / d) * reach, z: SQUARE.z + (dz / d) * reach };
 }
+/** Which way on the ground the town's camera stands from what it looks at, at every fit: in front, a little to the right. */
+export const TOWN_CAMERA = { x: 0.1, z: 1 } as const;
 /** The quay along the cove's north shore, from one end to the other; no lot sits on it. */
 export const QUAY = { from: { x: 1.5, z: 5.0 }, to: { x: 10.0, z: 5.6 } };
 /** Where the lighthouse stands on the south point, and how far its stone base reaches. */

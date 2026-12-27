@@ -1,13 +1,17 @@
 import type { Character, EndedSession, House, Parcel, Town } from "../../../server/types.ts";
 import { colourFor } from "./kit/palette.ts";
-import { hatWidth } from "./rig.ts";
+import { isOldPhase } from "../../../server/recommended.ts";
+import { hatWidth, hitOf } from "./rig.ts";
 import { costumeOf, type Costume, type FolkHat } from "./folk.ts";
 import type { InPlaced } from "./interior.ts";
 import { CASTLE_TURN } from "./hill.ts";
-import { lotOf } from "./island.ts";
-import { DOOR, doorOf, facingOf, houseToWorld, isBusy, variantOf, type Variant } from "./houses.ts";
-import { pileSpot, queenOf, QUEEN_SEAT_AT, YARD_AT, yardSpot, YOUR_THRONE_AT, type QueenState } from "./court.ts";
-import { LINE_FACING, lineUp, type InLine } from "./line.ts";
+import { landHeight, lotOf, TOWN_CAMERA } from "./island.ts";
+import { DOOR, doorOf, facingOf, footprintOf, HOUSE_TARGET, houseToWorld, isBusy, VARIANTS, variantOf, worldToHouse, type Variant } from "./houses.ts";
+import { PILE_DROP, pileSpot, queenOf, QUEEN_SEAT_AT, YARD_AT, yardSpot, YOUR_THRONE_AT, type QueenState } from "./court.ts";
+import { FOOT_PLACES, LINE_FACING, lineUp, type InLine } from "./line.ts";
+import { PARCEL } from "./parcels.ts";
+import { LANES, laneLine } from "./village.ts";
+import { along, routeLength, routeOf } from "./walk.ts";
 import { avatarFor } from "./kit/avatars.ts";
 import { fireOf, loudOf, signOf, type FireForm, type Head, type StopSign } from "./fire.ts";
 
@@ -39,6 +43,8 @@ export type Placed =
    * neither in the line nor stuck), else null. It faces `facing`.
    */
   | { kind: "parcel"; cwd: string; number: number; colour: string; at: Spot; lift: number; facing: number; place: "pile" | "doorstep"; note: boolean; carrier: string | null }
+  /** The signpost beside a house whose recommended step is ready, its board in the project's `colour`, pointing left (`away` -1) or right (1) of the house, away from it. */
+  | { kind: "signpost"; cwd: string; colour: string; at: Spot; facing: number; away: -1 | 1 }
   /** You, on your throne, in the avatar preset `avatar` (an id `avatarFor` knows). */
   | { kind: "you"; avatar: string; at: Spot }
   /**
@@ -50,7 +56,7 @@ export type Placed =
 
 /** A key that names the same thing across state frames; a subagent keeps its key when it leaves its house for the line or sits at a desk. */
 export const keyOf = (p: Placed | InPlaced): string =>
-  p.kind === "building" ? `building:${p.cwd}` : p.kind === "parcel" ? `parcel:${p.cwd}#${p.number}` : p.kind === "observer" ? "observer" : p.kind === "you" ? "you" : p.kind === "queen" && p.id === null ? "queen" : `character:${p.id}`;
+  p.kind === "building" ? `building:${p.cwd}` : p.kind === "parcel" ? `parcel:${p.cwd}#${p.number}` : p.kind === "signpost" ? `signpost:${p.cwd}` : p.kind === "observer" ? "observer" : p.kind === "you" ? "you" : p.kind === "queen" && p.id === null ? "queen" : `character:${p.id}`;
 
 /**
  * A classroom figure's pose: needing you queues at the desk, stuck sits down, done stands idle, working
@@ -153,6 +159,77 @@ const again = (k: number): [number, number] => {
   return [across + a * share, forward + f * share];
 };
 
+/** The signpost's click target on the ground: from `back` behind the post to `out` along its arrow, `depth` deep and `height` high. */
+export const SIGNPOST_TARGET = { back: 0.18, out: 0.52, depth: 0.3, height: 1 } as const;
+/** How far the arrow's tip reaches from the post. */
+const ARROW = 0.5;
+/** A signpost's place in its house's frame, and the side its arrow points to, away from the house: -1 left, 1 right. */
+type Post = { across: number; forward: number; away: -1 | 1 };
+/** Where a signpost may stand: beside the house, the spec's spot first (2.1 left of the middle, 0.6 forward). */
+const POSTS: Post[] = [0.6, 1.2, 1.8, 2.4, 0, -0.6, -1.2].flatMap((forward) => [-2.1, 2.1, -2.7, 2.7, -1.8, 1.8].map((across) => ({ across, forward, away: across < 0 ? -1 : 1 }) as const));
+/** The houses a signpost is always judged against: the ring's twelve named lots. */
+const RING = 12;
+/** Every place someone stands at a full door, in the house's frame: the first places and each row, as far as its rounds reach. */
+const FULL_DOOR: [number, number][] = [
+  ...Object.values(PLACES),
+  ...DOORWAY.rows.flatMap(({ at, again }) => [0, 0.25, 0.5, 0.75, 1].map((share): [number, number] => [at[0] + again[0] * share, at[1] + again[1] * share])),
+];
+/** As near as anyone's body comes to the middle of where it stands: the widest animal's hit radius. */
+const BODY = Math.max(...(["cat", "beaver", "hare", "hedgehog", "owl"] as const).map((animal) => hitOf(animal).radius));
+
+/**
+ * Where the signpost of the house on lot `i` stands, or null where no place is clear. It is judged against the houses on the
+ * ring and on the lots before `i`, each with a full door, whether or not they are there, so a post never moves. A clear place
+ * has the post and the arrow's tip on dry ground, the post on its own lot and 1 from the way folk walk, and a click target
+ * outside every kind of house and its target, and off everyone's place and parcel. Of the clear places it takes the one most
+ * toward the camera from the house's middle.
+ */
+function postOf(i: number): Post | null {
+  const known = POST_OF.get(i);
+  if (known !== undefined) return known;
+  const lots = Array.from({ length: Math.max(RING, i + 1) }, (_, k) => ({ at: lotOf(k), facing: facingOf(k) }));
+  const own = lots[i];
+  const people = [...FOOT_PLACES, ...lots.flatMap((lot) => FULL_DOOR.map(([across, forward]) => inFront(lot, across, forward)))];
+  const parcels = lots.flatMap((lot) => Array.from({ length: 6 }, (_, k) => doorstep(lot, k)));
+  const ways = [
+    ...LANES.map((lane) => laneLine(lane, 40)),
+    ...lots.flatMap((lot) => [FOOT_PLACES[0], PILE_DROP].map((to) => routeOf(doorOf(lot), to, doorOf(lot)))),
+  ].flatMap((route) => Array.from({ length: Math.ceil(routeLength(route) * 5) + 1 }, (_, k) => along(route, k / 5)));
+  const apart = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
+  const clear = ({ across, forward, away }: Post) => {
+    const at = inFront(own, across, forward);
+    const tip = inFront(own, across + away * ARROW, forward);
+    if (landHeight(at.x, at.z) < 0.12 || landHeight(tip.x, tip.z) < 0.12) return false;
+    if (lots.some((lot, k) => k !== i && apart(at, lot.at) <= apart(at, own.at)) || ways.some((step) => apart(at, step) < 1)) return false;
+    const { back, out, depth } = SIGNPOST_TARGET;
+    const target = [-back, 0, out / 3, (out * 2) / 3, out].flatMap((length) => [-depth / 2, 0, depth / 2].map((side) => inFront(own, across + away * length, forward + side)));
+    const inHouse = target.some((point) => lots.some((lot) => {
+      const [a, f] = worldToHouse(lot, point);
+      return (Math.abs(a) < HOUSE_TARGET.width / 2 && Math.abs(f) < HOUSE_TARGET.depth / 2) || VARIANTS.some((variant) => {
+        const house = footprintOf(variant);
+        return a > house.across[0] && a < house.across[1] && f > house.forward[0] && f < house.forward[1];
+      });
+    }));
+    // How far a spot on the ground is from the click target, in the post's own frame.
+    const off = (spot: Spot) => {
+      const [a, f] = worldToHouse(own, spot);
+      const [length, side] = [(a - across) * away, f - forward];
+      return Math.hypot(length - Math.min(out, Math.max(-back, length)), side - Math.min(depth / 2, Math.max(-depth / 2, side)));
+    };
+    return !inHouse && people.every((p) => off(p) > BODY) && parcels.every((p) => off(p) > Math.hypot(PARCEL.w, PARCEL.d) / 2);
+  };
+  // How far toward the camera a place lies from the house's middle, as a share of its distance.
+  const toward = ({ across, forward }: Post) => {
+    const at = inFront(own, across, forward);
+    return ((at.x - own.at.x) * TOWN_CAMERA.x + (at.z - own.at.z) * TOWN_CAMERA.z) / apart(at, own.at);
+  };
+  const best = POSTS.filter(clear).reduce<Post | null>((a, b) => (a === null || toward(b) > toward(a) ? b : a), null);
+  POST_OF.set(i, best);
+  return best;
+}
+/** Each lot's signpost place, worked out once. */
+const POST_OF = new Map<number, Post | null>();
+
 /** How many ended sessions a house's door shows: the newest. */
 const ENDED_SHOWN = 3;
 
@@ -169,10 +246,17 @@ const endedPlace = (lot: Pick<Lot, "at" | "facing">, outside: { at: Spot; hat: F
 };
 
 /** The k-th parcel at a house's door: three in a row left of it, the rest in rows in front of them. */
-const doorstep = (lot: Lot, k: number) => {
+const doorstep = (lot: Pick<Lot, "at" | "facing">, k: number) => {
   const { across, forward, step } = DOORWAY.parcel;
   return k < 3 ? inFront(lot, across - step * k, forward) : inFront(lot, across - step * ((k - 3) % 3), forward + 0.55 + step * Math.floor((k - 3) / 3));
 };
+
+/**
+ * Whether `house` shows a signpost: its recommended step is neither started nor starting, the file that names it isn't old by
+ * the page's clock `now`, and nobody of the house is `busy` (the chimney's rule), so smoke and signpost never show together.
+ */
+const stepReady = ({ next, recommended }: House, now: number, busy: boolean): boolean =>
+  next !== undefined && recommended !== undefined && recommended.started === undefined && !recommended.starting && !isOldPhase(next.at, now) && !busy;
 
 /** Whether a PR has finished its checks, green or none: it goes to the Queen. Running or red stays at its house. */
 const finished = (p: Parcel) => p.checks === "green" || p.checks === "none";
@@ -186,8 +270,8 @@ const finished = (p: Parcel) => p.checks === "green" || p.checks === "none";
  * subagents are not placed.
  * A building also says which way its lot faces, its feature, whether anyone of the house works (`busy`: its chimney puffs),
  * whether `marked`, the marked house's folder, is its own, its fire (see `fire.ts`), and whether it flies its flag (one of
- * its characters is in the line).
- * `now` is the page's clock in ms, which sets the fires and the line's postures, and `lost` whether the page has lost the
+ * its characters is in the line). A house whose recommended step is ready has a signpost after it (see `stepReady` and `postOf`).
+ * `now` is the page's clock in ms, which sets the fires, the line's postures and whether a phase file is old, and `lost` whether the page has lost the
  * server (`townFog(...)?.why === "lost"`), which leaves nothing loud: no flag waves.
  * Pure: the same Town, waiting order, clock, `lost` and mark always give the same places.
  */
@@ -271,7 +355,10 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
   houses.forEach((house, i) => {
     const lot = lots[i];
     const colour = colourFor(house.project);
-    placed.push({ kind: "building", cwd: house.cwd, colour, ...lot, busy: isBusy(house, steward), fire: fireOf(house, now, loud), marked: house.cwd === marked, flag: false });
+    const busy = isBusy(house, steward);
+    placed.push({ kind: "building", cwd: house.cwd, colour, ...lot, busy, fire: fireOf(house, now, loud), marked: house.cwd === marked, flag: false });
+    const post = stepReady(house, now, busy) ? postOf(i) : null;
+    if (post) placed.push({ kind: "signpost", cwd: house.cwd, colour, at: inFront(lot, post.across, post.forward), facing: lot.facing, away: post.away });
     settle(house, i, house.leads.filter((l) => l.id !== steward), colour, true, (house.ended ?? []).slice(0, ENDED_SHOWN));
     const parcels = house.parcels ?? [];
     parcels.filter((p) => !finished(p)).forEach((parcel, k) => placed.push(parcelAt(house, parcel, colour, { at: doorstep(lot, k), lift: 0, facing: lot.facing, place: "doorstep", carrier: null })));

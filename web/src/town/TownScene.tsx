@@ -13,10 +13,10 @@ import { courtFurniture } from "./furniture.ts";
 import { Queen, You } from "./People.tsx";
 import { Glows, useLight } from "./Glow.tsx";
 import { World } from "./World.tsx";
-import { houseParts } from "./houseParts.ts";
-import { chimneyOf, doorOf, hash, planOf } from "./houses.ts";
+import { houseParts, signpostParts } from "./houseParts.ts";
+import { chimneyOf, doorOf, hash, HOUSE_TARGET, planOf } from "./houses.ts";
 import { groundHeight } from "./island.ts";
-import { keyOf, type Placed, type Spot } from "./layout.ts";
+import { keyOf, SIGNPOST_TARGET, type Placed, type Spot } from "./layout.ts";
 import { HandFlag } from "./Flag.tsx";
 import { houseFlagParts, tableSlipParts } from "./flag.ts";
 import { PartList, Parts } from "./parts.tsx";
@@ -68,7 +68,7 @@ function Doors({ placed, where }: { placed: Placed[]; where: MutableRefObject<((
 
 /** How high above its spot a thing's name plate floats. */
 const plateHeight = (p: Placed) =>
-  p.kind === "building" ? 2.3 : p.kind === "parcel" ? 0.9 : p.kind === "queen" || p.kind === "you" ? 2.7 : p.pose === "wait" ? 2.4 : 2.1;
+  p.kind === "building" ? 2.3 : p.kind === "parcel" ? 0.9 : p.kind === "signpost" ? 1.3 : p.kind === "queen" || p.kind === "you" ? 2.7 : p.pose === "wait" ? 2.4 : 2.1;
 
 type Props = {
   placed: Placed[];
@@ -118,19 +118,24 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
     // `shape` is everything the parts are made from.
   }, [shape]);
 
-  // The line's still things, which change only when the line does: each flagged house's flag and the head's slip on the table.
+  // The still things that come and go with the State: each flagged house's flag, the head's slip on the table and each signpost.
   // The head's slip lies on the table only once it has got there; on its way it still carries it.
   const head = placed.find((p): p is Extract<Placed, { kind: "lead" | "hat" }> => (p.kind === "lead" || p.kind === "hat") && atTable(p, gaitOf(walks, keyOf(p), Date.now())));
   const note = placed.find((p): p is Extract<Placed, { kind: "queen" }> => p.kind === "queen")?.note ?? null;
   const flagged = buildings.filter((b) => b.flag);
-  const lineKey = [...flagged.map((b) => `${b.at.x}|${b.at.z}|${b.facing}|${b.variant}`), head ? `${head.colour}|${note === head.id}` : ""].join("\n");
-  const lineParts = useMemo(() => {
+  const posts = placed.filter((p): p is Extract<Placed, { kind: "signpost" }> => p.kind === "signpost");
+  const stillKey = [
+    ...flagged.map((b) => `${b.at.x}|${b.at.z}|${b.facing}|${b.variant}`), head ? `${head.colour}|${note === head.id}` : "",
+    ...posts.map((p) => `${p.at.x}|${p.at.z}|${p.facing}|${p.away}|${p.colour}`),
+  ].join("\n");
+  const stillParts = useMemo(() => {
     const list = new PartList();
     for (const b of flagged) houseFlagParts(list, b);
     if (head) tableSlipParts(list, head.colour, note === head.id);
+    for (const p of posts) signpostParts(list, p);
     return list.parts;
-    // `lineKey` is everything the parts are made from.
-  }, [lineKey]);
+    // `stillKey` is everything the parts are made from.
+  }, [stillKey]);
 
   // The parcels that lie on the pile or a doorstep are parts, drawn again when one comes, goes, moves or gains her note; the one a
   // lead is still carrying is in its arms, not here.
@@ -162,13 +167,13 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
     switch (p.kind) {
       case "building": {
         // The house itself is instanced parts, which take no clicks; an unseen box round it takes them.
-        const { eaves, roofHeight, width, depth } = planOf(p.variant);
+        const { eaves, roofHeight } = planOf(p.variant);
         return (
           <group position={on(p.at)}>
             {pick(
               p,
               <mesh visible={false} position={[0, (eaves + roofHeight) / 2 - 0.3, 0]} rotation-y={p.facing}>
-                <boxGeometry args={[width + 1, eaves + roofHeight + 0.6, depth + 1.3]} />
+                <boxGeometry args={[HOUSE_TARGET.width, eaves + roofHeight + 0.6, HOUSE_TARGET.depth]} />
               </mesh>,
             )}
           </group>
@@ -183,6 +188,20 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
               p,
               <mesh visible={false} position={[0, PARCEL.h / 2 + 0.05, 0]}>
                 <boxGeometry args={[PARCEL.w + 0.08, PARCEL.h + 0.3, PARCEL.d + 0.08]} />
+              </mesh>,
+            )}
+          </group>
+        );
+      }
+      case "signpost": {
+        // The post is instanced parts, which take no clicks; an unseen box round it and its arrow takes them, ending before the house's.
+        const { back, out, depth, height } = SIGNPOST_TARGET;
+        return (
+          <group position={on(p.at)} rotation-y={p.facing}>
+            {pick(
+              p,
+              <mesh visible={false} position={[(p.away * (out - back)) / 2, height / 2, 0]}>
+                <boxGeometry args={[back + out, height, depth]} />
               </mesh>,
             )}
           </group>
@@ -219,7 +238,7 @@ export function TownScene({ placed, drawn: shown, walks, name, onPick, hover, on
     <>
       <World light={light} />
       <Parts parts={parts} />
-      <Parts parts={lineParts} />
+      <Parts parts={stillParts} />
       <Parts parts={parcelPieces} />
       <Glows parts={parts} lamps={light.lamps} />
       <Boats boats={HARBOUR.boats} />

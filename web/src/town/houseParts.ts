@@ -172,3 +172,14 @@ export function houseParts(list: PartList, { cwd, colour, at, facing, variant }:
   put("cyl", [foot[0], foot[1] + 0.5, foot[2]], { s: [0.06, 1.0, 0.06], c: TRIM });
   put("gable", [foot[0], foot[1] + 0.84, foot[2]], { r: [0, 0, -Math.PI / 2], s: [0.32, 0.55, 0.03], c: colour });
 }
+
+/**
+ * The parts of a signpost at `at` on a house turned `facing`: a wooden post about 0.9 high with an arrow board in the project
+ * `colour`, its tip (a box turned 45 degrees) pointing to the house's left (`away` -1) or right (1), away from it.
+ */
+export function signpostParts(list: PartList, { colour, at, facing, away }: { colour: string; at: Spot; facing: number; away: -1 | 1 }): void {
+  list.at(at.x, groundHeight(at.x, at.z), at.z, facing);
+  list.put("box", [0, 0.45, 0], { s: [0.1, 0.9, 0.1], c: TRIM });
+  list.put("box", [away * 0.12, 0.72, 0.07], { s: [0.46, 0.22, 0.06], c: colour });
+  list.put("box", [away * 0.35, 0.72, 0.07], { r: [0, 0, Math.PI / 4], s: [0.2, 0.2, 0.06], c: colour });
+}

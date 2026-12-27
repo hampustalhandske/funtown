@@ -937,6 +937,19 @@ async function watchRuns(page: Page) {
 const inSection = (page: Page) => row(page, "Build one ticket");
 const promptOf = (page: Page) => inSection(page).getByRole("textbox", { name: "Prompt" });
 
+test("the_town_lists_a_ready_houses_signpost_after_the_house_and_it_opens_what_next_there", async ({ page }) => {
+  // Catches a signpost the list leaves out or names wrong, and a press that opens nothing or the classroom.
+  recipes([BUILD]);
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], ...ready() }]));
+  await page.goto("/");
+  await settledTown(page);
+  const list = page.getByRole("list", { name: "Town" });
+  await expect(list.getByRole("listitem").filter({ hasText: /^alpha,/ })).toHaveText([/^alpha, house/, "alpha, signpost, next step ready"]);
+  await list.getByRole("button", { name: "alpha, signpost, next step ready" }).press("Enter");
+  await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText("What next in alpha");
+});
+
 test("the_next_step_is_the_first_row_open_and_filled_and_start_says_it_was_filled", async ({ page }) => {
   // Catches the step listed twice, its digit or the ones after it wrong, a field that hides where its value came from, and a start that doesn't say how it was sent.
   recipes([GRILL, PLAIN, BUILD]);
