@@ -176,6 +176,42 @@ const FULL_DOOR: [number, number][] = [
 ];
 /** As near as anyone's body comes to the middle of where it stands: the widest animal's hit radius. */
 const BODY = Math.max(...(["cat", "beaver", "hare", "hedgehog", "owl"] as const).map((animal) => hitOf(animal).radius));
+/** How near a parcel comes to the middle of where it lies: half its diagonal. */
+const PARCEL_REACH = Math.hypot(PARCEL.w, PARCEL.d) / 2;
+/** The ground each kind of house covers, in its own frame. */
+const FOOTPRINTS = VARIANTS.map(footprintOf);
+/**
+ * How far from its house's middle any candidate's click target reaches. Nothing further than this and 1 from the middle can
+ * be in its way, and no house further than twice this can hold it or own its lot.
+ */
+const POST_REACH = Math.max(...POSTS.map(({ across, forward }) => Math.hypot(Math.abs(across) + SIGNPOST_TARGET.out, Math.abs(forward) + SIGNPOST_TARGET.depth / 2)));
+
+const apart2d = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
+/** Points a fifth of a unit apart along `route`. */
+const stepsOf = (route: Spot[]): Spot[] => Array.from({ length: Math.ceil(routeLength(route) * 5) + 1 }, (_, k) => along(route, k / 5));
+
+/** What a lot brings that a signpost keeps off: where its house stands, everyone at its full door, their parcels and the way its folk walk. */
+type Ground = { at: Spot; facing: number; people: Spot[]; parcels: Spot[]; steps: Spot[] };
+/** Each lot's `Ground`, worked out when a signpost first needs it. */
+const GROUNDS: Ground[] = [];
+function groundOf(k: number): Ground {
+  if (GROUNDS[k]) return GROUNDS[k];
+  const lot = { at: lotOf(k), facing: facingOf(k) };
+  const door = doorOf(lot);
+  return (GROUNDS[k] = {
+    ...lot,
+    people: FULL_DOOR.map(([across, forward]) => inFront(lot, across, forward)),
+    parcels: Array.from({ length: 6 }, (_, n) => doorstep(lot, n)),
+    steps: [FOOT_PLACES[0], PILE_DROP].flatMap((to) => stepsOf(routeOf(door, to, door))),
+  });
+}
+/** The points along the village's lanes, worked out once. */
+let laneSteps: Spot[] | undefined;
+
+/** Where a signpost stands in the world, and the side its arrow points to. */
+type Signpost = { at: Spot; away: -1 | 1 };
+/** Each lot's signpost, worked out when a house on it first needs one; null where no place is clear. */
+const POST_OF = new Map<number, Signpost | null>();
 
 /**
  * Where the signpost of the house on lot `i` stands, or null where no place is clear. It is judged against the houses on the
@@ -184,51 +220,51 @@ const BODY = Math.max(...(["cat", "beaver", "hare", "hedgehog", "owl"] as const)
  * outside every kind of house and its target, and off everyone's place and parcel. Of the clear places it takes the one most
  * toward the camera from the house's middle.
  */
-function postOf(i: number): Post | null {
+function postOf(i: number): Signpost | null {
   const known = POST_OF.get(i);
   if (known !== undefined) return known;
-  const lots = Array.from({ length: Math.max(RING, i + 1) }, (_, k) => ({ at: lotOf(k), facing: facingOf(k) }));
-  const own = lots[i];
-  const people = [...FOOT_PLACES, ...lots.flatMap((lot) => FULL_DOOR.map(([across, forward]) => inFront(lot, across, forward)))];
-  const parcels = lots.flatMap((lot) => Array.from({ length: 6 }, (_, k) => doorstep(lot, k)));
-  const ways = [
-    ...LANES.map((lane) => laneLine(lane, 40)),
-    ...lots.flatMap((lot) => [FOOT_PLACES[0], PILE_DROP].map((to) => routeOf(doorOf(lot), to, doorOf(lot)))),
-  ].flatMap((route) => Array.from({ length: Math.ceil(routeLength(route) * 5) + 1 }, (_, k) => along(route, k / 5)));
-  const apart = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
-  const clear = ({ across, forward, away }: Post) => {
-    const at = inFront(own, across, forward);
+  const own = groundOf(i);
+  const lots = Array.from({ length: Math.max(RING, i + 1) }, (_, k) => groundOf(k));
+  // Only what is near enough to be in the way of some candidate.
+  const near = (spot: Spot) => apart2d(spot, own.at) <= POST_REACH + 1;
+  const neighbours = lots.filter((lot, k) => k !== i && apart2d(lot.at, own.at) <= 2 * POST_REACH);
+  const houses = [own, ...neighbours];
+  const people = [...FOOT_PLACES, ...lots.flatMap((lot) => lot.people)].filter(near);
+  const parcels = lots.flatMap((lot) => lot.parcels).filter(near);
+  laneSteps ??= LANES.flatMap((lane) => stepsOf(laneLine(lane, 40)));
+  const steps = [...laneSteps, ...lots.flatMap((lot) => lot.steps)].filter(near);
+
+  const { back, out, depth } = SIGNPOST_TARGET;
+  const clear = ({ across, forward, away }: Post, at: Spot): boolean => {
+    // The distances first: they rule out most places, and the rest costs more.
+    if (neighbours.some((lot) => apart2d(at, lot.at) <= apart2d(at, own.at)) || steps.some((step) => apart2d(at, step) < 1)) return false;
     const tip = inFront(own, across + away * ARROW, forward);
     if (landHeight(at.x, at.z) < 0.12 || landHeight(tip.x, tip.z) < 0.12) return false;
-    if (lots.some((lot, k) => k !== i && apart(at, lot.at) <= apart(at, own.at)) || ways.some((step) => apart(at, step) < 1)) return false;
-    const { back, out, depth } = SIGNPOST_TARGET;
-    const target = [-back, 0, out / 3, (out * 2) / 3, out].flatMap((length) => [-depth / 2, 0, depth / 2].map((side) => inFront(own, across + away * length, forward + side)));
-    const inHouse = target.some((point) => lots.some((lot) => {
-      const [a, f] = worldToHouse(lot, point);
-      return (Math.abs(a) < HOUSE_TARGET.width / 2 && Math.abs(f) < HOUSE_TARGET.depth / 2) || VARIANTS.some((variant) => {
-        const house = footprintOf(variant);
-        return a > house.across[0] && a < house.across[1] && f > house.forward[0] && f < house.forward[1];
-      });
-    }));
     // How far a spot on the ground is from the click target, in the post's own frame.
     const off = (spot: Spot) => {
       const [a, f] = worldToHouse(own, spot);
       const [length, side] = [(a - across) * away, f - forward];
       return Math.hypot(length - Math.min(out, Math.max(-back, length)), side - Math.min(depth / 2, Math.max(-depth / 2, side)));
     };
-    return !inHouse && people.every((p) => off(p) > BODY) && parcels.every((p) => off(p) > Math.hypot(PARCEL.w, PARCEL.d) / 2);
+    if (!people.every((p) => off(p) > BODY) || !parcels.every((p) => off(p) > PARCEL_REACH)) return false;
+    const target = [-back, 0, out / 3, (out * 2) / 3, out].flatMap((length) => [-depth / 2, 0, depth / 2].map((side) => inFront(own, across + away * length, forward + side)));
+    return !target.some((point) => houses.some((lot) => {
+      const [a, f] = worldToHouse(lot, point);
+      return (Math.abs(a) < HOUSE_TARGET.width / 2 && Math.abs(f) < HOUSE_TARGET.depth / 2)
+        || FOOTPRINTS.some((house) => a > house.across[0] && a < house.across[1] && f > house.forward[0] && f < house.forward[1]);
+    }));
   };
-  // How far toward the camera a place lies from the house's middle, as a share of its distance.
-  const toward = ({ across, forward }: Post) => {
-    const at = inFront(own, across, forward);
-    return ((at.x - own.at.x) * TOWN_CAMERA.x + (at.z - own.at.z) * TOWN_CAMERA.z) / apart(at, own.at);
-  };
-  const best = POSTS.filter(clear).reduce<Post | null>((a, b) => (a === null || toward(b) > toward(a) ? b : a), null);
-  POST_OF.set(i, best);
-  return best;
+  // The places most toward the camera first (how far toward it each lies from the house's middle, as a share of its distance),
+  // so the first clear one is the answer.
+  const candidates = POSTS.map((post) => {
+    const at = inFront(own, post.across, post.forward);
+    return { post, at, toward: ((at.x - own.at.x) * TOWN_CAMERA.x + (at.z - own.at.z) * TOWN_CAMERA.z) / apart2d(at, own.at) };
+  }).sort((a, b) => b.toward - a.toward);
+  const best = candidates.find(({ post, at }) => clear(post, at));
+  const signpost = best ? { at: best.at, away: best.post.away } : null;
+  POST_OF.set(i, signpost);
+  return signpost;
 }
-/** Each lot's signpost place, worked out once. */
-const POST_OF = new Map<number, Post | null>();
 
 /** How many ended sessions a house's door shows: the newest. */
 const ENDED_SHOWN = 3;
@@ -358,7 +394,7 @@ export function layout(town: Town, waiting: Head[], now: number, lost: boolean, 
     const busy = isBusy(house, steward);
     placed.push({ kind: "building", cwd: house.cwd, colour, ...lot, busy, fire: fireOf(house, now, loud), marked: house.cwd === marked, flag: false });
     const post = stepReady(house, now, busy) ? postOf(i) : null;
-    if (post) placed.push({ kind: "signpost", cwd: house.cwd, colour, at: inFront(lot, post.across, post.forward), facing: lot.facing, away: post.away });
+    if (post) placed.push({ kind: "signpost", cwd: house.cwd, colour, facing: lot.facing, ...post });
     settle(house, i, house.leads.filter((l) => l.id !== steward), colour, true, (house.ended ?? []).slice(0, ENDED_SHOWN));
     const parcels = house.parcels ?? [];
     parcels.filter((p) => !finished(p)).forEach((parcel, k) => placed.push(parcelAt(house, parcel, colour, { at: doorstep(lot, k), lift: 0, facing: lot.facing, place: "doorstep", carrier: null })));
