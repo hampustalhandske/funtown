@@ -180,11 +180,13 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
    State.
 6. The server reads the recipes file at each poll while any house has a next step. A file that can't be read gives no
    `recommended` and no log line, since the pane already says what is wrong with it.
-7. **On its way.** From a `/runs` request with `row: recommended` until `claude` has answered it, the server holds
-   that house's step as on its way: `recommended.starting` is true in a State frame sent at once, and another frame
-   follows the answer, with `started` after a 201. `claude --bg` can take up to two minutes, and without this the same
-   step could be started again from a reopened pane or from a second page. While one is on its way, a second request
-   with `row: recommended` for the same house is answered 409 "This step is already starting." and starts nothing.
+7. **On its way.** From a `/runs` request with `row: recommended` until `claude` has answered it, the server holds that
+   house's step as on its way: `recommended.starting` is true in a State frame sent at once, and another frame follows
+   the answer, with `started` after a 201. `claude --bg` can take up to two minutes, and without this the same step
+   could be started again from a reopened pane or from a second page. While one is on its way, a second request with
+   `row: recommended` for the same house is answered 409 "This step is already starting." and starts nothing. On its way
+   ends by itself 5 s after the start's time limit, whatever `claude` does, so a `claude` that never answers can't lock
+   a house's step.
 **Started ("taken")**
 
 8. **The rule.** The next step is started when some earlier start of the recommended row, in this house, was the same
@@ -286,7 +288,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
       value and I typed at least one it had left;
     - `edited`: anything else, a changed filled blank or a prompt changed by hand.
 
-    It goes by the text and not by whether I touched it, so a value typed over with itself is still `named`.
+    It goes by the text and not by whether I touched it, so a value typed over with itself is still `named`. A start
+    sent as `named` posts the file's own values as its `blanks`, whatever the fields hold then.
 18. **What is never trusted.** `step` says nothing about what runs: the prompt, the place, the folder and the models
     come from the fields that carry them today, by their own rules, and nothing in `step` reaches `claude`. `row` and
     `sent` are the page's word, since only the page knows what it showed; they are only logged. Whether a step was on
@@ -322,6 +325,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     a blank of the prompt differs from the posted one, or when `sent` is `named` and the file no longer gives a
     posted blank's value at all: the row showed a step the file no longer names (decision 31).
     Else `old` when the file was over 3 days old; else `started`, also while one is on its way; else `ready`.
+    A recipes file that can't be read at that moment is no changed step: the server judges by the recipes it last
+    read well, and with none ever read the line has no `offer` and the start isn't remembered.
     `started` is judged at the request, with the plan as the file gives it then, also when no poll has seen the plan
     move yet; the `over` line is still the poll's to write.
 22. **The count this makes possible.** The gate before carry on: 10 starts of the recommended step by hand, at least 9
@@ -375,7 +380,9 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     gives it only `started` and `starting`. While the pane is untouched it reads `/recipes` again whenever the house's
     `recommended` comes or goes, so the two agree within a poll.
 27. **The row** is the same element as any recipe row, under the recipe's own label, with digit 1. It is in no other
-    list; the rest keep today's order and take the digits after it. "Other steps" has its heading whenever anything
+    list; the rest keep today's order and take the digits after it. One exception follows from decision 31: a step that
+    first matches while I have that same recipe open in the lower list leaves that row where it is, with my text, until
+    I pick another. "Other steps" has its heading whenever anything
     stands above it. The `why`, when there is one, is a line in italics under the label. The footer adds "The next step
     is from <project>'s phase file." when there is a next step.
 28. **Its tag and whether it is open** when the pane first shows it:
@@ -458,7 +465,9 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     then is kept for the new lead. A change to the row, another pick or decision 31's change of step stops it, and the
     key line says "Not started: the row changed."; closing the pane stops it and says nothing. When the window ends,
     Enter's conditions are checked once more, `recommended.starting` among them; if one fails nothing starts and the
-    key line says why.
+    key line says why. For a pane that was covered then, it says "Not started: something else was open over this
+    pane." once the pane shows again. A covered pane doesn't count down Enter's second either: it starts again when
+    the pane is uncovered.
 
     Start shows the Enter cap only while Enter would start. A click on Start, and Cmd+Enter, start at once as today:
     each is a deliberate act on this row.
@@ -472,6 +481,7 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     | no next step | There is no next step to start. |
     | the recipes aren't read yet | One moment: reading your recipes. |
     | the recipes couldn't be read | Your recipes couldn't be read: the note below says why. |
+    | the label has nothing that shows | No step is picked: the next step's label has no visible characters. |
     | no recipe matches | No step is picked: "<label>" isn't in your recipes file. |
     | another row is open | Enter starts only the recommended step. Click Start, or press Cmd+Enter in a field. |
     | the step changed under me | The next step has changed. Close and open this pane to see it. |
@@ -488,7 +498,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     everywhere.
 
     While a start of the step is on its way from another page, the row keeps its tag and stays open or folded as it
-    was, "Starting..." stands in Start's place, and Start, Enter and Cmd+Enter start nothing. An open row whose step
+    was, "Starting..." stands in Start's place, or after the tag of a folded row, and Start, Enter and Cmd+Enter
+    start nothing. An open row whose step
     becomes started while the pane is untouched stays open: a row folds only on arrival.
 37. **Picking a row puts the keyboard in its first empty blank,** by its digit or by a click, in every recipe row. The
     digit of the row that is open already does it too, so 1 reaches the blank the recommended step has left. With no
@@ -500,7 +511,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
 38. **Cmd+Enter starts from any field of the open row:** a blank, the prompt, Run on, Agents on, in the own row too.
     With a blank left it goes to that blank. While text is being composed it does nothing.
 39. The words beside Start: "Fill effort first, then Enter starts it" or "Enter starts it" on a recommended row that
-    Enter can start; "Click Start to start it" on an old or started one and on one held by decision 31; on the others
+    Enter can start; "Click Start to start it" on an old or started one and on one held by decision 31, or, while such a
+    row has a blank left, "Fill effort first", since Start waits then; on the others
     today's wait words, else "Cmd+Enter in a field starts too".
 40. The key sheet gains "Enter, the What next pane: starts the recommended step, a second after it shows; Esc stops it
     for 1.5 s; when it won't it says why" and "Cmd+Enter, a field of the open row: starts it". Its row for 1 to 9 says
