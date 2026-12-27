@@ -291,6 +291,16 @@ The recipe and the short values for its blanks that a project names for what com
 work.
 _Avoid_: suggestion, recommendation (the agent's pick), todo
 
+**Recommended step**:
+The project's next step once its label matches a recipe in the user's recipes file: What next shows it
+first, its blanks filled.
+_Avoid_: suggestion, the agent's pick (that is a card's)
+
+**Started step**:
+A recommended step the user has started from What next since the plan last moved, or whose session is
+still at work.
+_Avoid_: taken, done
+
 **Starts log**:
 The record of the sessions started from the page, one line each: which row the start came from and
 what was on offer then, never the prompt. Kept 90 days in `~/.funtown/starts.jsonl`.

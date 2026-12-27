@@ -407,6 +407,20 @@ export const phaseAt = (dir: string, ms: number, phase: string, body: string | o
   utimesSync(file, ms / 1000, ms / 1000);
 };
 
+/**
+ * An added project with a phase file and a recipes file, and the options that make `start` read them and keep its starts
+ * log at `starts`. `phase` writes the phase file, `age` ms old; `recipes` writes the recipes file, as JSON or as the text given.
+ */
+export function stepProject() {
+  const cwd = realDir();
+  const starts = join(realDir(), "starts.jsonl");
+  const file = join(realDir(), "recipes.json");
+  const recipes = (body: string | { label: string; prompt: string }[]) => writeFileSync(file, typeof body === "string" ? body : JSON.stringify({ recipes: body }));
+  recipes([{ label: "Build it", prompt: "Build {spec} with {effort} in {house}" }, { label: "Plain step", prompt: "Plain" }]);
+  const phase = (body: object, age = 0) => phaseAt(cwd, Date.now() - age, "", body);
+  return { cwd, starts, phase, recipes, options: { starts, projects: projectsFile([cwd]), recipes: file } };
+}
+
 /** A run's worktree under `project`: a folder holding a `.git` file, as git writes one. */
 export const worktreeOf = (project: string, name: string) => {
   const dir = folder(project, ".claude", "worktrees", name);

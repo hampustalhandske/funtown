@@ -20,6 +20,7 @@ import { createUsage } from "./usage.ts";
 import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
 import { createMarks, createVariable, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
+import { atWork, createKnownSteps } from "./known-step.ts";
 import { createStartRoutes } from "./start-routes.ts";
 import { openStarts } from "./starts.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
@@ -140,7 +141,7 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * project (not a `StatusLine`) appends one line of names to it (see `createRecorder`); the
  * server never creates it. `recipes` (a path) is the recipes file `GET /recipes` (page token)
  * reads on every call; the server never writes it. `starts` (a path) is the starts log, which gets one line per 201 of
- * `/runs` and `/sessions` (see `openStarts`); without one none is kept. `attachName` (a path) is the file whose one word the served page carries as
+ * `/runs` and `/sessions` (see `openStarts`); without one the starts are kept in memory. `attachName` (a path) is the file whose one word the served page carries as
  * `<meta name="funtown-attach-name">`, read at each serving (see `readAttachName`: a missing file or a bad one gives "claude", a bad
  * one also a log line); the server never writes it. `terminalOnlyMarks` (a path) holds the terminal sessions marked
  * terminal-only and those turned off, which `POST /sessions/terminal-only { session, on }` (page Origin and token; 204,
@@ -192,7 +193,7 @@ export async function startServer(opts: {
   const logError = serverLogger(opts.errorLog);
   const recorder = opts.recorder ? createRecorder(opts.recorder, logError) : undefined;
   const journal = opts.journal ? openJournal(opts.journal, logError) : undefined;
-  const starts = opts.starts ? openStarts(opts.starts, logError) : undefined;
+  const starts = openStarts(opts.starts, logError);
   const town = new TownState(version, unlistedMs, journal);
   const holds = createHolds(town, {
     unlistedMs,
@@ -254,6 +255,7 @@ export async function startServer(opts: {
   const prFailing = new Set<string>();
   const usage = createUsage({ changed: () => broadcast() });
   const mergedPrs = createMerged({ gh, ghMs, everyMs: opts.mergedMs ?? 10 * 60_000, logError, changed: () => broadcast() });
+  const known = createKnownSteps({ recipes: opts.recipes, starts, changed: () => broadcast() });
   /** The plan and next step each house folder's own phase file names, by the folder, from the last poll. */
   let plans = new Map<string, Pick<House, "plan" | "next">>();
   // cwd -> what its last logged phase file held (or the read error), logged once until it changes
@@ -304,6 +306,7 @@ export async function startServer(opts: {
     if (closed.length) state.closed = closed;
     const stewardId = steward?.lead()?.id;
     if (avatar !== undefined) state.avatar = avatar;
+    const working = atWork(state.houses);
     for (const house of state.houses) {
       for (const lead of house.leads) {
         if (lead.id === stewardId) lead.steward = true;
@@ -317,6 +320,8 @@ export async function startServer(opts: {
       if (merged !== undefined) house.merged = merged;
       const lastMerged = mergedPrs.last(house.cwd);
       if (lastMerged) house.lastMerged = lastMerged;
+      const recommended = known.of(house, working);
+      if (recommended) house.recommended = recommended;
       if (prs) house.parcels = prs.map((pr) => ({ number: pr.number, title: pr.title, url: pr.url, draft: pr.draft, checks: pr.checks, ...(pr.redAt === undefined ? {} : { redAt: pr.redAt }), review: steward?.review(pr) }));
     }
     return state;
@@ -493,6 +498,7 @@ export async function startServer(opts: {
       for (const cwd of gitFailed.keys()) if (!read.has(cwd)) gitFailed.delete(cwd);
       town.setPhases(phases);
       plans = named;
+      known.poll([...named].map(([cwd, names]) => ({ cwd, ...names, lastMerged: mergedPrs.last(cwd) })));
       town.setLeadPhases(own);
       const stewardId = steward?.lead()?.id;
       const stewardCwd = stewardId === undefined ? undefined : listed.get(stewardId);
@@ -588,7 +594,7 @@ export async function startServer(opts: {
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; ` +
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
   const text = { "content-type": "text/plain; charset=utf-8" };
-  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs, starts, phaseOf: readPhaseFile });
+  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs, starts, known, houseNow: (house) => ({ ...readPhaseFile(house), lastMerged: mergedPrs.last(house) }), working: () => atWork(snapshot().houses) });
 
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;

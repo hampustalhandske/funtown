@@ -158,6 +158,12 @@ export type House = {
   plan?: Plan;
   /** The next step that same file names; absent when it names none. */
   next?: Next;
+  /**
+   * There while the next step's label matches a recipe of the recipes file, also when its file is old. `started` is when that
+   * same step was last started from the page (ms), while it still counts as started (`startedAt`); `starting` while a start of
+   * the recommended row waits for `claude`.
+   */
+  recommended?: { started?: number; starting?: true };
   /** Open PRs, newest number first; absent until the first gh list succeeds. `[]` for a folder with no GitHub repo. */
   parcels?: Parcel[];
   /** When its PR list last worked, or gh said there is no GitHub repo here (server clock, ms); absent until the first, and always absent on the steward's house, which is never polled. */

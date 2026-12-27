@@ -10,7 +10,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - `app.ts`: the request handler and `startServer`. Every route lives here, except the ones that start and stop sessions
   (`start-routes.ts`; `POST /sessions` takes the same optional `model` and `agentsModel` as `POST /runs`, 400 for any other value; `POST /sessions/continue` runs `claude --resume <id> --bg` with a lead's settings in an ended terminal session's folder, and stops and refuses with 409 a copy, which Claude starts under a new id while the session is open elsewhere). It hands the work to the other modules: `town.ts` (the 2 s poll plus hook events, the town's
   state), `agents.ts` (runs `claude`), `workflow.ts` and `merged.ts` (phase file, `gh pr list`), `holds.ts` (cards),
-  `terminal.ts` (`claude attach` and shells), `terminal-apps.ts` (the known terminal apps), `steward.ts` (the Queen), `journal.ts`, `starts.ts` (the starts log), `errors.ts`.
+  `terminal.ts` (`claude attach` and shells), `terminal-apps.ts` (the known terminal apps), `steward.ts` (the Queen), `journal.ts`, `starts.ts` (the starts log), `known-step.ts` (whether a house's next step is known, on its way and started), `errors.ts`.
 - `types.ts`: the State the page reads. `CLAUDE.md` (Contracts) is the source of truth for fields and routes.
 
 ## How it talks to the rest
@@ -50,6 +50,11 @@ Beside the journal, `starts.ts` keeps `starts.jsonl` (`FUNTOWN_STARTS`): one lin
 file before `claude` runs, whether the next step was on offer. It is a file of its own, kept 90 days, so the journal's
 week doesn't cut it short and an older server's journal prune can't delete its lines. `CLAUDE.md` (Contracts, Starts)
 has the lines' shape.
+
+The server reads the recommended row's starts back when it opens the log, so a started step stays started over a restart.
+`known-step.ts` works out each house's `recommended` from them, the recipes file (read at each poll) and the phase file.
+The poll that first sees the plan moved for a start adds its `over` line, which keeps it over when the plan goes back. A
+start stopped at its time limit has no session to name, so it counts in memory alone, until a restart.
 
 ## The error log
 

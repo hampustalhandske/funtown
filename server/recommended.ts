@@ -96,7 +96,7 @@ export type Start = StartedStep & { at: number; shortId?: string; plan?: PlanPic
  * work. A start counts when it was the same step and either the plan hasn't moved since or its session is at work;
  * one whose `offer` is "changed" never does.
  */
-export function startedAt(starts: Start[], prompt: string, house: HouseNow, atWork: ReadonlySet<string>): number | undefined {
+export function startedAt(starts: readonly Start[], prompt: string, house: HouseNow, atWork: ReadonlySet<string>): number | undefined {
   const { next } = house;
   if (!next) return undefined;
   const times = starts

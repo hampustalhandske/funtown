@@ -1,7 +1,7 @@
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { errorLines, houseAt, jsonLines, leadsOf, listed, postPage, realDir, start, townWhere, until } from "./helpers.ts";
+import { errorLines, houseAt, jsonLines, leadsOf, listed, postPage, realDir, start, stepProject, townWhere, until } from "./helpers.ts";
 
 /** A server with one house (a listed session) in a real folder, with its own starts log. */
 async function withHouse(options: Parameters<typeof start>[0] = {}) {
@@ -94,20 +94,9 @@ const DAY = 86_400_000;
 
 /** A server whose one added project has a phase file and a recipes file; `phase` writes the file, `age` ms old. */
 async function withStep() {
-  const cwd = realDir();
-  const projects = join(realDir(), "projects.json");
-  writeFileSync(projects, JSON.stringify([cwd]));
-  const recipes = join(realDir(), "recipes.json");
-  writeFileSync(recipes, JSON.stringify({ recipes: [{ label: "Build it", prompt: "Build {spec} with {effort} in {house}" }, { label: "Plain step", prompt: "Plain" }] }));
-  const file = join(cwd, ".claude", "phase.json");
-  mkdirSync(join(cwd, ".claude"));
-  const phase = (body: unknown, age = 0) => {
-    writeFileSync(file, JSON.stringify(body));
-    utimesSync(file, new Date(Date.now() - age), new Date(Date.now() - age));
-  };
-  const starts = join(realDir(), "starts.jsonl");
+  const { cwd, starts, phase, options } = stepProject();
   // One poll only, at the start: whatever a start reads of the file, it reads itself.
-  const s = await start({ starts, projects, recipes, pollMs: 600_000 });
+  const s = await start({ ...options, pollMs: 600_000 });
   const send = async (sent: string, blanks: Record<string, string>, more: Record<string, unknown> = {}) => {
     const res = await postPage(s, "/runs", { cwd, prompt: "go", recipe: "Build it", step: { row: "recommended", sent, blanks }, ...more });
     expect(res.status).toBe(201);
@@ -139,6 +128,9 @@ it("offer_says_changed_old_or_ready_as_the_file_stands", async () => {
   s.phase(PHASE);
   expect((await s.send("named", { spec: "beta" })).offer).toBe("changed"); // the file has another value now
   expect((await s.send("filled", { effort: "high" })).offer).toBe("changed"); // the file gives a value the row hadn't
+  s.phase({ ...PHASE, next: { recipe: "Build it", blanks: { spec: "alpha" } } });
+  expect((await s.send("named", { spec: "alpha", effort: "high" })).offer).toBe("changed"); // the file gave a value it no longer gives
+  s.phase(PHASE);
   expect((await s.send("edited", { spec: "beta" })).offer).toBe("ready"); // an edited prompt is the user's own choice
   expect((await s.send("named", { spec: "alpha" }, { recipe: "Plain step" })).offer).toBe("changed"); // the label the file no longer names
   s.phase(PHASE, 4 * DAY);
