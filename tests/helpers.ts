@@ -83,7 +83,8 @@ function minimalPage(): string {
  */
 export async function start(opts: StartOptions & { fake?: FakeClaude } = {}): Promise<Server> {
   const { fake = fakeClaude(), ...rest } = opts;
-  const s = await startServer({ port: 0, pollMs: 100, distDir: minimalPage(), gh: fake.path, shell: fake.shell, ...rest, claude: fake.path });
+  const starts = join(realDir(), "starts.jsonl");
+  const s = await startServer({ port: 0, pollMs: 100, distDir: minimalPage(), gh: fake.path, shell: fake.shell, starts, ...rest, claude: fake.path });
   const server = { ...s, fake };
   open.push(server);
   return server;
@@ -324,6 +325,7 @@ export function mainEnv() {
     FUNTOWN_SWITCHES: paths.switches,
     FUNTOWN_ANSWERS: join(dir, "answers.jsonl"),
     FUNTOWN_JOURNAL: join(dir, "journal.jsonl"),
+    FUNTOWN_STARTS: join(dir, "starts.jsonl"),
   };
   return { dir, ...paths, env, fake };
 }

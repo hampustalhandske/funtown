@@ -805,6 +805,36 @@ test("on_the_town_a_start_closes_the_pane_at_its_201_and_the_panel_opens_at_the_
   await expect(ready).toHaveCount(0);
 });
 
+test("every_start_says_which_row_it_came_from", async ({ page }) => {
+  // Catches a start that leaves the starts log unable to tell a recipe, my own prompt and New session apart.
+  recipes([PLAIN]);
+  const posted: unknown[] = [];
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() === "POST" && (path === "/runs" || path === "/sessions")) posted.push([path, r.postDataJSON().step]);
+  });
+  await openPane(page);
+  await page.keyboard.press("1");
+  await row(page, "Plain step").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await nextButton(page).click();
+  await page.keyboard.press("0");
+  await row(page, "Your own prompt").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await nextButton(page).click();
+  await page.keyboard.press("0");
+  await row(page, "Your own prompt").getByRole("textbox", { name: "Prompt" }).fill("mine");
+  await row(page, "Your own prompt").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await page.locator("section.house").getByRole("button", { name: "New session" }).click();
+  await expect.poll(() => posted).toEqual([
+    ["/runs", { row: "other" }],
+    ["/sessions", { row: "own" }],
+    ["/runs", { row: "own" }],
+    ["/sessions", { row: "new" }],
+  ]);
+});
+
 /** The pane of a house "alpha" the stub gives as `over`, opened from the work view; `read` is false when the recipes can't be read. */
 async function openHouse(page: Page, over: Record<string, unknown>, read = true) {
   await addProjectFolder(cwd);

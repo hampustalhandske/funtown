@@ -34,10 +34,12 @@ export const fillPrompt = (prompt: string, values: Record<string, string>, house
 /** A label as it is compared: NFC, each run of white space one space, trimmed. Case counts. */
 const labelKey = (label: string): string => label.normalize("NFC").replace(/\s+/gu, " ").trim();
 
+/** Whether two labels name the same recipe. */
+export const sameLabel = (a: string, b: string): boolean => labelKey(a) === labelKey(b);
+
 /** The first recipe whose label is the same as `label`, or undefined. */
 export function matchRecipe(recipes: Recipe[], label: string): Recipe | undefined {
-  const key = labelKey(label);
-  return recipes.find((r) => labelKey(r.label) === key);
+  return recipes.find((r) => sameLabel(r.label, label));
 }
 
 /** What a start of the recommended step keeps of the step: the recipe's label, the values the next step gave then (`named`) and the ones the start was sent with (`blanks`). */
@@ -48,7 +50,7 @@ export type StartedStep = { recipe: string; named?: Record<string, string>; blan
  * prompt that `next` gives a value has the value the file named at the start or, where it named none, the one sent.
  */
 export function sameStep(start: StartedStep, next: Next, prompt: string): boolean {
-  if (labelKey(start.recipe) !== labelKey(next.recipe)) return false;
+  if (!sameLabel(start.recipe, next.recipe)) return false;
   return blanksOf(prompt).every((name) => {
     const now = blankOf(next.blanks ?? {}, name);
     return now === "" || now === (blankOf(start.named ?? {}, name) || blankOf(start.blanks ?? {}, name));

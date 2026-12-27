@@ -291,6 +291,11 @@ The recipe and the short values for its blanks that a project names for what com
 work.
 _Avoid_: suggestion, recommendation (the agent's pick), todo
 
+**Starts log**:
+The record of the sessions started from the page, one line each: which row the start came from and
+what was on offer then, never the prompt. Kept 90 days in `~/.funtown/starts.jsonl`.
+_Avoid_: journal (the week's letters), history
+
 **Plan**:
 The stretch a project is working through: its specs in order, each with a state. Not the plan card
 or plan mode: the page says "the plan's specs" or the plan's name, and the State field is

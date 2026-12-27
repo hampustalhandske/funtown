@@ -100,12 +100,14 @@ function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: Ho
     const models = { ...(model && { model }), ...(agentsModel && { agentsModel }) };
     const where = recipe ? whereOf(row) : own.place;
     const kind = where === "house" ? "lead" : "run";
+    // Where the start came from, for the server's starts log.
+    const step = { row: recipe ? "other" : "own" };
     // Out of the prompt: what is typed after Cmd+Enter is the lead's, and the prompt goes with the pane.
     if (byKey && kind === "lead") startButton.current?.focus();
     onStart(
       !recipe && own.call === "sessions"
-        ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models } }
-        : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
+        ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models, step } }
+        : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }), step } },
     );
   }
   const choices = (

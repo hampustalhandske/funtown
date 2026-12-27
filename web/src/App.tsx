@@ -879,7 +879,7 @@ export function App() {
             open={selection}
             keeping={starts.keeping === house.project}
             onSelect={(leadId, id, review) => setSelection({ lead: leadId, id, review })}
-            onNew={() => starts.start({ kind: "lead", project: house.project, path: "/sessions", body: { cwd: house.cwd } })}
+            onNew={() => starts.start({ kind: "lead", project: house.project, path: "/sessions", body: { cwd: house.cwd, step: { row: "new" } } })}
             onNext={() => openNext(house.cwd)}
           />
         ))}

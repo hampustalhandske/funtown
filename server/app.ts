@@ -21,6 +21,7 @@ import { AVATAR_ID, readAvatar, writeAvatar } from "./avatar.ts";
 import { createMarks, createVariable, type MarkBy } from "./marks.ts";
 import { createRecorder } from "./recorder.ts";
 import { createStartRoutes } from "./start-routes.ts";
+import { openStarts } from "./starts.ts";
 import { houseOf, isInside, projectFolder, readProjects, writeProjects } from "./projects.ts";
 import { readAttachName } from "./attach-name.ts";
 import { readSmallFile } from "./files.ts";
@@ -138,7 +139,8 @@ async function readJson(req: IncomingMessage, max = Infinity): Promise<{ value: 
  * opt-in recorder's file: while it exists, each `/events` post from a session in an added
  * project (not a `StatusLine`) appends one line of names to it (see `createRecorder`); the
  * server never creates it. `recipes` (a path) is the recipes file `GET /recipes` (page token)
- * reads on every call; the server never writes it. `attachName` (a path) is the file whose one word the served page carries as
+ * reads on every call; the server never writes it. `starts` (a path) is the starts log, which gets one line per 201 of
+ * `/runs` and `/sessions` (see `openStarts`); without one none is kept. `attachName` (a path) is the file whose one word the served page carries as
  * `<meta name="funtown-attach-name">`, read at each serving (see `readAttachName`: a missing file or a bad one gives "claude", a bad
  * one also a log line); the server never writes it. `terminalOnlyMarks` (a path) holds the terminal sessions marked
  * terminal-only and those turned off, which `POST /sessions/terminal-only { session, on }` (page Origin and token; 204,
@@ -173,6 +175,7 @@ export async function startServer(opts: {
   avatar?: string;
   recorder?: string;
   recipes?: string;
+  starts?: string;
   attachName?: string;
   terminalOnlyMarks?: string;
   shell?: string;
@@ -189,6 +192,7 @@ export async function startServer(opts: {
   const logError = serverLogger(opts.errorLog);
   const recorder = opts.recorder ? createRecorder(opts.recorder, logError) : undefined;
   const journal = opts.journal ? openJournal(opts.journal, logError) : undefined;
+  const starts = opts.starts ? openStarts(opts.starts, logError) : undefined;
   const town = new TownState(version, unlistedMs, journal);
   const holds = createHolds(town, {
     unlistedMs,
@@ -584,7 +588,7 @@ export async function startServer(opts: {
     `connect-src 'self' ws://127.0.0.1:${port} ws://localhost:${port}; ` +
     "object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
   const text = { "content-type": "text/plain; charset=utf-8" };
-  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs });
+  const startRoutes = createStartRoutes({ tokenOk, recipes: opts.recipes, pageBody, pageField, startCwds, projects: () => projects, town, logError, claude, statusLine, startMs, unlistedMs, starts, phaseOf: readPhaseFile });
 
   const server = createServer(async (req, res) => {
     const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
