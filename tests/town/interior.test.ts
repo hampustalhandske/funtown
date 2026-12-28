@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { Vector3 } from "three";
 import { STATIONS, type Character, type House, type Lead, type Parcel } from "../../server/types.ts";
 import type { Drawn, InPlaced } from "../../web/src/town/interior.ts";
-import { keyOf, poseOf } from "../../web/src/town/layout.ts";
+import { keyOf, poseOf } from "../../web/src/town/placed.ts";
 import { leadsAfter } from "../../web/src/town/lead-places.ts";
 import { furnitureOf, SEAT } from "../../web/src/town/room.ts";
 import { colourFor, hatFor } from "../../web/src/town/kit/palette.ts";

@@ -1,23 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { ageWords, DAY_MS, isOldPhase, OLD_PHASE_MS, oldDays } from "../../web/src/phase-words.ts";
+import { DAY_MS } from "../../server/recommended.ts";
+import { ageWords, oldDays } from "../../web/src/phase-words.ts";
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-
-describe("isOldPhase", () => {
-  test("a_file_written_exactly_3_days_ago_is_not_old_and_one_ms_more_is", async () => {
-    // Catches the edge drifting to "3 days or more", or the constant changing without the spec.
-    expect(OLD_PHASE_MS).toBe(3 * DAY_MS);
-    expect(isOldPhase(NOW - 3 * DAY_MS, NOW)).toBe(false);
-    expect(isOldPhase(NOW - 3 * DAY_MS - 1, NOW)).toBe(true);
-  });
-
-  test("a_file_written_just_now_or_in_the_pages_future_is_not_old", async () => {
-    expect(isOldPhase(NOW, NOW)).toBe(false);
-    expect(isOldPhase(NOW + 5 * DAY_MS, NOW)).toBe(false);
-  });
-});
 
 describe("oldDays", () => {
   test("is_the_whole_days_since_the_file_was_written", async () => {

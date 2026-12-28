@@ -1,7 +1,8 @@
 import { WAITING_ON, type House, type Lead } from "../../../server/types.ts";
 import { MIN_STAY_MS, again, atBoard, leadSpot } from "./interior.ts";
 import { BOARD_EDGE, drawFrom, partAt, partEnd, type Draw } from "./lead-draw.ts";
-import { poseOf, type Pose, type Spot } from "./layout.ts";
+import type { Pose, Spot } from "./layout.ts";
+import { poseOf } from "./placed.ts";
 
 /**
  * Where a house's leads stand in its room, and when they move: the desk at the front left, the watch spot while the helpers

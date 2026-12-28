@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ev, evAt, fakeClaude, houseAt, listed, listedBg, post, postPage, projectsFile, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
+import { errorLines, ev, evAt, fakeClaude, houseAt, listed, listedBg, post, postPage, projectsFile, realDir, sleep, start, tokenOf, townWhere, until, type Json } from "./helpers.ts";
 import type { House, Town } from "../server/types.ts";
 
 /**
@@ -33,8 +33,9 @@ async function town(first: (project: string) => ReturnType<typeof listed>[], opt
   };
   await polled();
   const poll = async (...lists: (ReturnType<typeof listed>[] | null)[]) => {
-    const before = asks();
     fake.queueLists(...lists);
+    // Counted after the lists are there: an ask counted from here on reads one of them.
+    const before = asks();
     await until(() => asks() > before + lists.length);
   };
   const now = () => townWhere(s.url, () => true);
@@ -252,8 +253,11 @@ describe("an ended record goes", () => {
 
 describe("a failed list between", () => {
   it("ends_nothing_and_the_next_good_list_ends_the_leaver", async () => {
-    const s = await town((p) => [T1(p)]);
+    const errorLog = join(realDir(), "errors.log");
+    const s = await town((p) => [T1(p)], { errorLog });
     s.fake.failList();
+    // An ask that began before the failing still prints the list, so the list changes only once a failed one has been applied.
+    await until(() => errorLines(errorLog).some((l) => l.step === "poll"));
     s.fake.list([]);
     await sleep(300);
     const t: Town = await s.now();

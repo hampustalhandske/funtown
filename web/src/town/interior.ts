@@ -1,5 +1,6 @@
 import type { Character, House, Station } from "../../../server/types.ts";
-import { keyOf, poseOf, type Placed, type Pose, type Spot } from "./layout.ts";
+import type { Placed, Pose, Spot } from "./layout.ts";
+import { keyOf, poseOf } from "./placed.ts";
 import { colourFor } from "./kit/palette.ts";
 import { costumeOf, type Costume } from "./folk.ts";
 import type { DrawPart } from "./lead-draw.ts";

@@ -40,8 +40,10 @@ let listening = false;
 let press: { at: number; name: string; elsewhere: boolean } | null = null;
 /** The arm clocks of the cards on screen: each starts its second again on a restart. */
 const armClocks = new Set<() => void>();
-/** The sends waiting in an undo window: Space sends them at once before it walks on. */
-const waitingSends = new Set<() => void>();
+/** The sends waiting in an undo window, which Space sends at once, each with whether its window takes every page key (`useUndo`'s `alone`). */
+const waitingSends = new Map<() => void, boolean>();
+/** Told whenever a layer opens or closes. */
+const layerWatchers = new Set<() => void>();
 
 /** How long a card must be on screen, untouched by a restart, before Enter (or Q) may answer it. */
 export const ARM_MS = 1000;
@@ -83,6 +85,9 @@ function watchFocus(changed: () => void): () => void {
 /** Whether a typing place has the keyboard, kept up to date as the focus moves. */
 export const useTyping = (): boolean => useSyncExternalStore(watchFocus, () => typingPlace(document.activeElement));
 
+/** Whether something that takes Enter itself has the keyboard: a typing place, or a button or link. */
+export const useEnterTaken = (): boolean => useSyncExternalStore(watchFocus, () => typingPlace(document.activeElement) || presses(document.activeElement));
+
 /** What Esc does for a press at `target`: closes the highest layer (the latest opened of its kind), or the focused text box. */
 function escapeAction(target: EventTarget | null): (() => void) | undefined {
   const top = layers.reduce<Layer | undefined>((best, l) => (!best || RANK[l.kind] <= RANK[best.kind] ? l : best), undefined);
@@ -100,10 +105,13 @@ export const lastPress = () => press;
 
 /**
  * What Space does outside a typing place (Shift+Space with `back`): sends the undo windows waiting at once, then opens the
- * entry after the current one in the page's urgency walk, or the one before. A closed card's "Next ask" calls it too.
+ * entry after the current one in the page's urgency walk, or the one before, but nothing after a window that takes every
+ * page key. A closed card's "Next ask" calls it too.
  */
 export function walkOn(back = false) {
-  for (const send of [...waitingSends]) send();
+  const waiting = [...waitingSends];
+  for (const [send] of waiting) send();
+  if (waiting.some(([, alone]) => alone)) return;
   if (!walk || walk.current.list.length === 0) return;
   const { list, current, open } = walk.current;
   const at = list.findIndex((w) => w.key === current);
@@ -178,6 +186,7 @@ function onKeyDown(event: KeyboardEvent) {
   const run = keys.get(event.key.toLowerCase())?.at(-1);
   if (!run) return;
   event.preventDefault();
+  if ([...waitingSends.values()].includes(true)) return;
   run();
 }
 
@@ -250,12 +259,26 @@ export function useLayer(kind: Layer["kind"], open: boolean, close: () => void, 
     listen();
     const layer: Layer = { id: String(++opened), kind, close: () => latest.current(), character, box };
     layers.push(layer);
+    layerWatchers.forEach((changed) => changed());
     return () => {
       layers.splice(layers.indexOf(layer), 1);
+      layerWatchers.forEach((changed) => changed());
     };
   }, [kind, open, character]);
   return box;
 }
+
+function watchLayers(changed: () => void): () => void {
+  layerWatchers.add(changed);
+  return () => void layerWatchers.delete(changed);
+}
+
+/** Whether the key sheet, or a pane opened later, is over the pane whose `useLayer` gave `box`; kept up to date as they open and close. */
+export const useCovered = (box: RefObject<HTMLElement | null>): boolean =>
+  useSyncExternalStore(watchLayers, () => {
+    const mine = layers.findIndex((l) => l.box === box);
+    return layers.some((l, i) => l.kind === "sheet" || (l.kind === "pane" && i > mine));
+  });
 
 /**
  * Registers the urgency list Space walks: Space opens the entry after `current`, Shift+Space the one before it,
@@ -296,38 +319,41 @@ export function useKey(key: string, run: () => void, enabled = true): void {
 }
 
 /**
- * Whether a card is armed, so a key may answer it: true once ARM_MS have passed since the latest of `taking` turning true
- * (the card takes keys: it appeared, or became the only open one in its pane), focus leaving a typing place and the window
- * coming to the front; never while `taking` is false.
+ * Whether a card, or What next's recommended row, is armed, so a key may act on it: true once ARM_MS have passed since the
+ * latest of `taking` turning true (it takes keys: a card appeared, or became the only open one in its pane), `what` changing
+ * (what the key would do, for one that can change in place), focus leaving a typing place and the window coming to the
+ * front; never while `taking` is false.
  */
-export function useArmed(taking: boolean): boolean {
-  const [settled, setSettled] = useState(false);
+export function useArmed(taking: boolean, what = ""): boolean {
+  // What it settled on and not only that it did, so the render that brings another `what` is never armed.
+  const [settled, setSettled] = useState<string | null>(null);
   useEffect(() => {
     if (!taking) return;
     listen();
-    let timer = setTimeout(() => setSettled(true), ARM_MS);
+    let timer = setTimeout(() => setSettled(what), ARM_MS);
     const restart = () => {
-      setSettled(false);
+      setSettled(null);
       clearTimeout(timer);
-      timer = setTimeout(() => setSettled(true), ARM_MS);
+      timer = setTimeout(() => setSettled(what), ARM_MS);
     };
     armClocks.add(restart);
     return () => {
       armClocks.delete(restart);
       clearTimeout(timer);
-      setSettled(false);
+      setSettled(null);
     };
-  }, [taking]);
-  return taking && settled;
+  }, [taking, what]);
+  return taking && settled === what;
 }
 
 /**
  * The undo window: `start(what)` holds `what` for UNDO_MS, then gives it to `send`. Meanwhile it is the top Esc layer
- * (Esc drops it) and Space sends it at once. Gives what is waiting (null when nothing is), `start`, and whether the
- * window was cancelled; a caller that goes away drops what is waiting. With `enabled` false the window is cancelled: what
+ * (Esc drops it) and Space sends it at once. With `alone` the window takes every page key: Space then walks nowhere and the
+ * others do nothing. Gives what is waiting (null when nothing is), `start`, whether the
+ * window was cancelled, and `stop`, which drops what is waiting; a caller that goes away drops what is waiting. With `enabled` false the window is cancelled: what
  * waits is dropped, neither the timer nor Space sends it, and `cancelled` is true until `enabled` is true again.
  */
-export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, (what: T) => void, boolean] {
+export function useUndo<T>(send: (what: T) => void, enabled = true, alone = false): [T | null, (what: T) => void, boolean, () => void] {
   const [waiting, setWaiting] = useState<{ what: T } | null>(null);
   const [cancelled, setCancelled] = useState(false);
   // Set while rendering, so no frame shows the window gone without `cancelled`.
@@ -340,7 +366,8 @@ export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, 
   latest.current = send;
   const on = useRef(enabled);
   on.current = enabled;
-  useLayer("undo", waiting !== null, () => setWaiting(null));
+  const stop = useCallback(() => setWaiting(null), []);
+  useLayer("undo", waiting !== null, stop);
   useEffect(() => {
     if (!waiting) return;
     let gone = false;
@@ -350,12 +377,12 @@ export function useUndo<T>(send: (what: T) => void, enabled = true): [T | null, 
       setWaiting(null);
       latest.current(waiting.what);
     };
-    waitingSends.add(go);
+    waitingSends.set(go, alone);
     const timer = setTimeout(go, UNDO_MS);
     return () => {
       waitingSends.delete(go);
       clearTimeout(timer);
     };
-  }, [waiting]);
-  return [waiting && waiting.what, useCallback((what: T) => setWaiting({ what }), []), cancelled];
+  }, [waiting, alone]);
+  return [waiting && waiting.what, useCallback((what: T) => setWaiting({ what }), []), cancelled, stop];
 }

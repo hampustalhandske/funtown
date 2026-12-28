@@ -2,6 +2,11 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { Vector3 } from "three";
+import type { Town } from "../../server/types.ts";
+import { groundHeight } from "../../web/src/town/island.ts";
+import { layout } from "../../web/src/town/layout.ts";
+import { boundsOf, viewOf } from "../../web/src/town/view.ts";
 import { E2E_FAKE_DIR, FakeClaude } from "../fake-claude.ts";
 import { addProjectFolder, fresh, house, note, pr, removeProjectFolder, settledTown, stubStream, town } from "./stream.ts";
 
@@ -803,4 +808,320 @@ test("on_the_town_a_start_closes_the_pane_at_its_201_and_the_panel_opens_at_the_
   await ready.getByRole("button", { name: "Open" }).click();
   await expect(page.getByRole("dialog", { name: "later details" }).getByRole("button", { name: "Show terminal" })).toBeVisible();
   await expect(ready).toHaveCount(0);
+});
+
+test("every_start_says_which_row_it_came_from", async ({ page }) => {
+  // Catches a start that leaves the starts log unable to tell a recipe, my own prompt and New session apart.
+  recipes([PLAIN]);
+  const posted: unknown[] = [];
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (r.method() === "POST" && (path === "/runs" || path === "/sessions")) posted.push([path, r.postDataJSON().step]);
+  });
+  await openPane(page);
+  await page.keyboard.press("1");
+  await row(page, "Plain step").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await nextButton(page).click();
+  await page.keyboard.press("0");
+  await row(page, "Your own prompt").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await nextButton(page).click();
+  await page.keyboard.press("0");
+  await row(page, "Your own prompt").getByRole("textbox", { name: "Prompt" }).fill("mine");
+  await row(page, "Your own prompt").getByRole("button", { name: "Start" }).click();
+  await expect(pane(page)).toHaveCount(0);
+  await page.locator("section.house").getByRole("button", { name: "New session" }).click();
+  await expect.poll(() => posted).toEqual([
+    ["/runs", { row: "other" }],
+    ["/sessions", { row: "own" }],
+    ["/runs", { row: "own" }],
+    ["/sessions", { row: "new" }],
+  ]);
+});
+
+/** The pane of a house "alpha" the stub gives as `over`, opened from the work view; `read` is false when the recipes can't be read. Gives what sends the house's next State. */
+async function openHouse(page: Page, over: Record<string, unknown>, read = true) {
+  await addProjectFolder(cwd);
+  const state = (o: Record<string, unknown>) => town([{ project: "alpha", cwd, leads: [], ...o }]);
+  const stream = await stubStream(page, state(over));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await expect(pane(page)).toContainText(read ? `From ${RECIPES}` : "recipes.json");
+  return (o: Record<string, unknown>) => stream.send(state(o));
+}
+const reviewPlan = () => ({ name: "stretch", specs: [{ name: "What next", state: "review" }], at: Date.now() - 60_000 });
+const merge = () => ({ number: 68, title: "Continue here", url: "https://example.test/pull/68", at: Date.now() - 3 * 3_600_000 - 60_000 });
+const headings = (page: Page) => pane(page).getByRole("heading", { level: 3 });
+
+test("two_lines_under_the_title_say_what_last_happened_and_where_the_plan_stands", async ({ page }) => {
+  // Catches a line gone missing, a merged number that isn't a link a click follows, and the rule with no plan to show.
+  recipes([PLAIN]);
+  await openHouse(page, { plan: reviewPlan(), phase: phase(), lastMerged: merge(), ...{ parcels: [], parcelsAt: Date.now() } });
+  await expect(pane(page).locator(".lines p")).toHaveText(["Merged #68 Continue here, 3 h ago", "stretch spec 1 of 1 · What next · PR open"]);
+  const link = pane(page).locator(".lines").getByRole("link", { name: "#68" });
+  await expect(link).toHaveAttribute("href", "https://example.test/pull/68");
+  await expect(link).toHaveAttribute("target", "_blank");
+});
+
+test("a_plan_with_no_next_step_says_why_under_recommended_and_a_pr_button_opens_its_pane_in_place", async ({ page }) => {
+  // Catches the section missing or under the rows, "Other steps" missing, and a PR press that leaves the page or both panes open.
+  recipes([PLAIN]);
+  await openHouse(page, { plan: reviewPlan(), phase: phase(), parcels: [74, 73, 72, 71].map((n) => pr(n)), parcelsAt: Date.now() });
+  await expect(headings(page)).toHaveText(["Recommended", "Other steps"]);
+  await expect(pane(page).locator(".no-step")).toContainText("What next: its PR waits for you.");
+  await expect(pane(page).locator(".no-step")).toContainText("and 1 more");
+  await expect(pane(page).locator(".no-step button")).toHaveText(["#74 PR 74, checks passed", "#73 PR 73, checks passed", "#72 PR 72, checks passed"]);
+  await expectRows(page, ["1 Plain step own worktree", "0 Your own prompt in the house or own worktree"]);
+  await pane(page).getByRole("button", { name: "#73 PR 73" }).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 73" })).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("a_pr_button_on_the_town_opens_the_prs_pane_too", async ({ page }) => {
+  recipes([PLAIN]);
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], plan: reviewPlan(), parcels: [pr(71)], parcelsAt: Date.now() }]));
+  await page.goto("/");
+  await settledTown(page);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("n");
+  // The town's own buttons are plain clay: the pane keeps its look, the same as on the work view.
+  await page.keyboard.press("0");
+  const look = (part: string) => pane(page).locator(part).evaluate((b) => { const { backgroundColor, borderTopWidth, boxShadow } = getComputedStyle(b); return [backgroundColor, borderTopWidth, boxShadow]; });
+  expect(await look(".start")).toEqual(["rgb(240, 194, 106)", "2px", "none"]);
+  expect(await look("li.on .pick")).toEqual(["rgba(0, 0, 0, 0)", "0px", "none"]);
+  await pane(page).getByRole("button", { name: "#71 PR 71" }).click();
+  await expect(page.getByRole("dialog", { name: "Pull request 71" })).toBeVisible();
+  await expect(pane(page)).toHaveCount(0);
+});
+
+test("recipes_that_cant_be_read_leave_the_lines_and_no_recommended_section", async ({ page }) => {
+  writeFileSync(RECIPES, "{ not json");
+  await openHouse(page, { plan: reviewPlan() }, false);
+  await expect(pane(page).locator(".problem")).toBeVisible();
+  await expect(pane(page).locator(".lines p")).toHaveCount(1);
+  await expect(headings(page)).toHaveCount(0);
+});
+
+test("before_the_recipes_are_read_the_pane_shows_the_lines_and_your_own_prompt_only", async ({ page }) => {
+  recipes([PLAIN]);
+  const held: Route[] = [];
+  await page.route("**/recipes", (r) => void held.push(r));
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], plan: reviewPlan() }]));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await expect(pane(page).locator(".lines p")).toHaveCount(1);
+  await expectRows(page, ["0 Your own prompt in the house or own worktree"]);
+  await expect(headings(page)).toHaveCount(0);
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].continue();
+  await expect(headings(page)).toHaveText(["Recommended", "Other steps"]);
+});
+
+test("a_house_with_no_phase_file_shows_no_lines_and_no_section", async ({ page }) => {
+  recipes([PLAIN]);
+  await openHouse(page, { leads: [], lastMerged: merge() });
+  await expect(pane(page).locator(".lines")).toHaveCount(0);
+  await expect(headings(page)).toHaveCount(0);
+  await expectRows(page, ["1 Plain step own worktree", "0 Your own prompt in the house or own worktree"]);
+});
+
+/** A house whose phase file, a minute old, names the next step "Build one ticket" with `spec` filled and `ticket` refused; `over` is laid on the step, `more` on the house. */
+const ready = (over: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => ({
+  phase: phase(),
+  next: { recipe: "Build one ticket", blanks: { spec: "alpha" }, refused: ["ticket"], why: "It is next on the plan.", at: Date.now() - 60_000, ...over },
+  recommended: {},
+  ...more,
+});
+const filled = { blanks: { spec: "alpha", ticket: "05" }, refused: undefined };
+/** Holds every `/runs` the page posts unanswered, and gives their bodies. */
+async function watchRuns(page: Page) {
+  const bodies: Record<string, unknown>[] = [];
+  await page.route("**/runs", (r) => void bodies.push(r.request().postDataJSON()));
+  return bodies;
+}
+const inSection = (page: Page) => row(page, "Build one ticket");
+const promptOf = (page: Page) => inSection(page).getByRole("textbox", { name: "Prompt" });
+
+test("the_town_lists_a_ready_houses_signpost_after_the_house_and_it_opens_what_next_there", async ({ page }) => {
+  // Catches a signpost the list leaves out or names wrong, and a press that opens nothing or the classroom.
+  recipes([BUILD]);
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], ...ready() }]));
+  await page.goto("/");
+  await settledTown(page);
+  const list = page.getByRole("list", { name: "Town" });
+  await expect(list.getByRole("listitem").filter({ hasText: /^alpha,/ })).toHaveText([/^alpha, house/, "alpha, signpost, next step ready"]);
+  await list.getByRole("button", { name: "alpha, signpost, next step ready" }).press("Enter");
+  await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText("What next in alpha");
+});
+
+test("a_hovered_signpost_names_the_step_on_one_line_and_a_click_on_it_opens_what_next", async ({ page }) => {
+  // Catches a plate with the house's name or the label's line breaks, and a post that takes no click.
+  recipes([BUILD]);
+  await addProjectFolder(cwd);
+  const state = town([{ project: "alpha", cwd, leads: [], ...ready({ recipe: "Build\none ticket" }) }]);
+  await stubStream(page, state);
+  await page.goto("/");
+  await settledTown(page);
+  const placed = layout(state as unknown as Town, [], Date.now(), false);
+  const { at } = placed.find((p) => p.kind === "signpost")!;
+  const { width, height } = page.viewportSize()!;
+  const { x, y } = new Vector3(at.x, groundHeight(at.x, at.z) + 0.5, at.z).project(viewOf(boundsOf(placed), width / height).camera);
+  await page.mouse.move(((x + 1) / 2) * width, ((1 - y) / 2) * height);
+  await expect(page.locator(".plate")).toHaveText("Next step: Build one ticket");
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(pane(page).getByRole("heading", { level: 2 })).toHaveText("What next in alpha");
+});
+
+test("the_next_step_is_the_first_row_open_and_filled_and_start_says_it_was_filled", async ({ page }) => {
+  // Catches the step listed twice, its digit or the ones after it wrong, a field that hides where its value came from, and a start that doesn't say how it was sent.
+  recipes([GRILL, PLAIN, BUILD]);
+  const bodies = await watchRuns(page);
+  await openHouse(page, ready());
+  await expect(headings(page)).toHaveText(["Recommended", "Other steps"]);
+  await expectRows(page, [
+    "1 Build one ticket next step own worktree sends implementer, reviewer",
+    "2 Grill this in the house sends no agents",
+    "3 Plain step own worktree",
+    "0 Your own prompt in the house or own worktree",
+  ]);
+  const picked = inSection(page);
+  await expect(picked).toContainText("It is next on the plan.");
+  await expect(pane(page)).toContainText("The next step is from alpha's phase file.");
+  const [spec, ticket] = [picked.getByRole("textbox", { name: "spec", exact: true }), picked.getByRole("textbox", { name: "ticket", exact: true })];
+  await expect(spec).toHaveValue("alpha");
+  await expect(spec).toHaveAccessibleDescription("from the next step");
+  await expect(ticket).toHaveAttribute("placeholder", "type ticket");
+  await expect(ticket).toHaveAccessibleDescription("left for you: its value wasn't one short word");
+  await expect(picked.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  await spec.fill("beta");
+  await expect(spec).toHaveAccessibleDescription("");
+  await spec.fill("alpha");
+  await expect(spec).toHaveAccessibleDescription("from the next step");
+  await ticket.fill("05");
+  await expect(promptOf(page)).toHaveValue("Build alpha ticket 05, then alpha again");
+  await picked.getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => bodies).toEqual([
+    { cwd, prompt: "Build alpha ticket 05, then alpha again", where: "run", recipe: "Build one ticket", step: { row: "recommended", sent: "filled", blanks: { spec: "alpha", ticket: "05" } } },
+  ]);
+});
+
+test("a_field_of_another_recipe_row_says_nothing_of_the_next_step", async ({ page }) => {
+  recipes([GRILL, BUILD]);
+  await openHouse(page, ready());
+  await page.keyboard.press("2");
+  const topic = row(page, "Grill this").getByRole("textbox", { name: "topic" });
+  await expect(topic).toHaveAccessibleDescription("");
+  await expect(topic).not.toHaveAttribute("placeholder");
+});
+
+test("a_started_step_arrives_folded_says_a_merge_the_file_lacks_and_opens_and_starts_by_click", async ({ page }) => {
+  recipes([BUILD]);
+  const bodies = await watchRuns(page);
+  const started = { recommended: { started: Date.now() - 5 * 60_000 - 5_000 }, lastMerged: { ...merge(), number: 71, at: Date.now() - 60_000 } };
+  await openHouse(page, ready({ ...filled, at: Date.now() - 10 * 60_000 }, started));
+  await expect(inSection(page)).toContainText("started 5 min ago");
+  await expect(inSection(page)).toContainText("#71 merged since, and the phase file hasn't caught up. It moves when a session starts here or main is pulled.");
+  await expect(promptOf(page)).toHaveCount(0);
+  await inSection(page).getByRole("button", { name: "Build one ticket" }).click();
+  await inSection(page).getByRole("button", { name: "Start", exact: true }).click();
+  await expect.poll(() => bodies.map((b) => b.step)).toEqual([{ row: "recommended", sent: "named", blanks: { spec: "alpha", ticket: "05" } }]);
+});
+
+test("a_label_that_matches_no_recipe_gives_a_note_and_picks_nothing", async ({ page }) => {
+  recipes([BUILD]);
+  await openHouse(page, ready({ recipe: "Build <b>two</b>" }, { recommended: undefined }));
+  await expect(headings(page)).toHaveText(["Recommended", "Fits build now", "Other steps"]);
+  await expect(pane(page).locator(".unmatched")).toHaveText(`The next step names "Build <b>two</b>", which isn't in ${RECIPES}. Nothing is picked.`);
+  await expect(pane(page).getByRole("textbox")).toHaveCount(0);
+});
+
+test("a_row_picked_before_the_recipes_come_stays_open_with_its_text_and_the_step_arrives_folded", async ({ page }) => {
+  recipes([BUILD]);
+  const held: Route[] = [];
+  await page.route("**/recipes", (r) => void held.push(r));
+  await addProjectFolder(cwd);
+  await stubStream(page, town([{ project: "alpha", cwd, leads: [], ...ready() }]));
+  await page.goto("/work.html");
+  await nextButton(page).click();
+  await page.keyboard.press("0");
+  const own = row(page, "Your own prompt").getByRole("textbox", { name: "Prompt" });
+  await own.fill("mine");
+  await expect.poll(() => held.length).toBe(1);
+  await held[0].continue();
+  await expect(inSection(page)).toContainText("next step");
+  await expect(promptOf(page)).toHaveCount(0);
+  await expect(own).toHaveValue("mine");
+  await expect(own).toBeFocused();
+});
+
+test("untouched_the_row_follows_the_file_and_reads_the_recipes_again", async ({ page }) => {
+  // Catches yesterday's step left in a pane open overnight, a recipe added since that stays unknown, and a started step that stays folded once ready.
+  recipes([BUILD]);
+  const send = await openHouse(page, ready({}, { recommended: { started: Date.now() } }));
+  await expect(inSection(page)).toContainText("started just now");
+  await expect(promptOf(page)).toHaveCount(0);
+  send(ready());
+  await expect(promptOf(page)).toBeVisible();
+  send(ready({}, { recommended: { started: Date.now() } }));
+  await expect(inSection(page)).toContainText("started just now");
+  await expect(promptOf(page)).toBeVisible();
+  recipes([BUILD, PLAIN]);
+  send(ready({ recipe: "Plain step", blanks: undefined, refused: undefined }));
+  await expect(row(page, "Plain step").getByRole("textbox", { name: "Prompt" })).toHaveValue("Do the plain thing");
+  await expect(promptOf(page)).toHaveCount(0);
+});
+
+test("untouched_a_recipe_the_server_comes_to_know_replaces_the_note", async ({ page }) => {
+  recipes([PLAIN]);
+  const send = await openHouse(page, ready({}, { recommended: undefined }));
+  await expect(pane(page).locator(".unmatched")).toBeVisible();
+  recipes([PLAIN, BUILD]);
+  send(ready());
+  await expect(promptOf(page)).toBeVisible();
+  await expect(pane(page).locator(".unmatched")).toHaveCount(0);
+});
+
+test("the_keyboard_in_a_field_holds_the_row_and_its_text_and_the_row_says_the_step_changed", async ({ page }) => {
+  recipes([BUILD, PLAIN]);
+  const send = await openHouse(page, ready());
+  await inSection(page).getByRole("textbox", { name: "ticket" }).fill("mine");
+  await inSection(page).getByRole("textbox", { name: "ticket" }).blur();
+  send(ready({ recipe: "Plain step" }));
+  await expect(inSection(page)).toContainText("The phase file now names another next step. Close and open this pane to see it.");
+  await expect(inSection(page).getByRole("textbox", { name: "ticket" })).toHaveValue("mine");
+  send({ phase: phase() });
+  await expect(inSection(page)).toContainText("The phase file no longer names this step.");
+  await expect(promptOf(page)).toHaveValue("Build alpha ticket mine, then alpha again");
+});
+
+test("a_step_that_first_comes_after_a_pick_arrives_folded_and_leaves_the_open_row_of_its_recipe_alone", async ({ page }) => {
+  // Catches typed text lost when the recipe I am filling turns out to be the next step.
+  recipes([BUILD, PLAIN]);
+  const send = await openHouse(page, { phase: phase() });
+  await page.keyboard.press("1");
+  await promptOf(page).fill("my own words");
+  send(ready());
+  await expect(headings(page).first()).toHaveText("Recommended");
+  await expect(pane(page).locator("li").first()).toContainText("next step");
+  await expect(pane(page).getByRole("textbox", { name: "Prompt" })).toHaveCount(1);
+  await expect(promptOf(page).last()).toHaveValue("my own words");
+  await expect(promptOf(page).last()).toBeFocused();
+});
+
+test("a_start_on_its_way_from_another_page_stands_in_starts_place_and_no_click_starts", async ({ page }) => {
+  recipes([BUILD]);
+  const bodies = await watchRuns(page);
+  const send = await openHouse(page, ready(filled, { recommended: { starting: true } }));
+  const picked = inSection(page);
+  await expect(picked).toContainText("next step");
+  await expect(picked.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
+  await picked.getByRole("button", { name: "Starting..." }).click({ force: true });
+  send(ready(filled));
+  await expect(picked.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  expect(bodies).toEqual([]);
 });

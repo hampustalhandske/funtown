@@ -10,7 +10,7 @@ import { startServer } from "../server/app.ts";
 import { FakeClaude } from "./fake-claude.ts";
 import { freePort } from "./ports.ts";
 import { removeFolder } from "./remove-folder.ts";
-import type { Card, Town } from "../server/types.ts";
+import type { Card, House, Town } from "../server/types.ts";
 
 export type Json = Record<string, unknown>;
 
@@ -83,7 +83,8 @@ function minimalPage(): string {
  */
 export async function start(opts: StartOptions & { fake?: FakeClaude } = {}): Promise<Server> {
   const { fake = fakeClaude(), ...rest } = opts;
-  const s = await startServer({ port: 0, pollMs: 100, distDir: minimalPage(), gh: fake.path, shell: fake.shell, ...rest, claude: fake.path });
+  const starts = join(realDir(), "starts.jsonl");
+  const s = await startServer({ port: 0, pollMs: 100, distDir: minimalPage(), gh: fake.path, shell: fake.shell, starts, ...rest, claude: fake.path });
   const server = { ...s, fake };
   open.push(server);
   return server;
@@ -324,6 +325,7 @@ export function mainEnv() {
     FUNTOWN_SWITCHES: paths.switches,
     FUNTOWN_ANSWERS: join(dir, "answers.jsonl"),
     FUNTOWN_JOURNAL: join(dir, "journal.jsonl"),
+    FUNTOWN_STARTS: join(dir, "starts.jsonl"),
   };
   return { dir, ...paths, env, fake };
 }
@@ -404,6 +406,56 @@ export const phaseAt = (dir: string, ms: number, phase: string, body: string | o
   writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body));
   utimesSync(file, ms / 1000, ms / 1000);
 };
+
+/** The recipes a `stepProject` starts with. */
+export const RECIPES = [{ label: "Build it", prompt: "Build {spec} with {effort} in {house}" }, { label: "Plain step", prompt: "Plain" }];
+
+/**
+ * An added project with a phase file and a recipes file, and the options that make `start` read them and keep its starts
+ * log at `starts`. `phase` writes the phase file, `age` ms old; `recipes` writes the recipes file, as JSON or as the text given, `at` another path if one is named.
+ */
+export function stepProject() {
+  const cwd = realDir();
+  const starts = join(realDir(), "starts.jsonl");
+  const file = join(realDir(), "recipes.json");
+  const recipes = (body: string | { label: string; prompt: string }[], at = file) => writeFileSync(at, typeof body === "string" ? body : JSON.stringify({ recipes: body }));
+  recipes(RECIPES);
+  const phase = (body: object, age = 0) => phaseAt(cwd, Date.now() - age, "", body);
+  return { cwd, starts, phase, recipes, options: { starts, projects: projectsFile([cwd]), recipes: file } };
+}
+
+/**
+ * A server on a `stepProject`; `phase` is what its phase file holds at the start (no file without one). `houseWhere` waits
+ * for a State whose house satisfies `ok`; `send` posts a start of the recommended row "Build it", as named with `spec` alpha
+ * unless `step` or `more` says otherwise; `restart` closes the server and starts another on the same files.
+ */
+export async function withStep({ phase, ...options }: Parameters<typeof start>[0] & { phase?: object } = {}) {
+  const project = stepProject();
+  const { cwd } = project;
+  if (phase) project.phase(phase);
+  let s = await start({ ...project.options, ...options });
+  const { fake } = s;
+  const lines = () => jsonLines(project.starts);
+  /** Posts to the server running now. */
+  const post = (path: string, body: object) => postPage(s, path, body);
+  return {
+    ...project, options: { ...project.options, ...options }, fake, lines, post,
+    url: () => s.url,
+    houseWhere: async (ok: (h: House) => boolean) => houseAt(await townWhere(s.url, (t) => houseAt(t, cwd) !== undefined && ok(houseAt(t, cwd)!)), cwd)!,
+    send: (step: object = {}, more: object = {}) =>
+      post("/runs", { cwd, prompt: "go", recipe: "Build it", step: { row: "recommended", sent: "named", blanks: { spec: "alpha" }, ...step }, ...more }),
+    restart: async () => {
+      await s.close();
+      s = await start({ ...project.options, ...options, fake });
+    },
+    /** Resolves once a poll that began after this call is on the State. */
+    polled: async () => {
+      const now = Date.now();
+      const seen = await townWhere(s.url, (t) => (t.listedAt ?? 0) > now);
+      await townWhere(s.url, (t) => t.listedAt! > seen.listedAt!);
+    },
+  };
+}
 
 /** A run's worktree under `project`: a folder holding a `.git` file, as git writes one. */
 export const worktreeOf = (project: string, name: string) => {

@@ -1,7 +1,8 @@
 /** The words of the plain list's two lines about a house's plan and next step. Pure: the page's clock is passed in. */
 import { oneLine } from "../../server/one-line.ts";
 import { currentSpec, MAX_LABEL, planDone, type Next, type Plan, type SpecState } from "../../server/plan.ts";
-import { isOldPhase, oldDays } from "./phase-words.ts";
+import { isOldPhase } from "../../server/recommended.ts";
+import { oldDays } from "./phase-words.ts";
 
 const STATE_WORDS: Record<SpecState, string> = {
   todo: "not written",

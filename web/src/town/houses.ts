@@ -56,6 +56,9 @@ export function planOf(variant: Variant) {
   };
 }
 
+/** The ground a house's click target covers, round its middle and turned with it. */
+export const HOUSE_TARGET = { width: WIDTH + 1, depth: DEPTH + 1.3 } as const;
+
 /** The door's place in the house's frame: left of the front's middle, `forward` out past its step. */
 export const DOOR = { across: -WIDTH * 0.24, forward: DEPTH / 2 + 0.36 };
 

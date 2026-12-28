@@ -3,6 +3,7 @@ import { CASTLE_HEIGHT } from "./castle.ts";
 import { CASTLE, castleAt, HILL } from "./hill.ts";
 import { STATIONS } from "../../../server/types.ts";
 import { BOARD, BOARD_HEIGHT, BOARD_SIZE, LEDGE, STOOLS, leadSpot, placeOf, standingRoom } from "./interior.ts";
+import { TOWN_CAMERA } from "./island.ts";
 import type { Placed } from "./layout.ts";
 
 /** Where the camera stands, what it takes in, what is sharp and how far off the haze starts. Pure. */
@@ -17,7 +18,7 @@ export const FOCUS = { middle: 0.46, band: 0.34 };
  * Where the camera looks from, for a window of the given aspect: in front of the scene, `rise` up for each unit back, a
  * little to the right; steeper the narrower the window, so a tall window's height fills too.
  */
-const directionFor = (aspect: number, rise: number) => new Vector3(0.1, rise + 2 * Math.max(0, 1 - aspect), 1).normalize();
+const directionFor = (aspect: number, rise: number) => new Vector3(TOWN_CAMERA.x, rise + 2 * Math.max(0, 1 - aspect), TOWN_CAMERA.z).normalize();
 
 /**
  * A scene's extent on the ground, with the points above it that must stay in view, how much of the window it may fill, how
@@ -151,6 +152,8 @@ const VILLAGE = { minX: -6, maxX: 15, minZ: CASTLE.z - 3, maxZ: 11 };
 export function boundsOf(placed: Placed[]): Bounds {
   let { minX, maxX, minZ, maxZ } = VILLAGE;
   for (const p of placed) {
+    // A signpost stands on its house's lot: it never moves the camera as it comes and goes.
+    if (p.kind === "signpost") continue;
     const [w, back, front] = p.kind === "building" ? [2.4, 2, 3.3] : [0.8, 0.8, 0.8];
     minX = Math.min(minX, p.at.x - w);
     maxX = Math.max(maxX, p.at.x + w);

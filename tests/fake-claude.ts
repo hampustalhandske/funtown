@@ -127,7 +127,7 @@ export class FakeClaude {
   }
   /** Empties the list and the `--bg` and `stop` records and clears every failure switch. */
   reset(): this {
-    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "list-queue.json", "version-fail", "bg-fail", "bg-unlisted", "bg-first", "bg-delay", "resume-copy", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
+    for (const n of ["started.json", "prs.json", "pr-calls.jsonl", "merged.json", "merged-calls.jsonl", "merged-delay", "merged-ignores-term", "merged.pids", "list-fail", "list-queue.json", "version-fail", "bg-fail", "bg-unlisted", "bg-first", "bg-delay", "bg-ignores-term", "bg-lingers", "bg.pids", "resume-copy", "stop-fail", "stop-calls.jsonl", "attach-chatty", "attach-silent", "attach-sticky", "attach-links", "attach-modes", "attach-prompt", "attach-exit", "list-delay", "list-asks", "agents.pids", "shell-starts.jsonl"]) rmSync(join(this.dir, n), { force: true });
     return this.list([]);
   }
   /** Sets what `agents --json` prints. */
@@ -197,6 +197,22 @@ export class FakeClaude {
     this.flag("bg-delay", ms > 0);
     if (ms > 0) this.put("bg-delay", String(ms));
     return this;
+  }
+  /** Makes each `--bg` started from now on hang for a minute and ignore SIGTERM; false turns it off. */
+  hangBg(on = true): this {
+    this.flag("bg-ignores-term", on);
+    return this.delayBg(on ? 60_000 : 0);
+  }
+  /** Makes each `--bg` started from now on print its id at once but ignore SIGTERM and end only after `ms`. */
+  answerLate(ms: number): this {
+    this.flag("bg-ignores-term", true);
+    this.flag("bg-lingers", true);
+    return this.delayBg(ms);
+  }
+  /** Pids of every `--bg` process since the last reset. */
+  bgPids(): number[] {
+    const f = join(this.dir, "bg.pids");
+    return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map(Number) : [];
   }
   /** Makes `stop` fail without removing anything. */
   failStop(on = true): this {

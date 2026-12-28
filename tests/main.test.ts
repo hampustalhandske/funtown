@@ -246,6 +246,27 @@ it("FUNTOWN_RECIPES_names_the_recipes_file_instead", async () => {
   expect(await mainRecipes(() => join(realDir(), "mine.json"), true)).toEqual(["From file"]);
 }, 15_000);
 
+/** The rows of the starts log at `file(home)` (named by FUNTOWN_STARTS when `named`) after main has started one plain lead. */
+async function mainStarts(file: (home: string) => string, named: boolean) {
+  const m = mainEnv();
+  const project = realDir();
+  mkdirSync(join(m.home, ".funtown"), { recursive: true });
+  writeFileSync(join(m.home, ".funtown", "projects.json"), JSON.stringify([project]));
+  const path = file(m.home);
+  const main = startMain(MAIN, { ...m.env, FUNTOWN_STARTS: named ? path : undefined });
+  await main.running();
+  expect((await postPage({ url: main.url() }, "/sessions", { cwd: project, step: { row: "new" } })).status).toBe(201);
+  return jsonLines(path).map((l) => l.row);
+}
+
+it("the_starts_log_is_under_funtown_in_the_home_it_runs_with_by_default", async () => {
+  expect(await mainStarts((home) => join(home, ".funtown", "starts.jsonl"), false)).toEqual(["new"]);
+}, 15_000);
+
+it("FUNTOWN_STARTS_names_the_starts_log_instead", async () => {
+  expect(await mainStarts(() => join(realDir(), "mine.jsonl"), true)).toEqual(["new"]);
+}, 15_000);
+
 /** The attach name the page main serves carries, with the attach-name file at `file(home)` holding "from-file" (named by FUNTOWN_ATTACH_NAME when `named`). */
 async function mainAttachName(file: (home: string) => string, named: boolean) {
   const m = mainEnv();

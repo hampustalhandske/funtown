@@ -19,7 +19,7 @@ import { BoardFace } from "./BoardFace.tsx";
 import type { Ink } from "./board-draw.ts";
 import { coinAt, piecesOf } from "./board-pieces.ts";
 import type { Board } from "./trail.ts";
-import { keyOf } from "./layout.ts";
+import { keyOf } from "./placed.ts";
 import type { Bounds } from "./view.ts";
 import type { House } from "../../../server/types.ts";
 import { costumeOf } from "./folk.ts";

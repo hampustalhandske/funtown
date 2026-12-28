@@ -46,6 +46,7 @@ export default defineConfig({
       FUNTOWN_AVATAR: join(E2E_FAKE_DIR, "avatar.json"),
       // What next's recipes: the specs write this file, never the home folder's.
       FUNTOWN_RECIPES: join(E2E_FAKE_DIR, "recipes.json"),
+      FUNTOWN_STARTS: join(E2E_FAKE_DIR, "starts.jsonl"),
       // The attach line's command name: the specs write this file, never the home folder's.
       FUNTOWN_ATTACH_NAME: join(E2E_FAKE_DIR, "attach-name.txt"),
     },

@@ -1,7 +1,8 @@
 import { STATIONS } from "../../../server/types.ts";
 import { WALK_SPEED } from "./folk.ts";
 import { DOOR, ROOM, placeOf, type Drawn } from "./interior.ts";
-import { keyOf, type Spot } from "./layout.ts";
+import type { Spot } from "./layout.ts";
+import { keyOf } from "./placed.ts";
 import { gaitOf, stepOf, type Walk, type Walks } from "./walk.ts";
 
 /**

@@ -175,7 +175,8 @@ test("question_mark_opens_the_key_sheet_listing_every_key_and_where_it_works", a
     ["Space", "any pane"], ["Shift+Space", "any pane"], ["Enter", "An open card"], ["Enter", "no pane open"], ["Enter", "Classroom, no pane open"], ["Esc", "board pressed"], ["Esc", "terminal"],
     ["← → ↑ ↓", "no pane open"], ["1–4", "An open card"], ["Q", "An open card"], ["D", "An open card"], ["R", "background lead"],
     ["Cmd+Enter", "reply box"], ["M", "typing places"], ["L", "typing places"], ["?", "typing places"], ["Cmd+Esc", "terminal"],
-    ["N", "the room you're in"], ["1–9", "Picks that recipe."], ["0", "Picks your own prompt and goes to Start: Enter starts."],
+    ["N", "the room you're in"], ["1–9", "puts the keyboard in its first empty blank"], ["Enter", "Starts the recommended step, a second after it shows; Esc stops it for 1.5 s; when it won't it says why."],
+    ["Cmd+Enter", "a field of the open row"], ["0", "Picks your own prompt and goes to Start: Enter starts."],
   ]) {
     await expect(row(key, where), `${key} (${where})`).toBeVisible();
   }

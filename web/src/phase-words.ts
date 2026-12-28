@@ -1,10 +1,5 @@
+import { DAY_MS } from "../../server/recommended.ts";
 import type { House } from "../../server/types.ts";
-
-/** One day in ms. */
-export const DAY_MS = 86_400_000;
-
-/** How long ago a phase file may have been written, in ms, before the page calls it old (over this is old). */
-export const OLD_PHASE_MS = 3 * DAY_MS;
 
 /** A phase file's ticket counts, and their kinds in the order the board and the plain list give them. */
 type Tickets = NonNullable<NonNullable<House["phase"]>["tickets"]>;
@@ -17,9 +12,6 @@ export const givenCounts = (tickets: Tickets): { state: TicketState; n: number }
     const n = tickets[state];
     return n === undefined ? [] : [{ state, n }];
   });
-
-/** True when a phase file written at `at` (ms) is over `OLD_PHASE_MS` before `now`, the page's clock. */
-export const isOldPhase = (at: number, now: number): boolean => now - at > OLD_PHASE_MS;
 
 /** The whole days from `at` to `now`, for the "old: N days" badge. */
 export const oldDays = (at: number, now: number): number => Math.floor((now - at) / DAY_MS);

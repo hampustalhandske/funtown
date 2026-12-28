@@ -10,7 +10,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - `app.ts`: the request handler and `startServer`. Every route lives here, except the ones that start and stop sessions
   (`start-routes.ts`; `POST /sessions` takes the same optional `model` and `agentsModel` as `POST /runs`, 400 for any other value; `POST /sessions/continue` runs `claude --resume <id> --bg` with a lead's settings in an ended terminal session's folder, and stops and refuses with 409 a copy, which Claude starts under a new id while the session is open elsewhere). It hands the work to the other modules: `town.ts` (the 2 s poll plus hook events, the town's
   state), `agents.ts` (runs `claude`), `workflow.ts` and `merged.ts` (phase file, `gh pr list`), `holds.ts` (cards),
-  `terminal.ts` (`claude attach` and shells), `terminal-apps.ts` (the known terminal apps), `steward.ts` (the Queen), `journal.ts`, `errors.ts`.
+  `terminal.ts` (`claude attach` and shells), `terminal-apps.ts` (the known terminal apps), `steward.ts` (the Queen), `journal.ts`, `starts.ts` (the starts log), `known-step.ts` (whether a house's next step is known, on its way and started), `errors.ts`.
 - `types.ts`: the State the page reads. `CLAUDE.md` (Contracts) is the source of truth for fields and routes.
 
 ## How it talks to the rest
@@ -21,7 +21,7 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
   that wait on an answer. Both refuse any Origin.
 - `claude` (`--bg`, `agents --json`, `attach`, `stop`) and `gh` (`pr list` only): child processes, never through a
   shell, with the `CLAUDE*` variables dropped. `FUNTOWN_CLAUDE` and `FUNTOWN_GH` name other binaries.
-- Files in `~/.funtown/`: projects, journal, answers, error log, run file. Tests point each one at a temp folder.
+- Files in `~/.funtown/`: projects, journal, starts log, answers, error log, run file. Tests point each one at a temp folder.
 - The page's own meta tags: `app.ts` puts the token and the attach name in each HTML page it serves; `attach-name.ts` reads the name fresh from `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME`), one safe word, else `claude` and a `server attach-name` log line.
 
 ## The phase file's plan and next step
@@ -32,7 +32,9 @@ It throws when the text isn't a JSON object. A spec with a bad slug or an unknow
 nameless spec goes whole. A blank whose value isn't a short value (one word of letters, digits, `.`, `_` and `-`, at most 64)
 is left out and named in `next.refused`. Every text it keeps is one line of at most 200 characters (`one-line.ts`), except
 the recipe label, which is only trimmed; one that cleans to nothing is left out, but a step stays, empty. `plan.ts` holds the types and what is worked out from a plan
-(`currentSpec`, `planDone`); it is pure, so the page can import it. `tests/phase-files/` holds files the workflow plugin
+(`currentSpec`, `planDone`); it is pure, so the page can import it. `recommended.ts`, pure too, holds the rules the server and
+the page share about the recommended step: blanks and fill, the recipe match, the same step, whether the plan moved,
+when a step was started and how old a phase file is. `tests/phase-files/` holds files the workflow plugin
 wrote, which must be read with nothing dropped.
 
 `app.ts` reads the files at each poll (`readPhaseFile`), each from one open (`readSmallFile` in `files.ts`): only a
@@ -40,6 +42,21 @@ regular file, not a link, of at most 64 KB is read. A house's `plan` and `next` 
 `app.ts` puts them beside `phase`, which may come from a worktree's file. A file with no usable `phase` is no phase
 file for the house's phase or a lead's. Dropped parts get one `server phase` line per file and change of its text, at
 most 5 named, those of `plan` and `next` for a house folder's own file only. Funtown never writes the file.
+
+## The starts log
+
+Beside the journal, `starts.ts` keeps `starts.jsonl` (`FUNTOWN_STARTS`): one line for every 201 of `POST /runs` and
+`POST /sessions`, with the row the page says the start came from and, read from the house's phase file and the recipes
+file before `claude` runs, whether the next step was on offer. It is a file of its own, kept 90 days, so the journal's
+week doesn't cut it short and an older server's journal prune can't delete its lines. `CLAUDE.md` (Contracts, Starts)
+has the lines' shape.
+
+The server reads the recommended row's starts back when it opens the log, so a started step stays started over a restart.
+`known-step.ts` works out each house's `recommended` from them, the phase file and the recipes
+file (looked at each poll, read when it changed; one that can't be read leaves the recipes last read well at a start).
+The poll that first sees the plan moved for a start adds its `over` line, which keeps it over when the plan goes back. A
+start stopped at its time limit, or that `claude` still hangs on 5 s later, has no session to name, so it counts in memory
+alone, until a restart.
 
 ## The error log
 

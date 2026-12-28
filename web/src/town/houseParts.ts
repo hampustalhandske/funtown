@@ -2,6 +2,7 @@ import { GOLD, shade } from "./colours.ts";
 import { chimneyFoot, DOOR, paintOf, planOf, type Variant } from "./houses.ts";
 import { groundHeight } from "./island.ts";
 import type { PartList, Vec } from "./parts.tsx";
+import { SIGNPOST, SIGNPOST_FACING } from "./signpost.ts";
 import type { Spot } from "./layout.ts";
 
 const TRIM = "#7a5a42";
@@ -171,4 +172,18 @@ export function houseParts(list: PartList, { cwd, colour, at, facing, variant }:
   const foot: Vec = [-roofWidth / 2 + 0.05, eaves + roofHeight * 0.15, roofForward + roofDepth / 2 + 0.2];
   put("cyl", [foot[0], foot[1] + 0.5, foot[2]], { s: [0.06, 1.0, 0.06], c: TRIM });
   put("gable", [foot[0], foot[1] + 0.84, foot[2]], { r: [0, 0, -Math.PI / 2], s: [0.32, 0.55, 0.03], c: colour });
+}
+
+/**
+ * The parts of a signpost at `at`, turned to the camera: a wooden post with an arrow board in the project `colour`, its tip (a
+ * box turned 45 degrees) pointing left (`away` -1) or right (1).
+ */
+export function signpostParts(list: PartList, { colour, at, away }: { colour: string; at: Spot; away: -1 | 1 }): void {
+  const { height, board, tip } = SIGNPOST;
+  // The tip box's half diagonal is 0.18, so its middle stands that far in from the tip.
+  const [side, middle] = [0.18 * Math.SQRT2, height - 0.2];
+  list.at(at.x, groundHeight(at.x, at.z), at.z, SIGNPOST_FACING);
+  list.put("box", [0, height / 2, 0], { s: [0.12, height, 0.12], c: TRIM });
+  list.put("box", [away * (tip - 0.18 - board.length / 2), middle, 0.08], { s: [board.length, board.height, 0.06], c: colour });
+  list.put("box", [away * (tip - 0.18), middle, 0.08], { r: [0, 0, Math.PI / 4], s: [side, side, 0.06], c: colour });
 }

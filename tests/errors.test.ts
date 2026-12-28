@@ -117,7 +117,10 @@ describe("a failed claude start", () => {
     const s = await withBroken(broken, startMs);
     const res = await postPage(s, path, { cwd: s.project, ...body });
     if (path === "/review") expect(res.status).toBe(204); // her start comes later, and only its log line tells
-    else expect([res.status, (await res.text()).replace(/^Couldn't start a (session|run): /, "")]).toEqual([500, reason]);
+    else {
+      const shown = startMs ? `${reason}. It may have started anyway: look for it in its house before you try again.` : reason;
+      expect([res.status, (await res.text()).replace(/^Couldn't start a (session|run): /, "")]).toEqual([500, shown]);
+    }
     await until(() => s.lines().length === 1);
     expect(s.lines()[0].replace(`${s.project}: `, "")).toBe(`Error: ${reason}`);
     expect(s.printed()).toContain(`Error: ${reason}`);

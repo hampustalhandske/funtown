@@ -46,7 +46,7 @@ never run it. Run it before a PR that changes how the town draws, on a quiet Mac
     caffeinate -is npm run bench:frames
 
 The numbers go in the PR. It opens the busy town (`tests/e2e/busy-town.ts`: twelve houses, an ask, a line of three, a
-burning house and a parcel pile) at a pixel ratio of 1 and then 2, each by day and by night (the page's clock pinned),
+burning house, a signpost and a parcel pile) at a pixel ratio of 1 and then 2, each by day and by night (the page's clock pinned),
 lets the camera settle, then:
 
 1. counts the frames drawn over 8 s calm and over 5 s with the pointer moving over the town;

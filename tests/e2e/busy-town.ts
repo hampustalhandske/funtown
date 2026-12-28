@@ -7,7 +7,7 @@ const MIN = 60_000;
 /**
  * A town like a busy day at `now`, for the tests that measure what the page asks of the GPU: twelve houses with invented names, a
  * question card (the ask) from the first, a line of three at the castle (that ask and two more waiting leads), a burning house
- * (a failed PR, no lead working on it) and a pile of four finished PRs on the forecourt (stacked, as a pile from three is).
+ * (a failed PR, no lead working on it), a signpost by a house whose next step is ready and a pile of four finished PRs on the forecourt (stacked, as a pile from three is).
  * The rest of the houses have a working lead, or none, and every house's PR list has been read. Every name is made up and every folder is under `/work`.
  */
 function busyTown(now: number) {
@@ -23,7 +23,9 @@ function busyTown(now: number) {
     if (i === 4) return withPrs(project, [working(i)], [pr(41), pr(42)], read);
     // The fire: a failed PR, with no lead working on it.
     if (i === 5) return withPrs(project, [], [{ ...red(51), redAt: now - 12 * MIN }], read);
-    return withPrs(project, i % 3 === 0 ? [] : [working(i)], [], read);
+    // A signpost: cedar's next step is ready and nobody works there.
+    const ready = i === 6 ? { next: { recipe: "Build one ticket", at: now }, recommended: {} } : {};
+    return withPrs(project, i % 3 === 0 ? [] : [working(i)], [], { ...read, ...ready });
   });
   return town(houses, [{ ...askCard("a0", "harbour"), at: now }]);
 }

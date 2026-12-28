@@ -13,6 +13,8 @@ import { SwitchButton, type OpenSession } from "../Switch.tsx";
 import { WhatNext } from "../WhatNext.tsx";
 import { finishedWords, NotifyButton, Toasts, useNow, type Lettered } from "../needs.tsx";
 import { post } from "../post.ts";
+import { oneLine } from "../../../server/one-line.ts";
+import { MAX_LABEL } from "../../../server/plan.ts";
 import { needOf, type Entry } from "../urgency.ts";
 import { interior, type InPlaced } from "./interior.ts";
 import { useLeads, useSeats, useShown } from "./room-memory.ts";
@@ -21,7 +23,8 @@ import { linesOf } from "./board-words.ts";
 import { boardOf } from "./trail.ts";
 import { AVATARS, avatarFor } from "./kit/avatars.ts";
 import { useDeparted } from "./Folk.tsx";
-import { keyOf, layout, type Placed } from "./layout.ts";
+import { layout, type Placed } from "./layout.ts";
+import { keyOf } from "./placed.ts";
 import type { InLine } from "./line.ts";
 import { nextHouse, type Direction, type Door, type Move } from "./mark.ts";
 import { gaitOf, walkWords, type Gait } from "./walk.ts";
@@ -89,6 +92,8 @@ function houseLabel(house: House, now: number): string[] {
 function nameOf(p: Placed | InPlaced, index: TownIndex): string {
   if (p.kind === "observer" || p.kind === "you") return "You";
   if (p.kind === "building") return index.houses.get(p.cwd)?.project ?? p.cwd;
+  // The label is a phase file's text: shown as one line.
+  if (p.kind === "signpost") return `Next step: ${oneLine(index.houses.get(p.cwd)?.next?.recipe ?? "", MAX_LABEL)}`;
   if (p.kind === "parcel") return `#${p.number} ${index.houses.get(p.cwd)?.parcels?.find((x) => x.number === p.number)?.title ?? ""}`.trim();
   if (p.id === null) return "Queen";
   return index.characters.get(p.id)?.character.name ?? index.ended.get(p.id)?.session.name ?? p.id;
@@ -102,6 +107,7 @@ function nameOf(p: Placed | InPlaced, index: TownIndex): string {
 function labelOf(p: Placed | InPlaced, index: TownIndex, now: number, gait?: Gait): string {
   if (p.kind === "observer") return "you, observer";
   if (p.kind === "you") return "you, on your throne";
+  if (p.kind === "signpost") return [index.houses.get(p.cwd)?.project ?? p.cwd, "signpost", "next step ready"].join(", ");
   if (p.kind === "building" || p.kind === "parcel") {
     const house = index.houses.get(p.cwd);
     const project = house?.project ?? p.cwd;
@@ -304,15 +310,16 @@ export function TownPage() {
     [index, setSelection, openPr, closeSettings],
   );
 
-  /** Opens what `p` stands for: a character's panel, a parcel's review panel, letter or PR, a building's classroom. */
+  /** Opens what `p` stands for: a character's panel, a parcel's review panel, letter or PR, a building's classroom, a signpost's What next. */
   const pick = useCallback(
     (p: Placed | InPlaced) => {
       if (p.kind === "building") go(p.cwd);
+      else if (p.kind === "signpost") openNext(p.cwd);
       else if (p.kind === "parcel") openParcel(p.cwd, p.number);
       else if (p.kind === "lead" || p.kind === "hat") setSelection({ lead: p.kind === "hat" ? p.lead : p.id, id: p.id });
       else if (p.kind === "queen" && p.id !== null) setSelection({ lead: p.id, id: p.id });
     },
-    [go, openParcel, setSelection],
+    [go, openNext, openParcel, setSelection],
   );
 
   // Where the room's workers sit and its leads stand, kept while the room shows.
@@ -377,7 +384,7 @@ export function TownPage() {
       {settings && <Settings town={town} muted={muted} onMute={toggleMute} open={openSession} onClose={closeSettings} />}
       {ended && <EndedPanel key={ended.session.sessionId} {...ended} now={now} start={starts.start} keeping={starts.keeping === ended.house.project} onClose={onClose} />}
       {pr && <PrPane key={`${pr.house.cwd}#${pr.parcel.number}`} house={pr.house} parcel={pr.parcel} now={now} onReview={(id, review) => setSelection({ lead: id, id, review })} onClose={closePr} />}
-      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onClose={closeNext} />}
+      {next && <WhatNext key={next.cwd} house={next} now={now} start={starts.start} keeping={starts.keeping} onPr={(number) => openPr(next.cwd, number)} onClose={closeNext} />}
       {shown && <Panel key={`${lead.id}/${selected.id}`} character={selected} lead={lead} house={house} now={now} keeping={starts.keeping !== null} cards={town?.cards ?? []} closed={town?.closed} more={waiting.some((w) => w.key !== current)} steward={stewardOf(town)} review={selection?.review} withTerminal={selection?.terminal} typed={selection?.typed} onClose={onClose} />}
       <Toasts
         toasts={toasts}

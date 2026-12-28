@@ -291,11 +291,35 @@ The recipe and the short values for its blanks that a project names for what com
 work.
 _Avoid_: suggestion, recommendation (the agent's pick), todo
 
+**Recommended step**:
+The project's next step once its label matches a recipe in the user's recipes file: What next shows it
+first, its blanks filled.
+_Avoid_: suggestion, the agent's pick (that is a card's)
+
+**Started step**:
+A recommended step the user has started from What next since the plan last moved, or whose session is
+still at work.
+_Avoid_: taken, done
+
+**Signpost**:
+The small wooden post with an arrow beside a house while its recommended step is ready and nobody
+works there. Quiet; a click opens What next.
+_Avoid_: flag, stop sign, marker
+
+**Starts log**:
+The file that holds one line per session started from Funtown: the row it came from, and for a
+recommended step whether it went out as named.
+_Avoid_: journal (that is the letters' and Morning's)
+
 **Plan**:
 The stretch a project is working through: its specs in order, each with a state. Not the plan card
 or plan mode: the page says "the plan's specs" or the plan's name, and the State field is
 `House.plan`, never on a lead.
 _Avoid_: roadmap, map (the wayfinder's document), steps (the workflow's phases)
+
+**The plan moved**:
+A PR merged in the house, a spec of the plan changed state, or the house has another plan.
+_Avoid_: progress
 
 **Spec state**:
 Where one spec of the plan stands, in the project's word: not written, spec written, building, PR
