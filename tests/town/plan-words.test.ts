@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Next, Plan, SpecState } from "../../server/plan.ts";
-import { nextWords, planWords } from "../../web/src/plan-words.ts";
+import { nextWords, planList, planWords } from "../../web/src/plan-words.ts";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -70,5 +70,54 @@ describe("nextWords", () => {
   test("a_step_from_a_file_over_3_days_old_is_old", () => {
     expect(nextWords(next({ at: NOW - 3 * DAY - 1 }), NOW).old).toBe(true);
     expect(nextWords(next({ at: NOW - 3 * DAY }), NOW).old).toBe(false);
+  });
+});
+
+describe("planList", () => {
+  const list = (states: (SpecState | undefined)[], ago = 2 * 3_600_000) => planList(plan(states, ago), "alpha", NOW);
+
+  test("each_state_and_none_has_its_words_and_chip_and_a_row_per_spec_in_the_files_order", () => {
+    // Catches a word or colour out of step with line 2, and rows sorted or numbered by anything but their place.
+    const rows = list(["merged", "dropped", "todo", "written", "building", "review", undefined, "todo"]).rows;
+    expect(rows.map((r) => [r.number, r.name, r.state, r.chip, r.ended])).toEqual([
+      [1, "Spec 1", "merged", "green", "merged"],
+      [2, "Spec 2", "dropped", "grey", "dropped"],
+      [3, "Spec 3", "not written", "amber", undefined],
+      [4, "Spec 4", "spec written", "blue", undefined],
+      [5, "Spec 5", "building", "blue", undefined],
+      [6, "Spec 6", "PR open", "blue", undefined],
+      [7, "Spec 7", "state unknown", "grey", undefined],
+      [8, "Spec 8", "not written", "grey", undefined],
+    ]);
+  });
+
+  const marked = (states: (SpecState | undefined)[]) => list(states).rows.filter((r) => r.current || r.tag).map((r) => [r.number, r.current, r.tag, r.chip]);
+  test.each([
+    ["first", ["building", "todo"], [[1, true, "now", "amber"]]],
+    ["in the middle", ["merged", "review", "todo"], [[2, true, "now", "amber"]]],
+    ["without a state among known ones", ["merged", undefined, "todo"], [[2, true, "now", "grey"]]],
+    ["none known", [undefined, undefined], []],
+    ["none left", ["merged", "dropped"], []],
+    ["a plan of one spec", ["written"], [[1, true, "now", "amber"]]],
+  ] as const)("the_current_spec_%s_is_the_only_one_marked", (_, states, expected) => {
+    // Catches a plan with no known state claiming its first spec, and a done plan marking one.
+    expect(marked([...states])).toEqual(expected);
+  });
+
+  test("two_specs_with_one_slug_and_name_are_two_rows", () => {
+    const same = { name: "Twin", slug: "twin" };
+    expect(planList({ name: "stretch", specs: [{ ...same, state: "merged" }, { ...same, state: "todo" }], at: NOW }, "alpha", NOW).rows.map((r) => [r.number, r.current])).toEqual([[1, false], [2, true]]);
+  });
+
+  test("a_file_over_3_days_old_has_grey_chips_and_tags_its_current_spec_last_known", () => {
+    // Catches "now" claimed from an old file, and the edge moved.
+    expect(list(["merged", "building", "review"], 3 * DAY)).toMatchObject({ old: false, rows: [{ chip: "green" }, { chip: "amber", tag: "now" }, { chip: "blue" }] });
+    const old = list(["merged", "building", "review"], 3 * DAY + 1);
+    expect(old).toMatchObject({ old: true, rows: [{ chip: "grey" }, { chip: "grey", tag: "last known", current: true }, { chip: "grey" }] });
+  });
+
+  test("the_foot_says_whose_file_it_is_and_how_old", () => {
+    expect(list(["todo"]).from).toBe("From alpha's phase file, written 2 h ago.");
+    expect(list(["todo"], 6 * DAY).from).toBe("From alpha's phase file, old: 6 days.");
   });
 });

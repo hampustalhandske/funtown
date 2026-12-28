@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CWD, ev, evAt, leadWhere as lead, leadsOf, listed, post, sleep, start, townWhere } from "./helpers.ts";
+import { CWD, ev, evAt, fakeClaude, leadWhere as lead, leadsOf, listed, post, sleep, start, townWhere } from "./helpers.ts";
 
 /** A server whose list shows the busy session s1 and polls every 100 ms. */
 async function withLead(opts: { unlistedMs?: number } = {}) {
@@ -120,12 +120,13 @@ describe("a worker's task", () => {
     expect(l.subagents[0]!.task).toBeUndefined();
   });
 
-  it("a_PostToolUse_whose_agent_never_starts_is_dropped_after_unlistedMs", async () => {
-    const { url } = await withLead({ unlistedMs: 150 });
+  it("a_task_older_than_unlistedMs_is_not_joined_even_when_no_poll_ran_since", async () => {
+    const fake = fakeClaude().list([listed("s1", CWD, { status: "busy" })]);
+    const { url } = await start({ fake, pollMs: 60_000, unlistedMs: 150 });
+    await townWhere(url, (t) => leadsOf(t).length === 1);
     await post(url, ev("PostToolUse", launched("a1", { description: "Research usage lag" })));
-    await sleep(500);
+    await sleep(300);
     await post(url, startOf("a1"));
-    await sleep(250);
     expect((await subOf(url, "a1", (s) => s !== undefined))!.task).toBeUndefined();
   });
 });

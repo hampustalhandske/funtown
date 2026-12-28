@@ -35,6 +35,7 @@ const ROWS: { key: ReactNode; where: string; what: string }[] = [
   { key: caps("R"), where: "Pane of a background lead", what: "Puts the cursor in the reply box when the terminal is hidden, in the terminal when it is shown." },
   { key: caps("Cmd", "Enter"), where: "The reply box", what: "Sends the reply. Plain Enter is a new line." },
   { key: caps("N"), where: "Town with a marked house, classroom, no pane open", what: "The marked house, or the room you're in: What next." },
+  { key: caps("P"), where: "The What next pane; town with a marked house, classroom, no pane open", what: "Shows or hides the plan's specs, each with its state, the current one marked. Outside the pane it opens What next with them shown. In a house without a plan there is nothing to show." },
   { key: (<><kbd>1</kbd>–<kbd>9</kbd></>), where: "The What next pane", what: "Picks that recipe and puts the keyboard in its first empty blank." },
   { key: caps("0"), where: "The What next pane", what: "Picks your own prompt and goes to Start: Enter starts." },
   { key: caps("Enter"), where: "The What next pane", what: "Starts the recommended step, a second after it shows; Esc stops it for 1.5 s; when it won't it says why." },

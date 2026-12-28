@@ -1,9 +1,13 @@
 /** What the What next pane says of its house above the rows: the two lines, and why there is no next step. */
 import type { House } from "../../server/types.ts";
 import { lastWords, planLineWords, type NoStep } from "./pane-words.ts";
+import { PlanStands, StandsLine, type PlanView } from "./PlanStands.tsx";
 
-/** What last happened in `house` and where its plan stands, with a dashed rule under them; nothing with neither. `now` is the page's clock. */
-export function StandsLines({ house, now }: { house: House; now: number }) {
+/**
+ * What last happened in `house` and where its plan stands, with a dashed rule under them; nothing with neither. A plan's line
+ * has the button that shows its specs, as `planView` says. `now` is the page's clock.
+ */
+export function StandsLines({ house, now, planView }: { house: House; now: number; planView: PlanView }) {
   const last = lastWords(house, now);
   const plan = planLineWords(house, now);
   if (!last && !plan) return null;
@@ -14,7 +18,9 @@ export function StandsLines({ house, now }: { house: House; now: number }) {
           {last.map((part) => (typeof part === "string" ? part : <a key={part.url} href={part.url} target="_blank" rel="noopener noreferrer">{part.words}</a>))}
         </p>
       )}
-      {plan && <p className={plan.old ? "stands old" : "stands"}>{plan.words}</p>}
+      {plan && (house.plan
+        ? <PlanStands plan={house.plan} project={house.project} now={now} {...plan} {...planView} />
+        : <StandsLine {...plan} />)}
     </div>
   );
 }

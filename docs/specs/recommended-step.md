@@ -460,7 +460,8 @@ Each decision that had a real alternative ends with "Beat:", the one it beat and
     start of it on its way, not held by decision 31, with no blank left and a prompt that isn't empty, and once it has
     been so for the arm rule's second (as a card: the second starts again when the focus leaves a typing place and
     when the window comes to the front). Then the undo window, 1.5 s: in Start's place stands "Starting <label>... Esc
-    to undo". What starts is what the row held at Enter.
+    to undo", and the pane scrolls just enough to show that line and as much of the row above it as fits, so the
+    window and the prompt it sends are never out of view. What starts is what the row held at Enter.
 
     In the window Esc stops it. Space sends it at once and, unlike on a card, opens nothing else. Cmd+Enter in a field
     sends it at once and ends the window. Enter, the digits and every other page key do nothing, and nothing typed

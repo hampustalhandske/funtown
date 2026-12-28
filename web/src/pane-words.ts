@@ -4,7 +4,7 @@ import { currentSpec } from "../../server/plan.ts";
 import { DAY_MS, isOldPhase } from "../../server/recommended.ts";
 import { CHECK_WORDS, fogWords, glanceOf } from "./glance.ts";
 import { ageWords, oldDays } from "./phase-words.ts";
-import { planWords } from "./plan-words.ts";
+import { knownCurrent, planWords } from "./plan-words.ts";
 import { characters, leftToTerminal } from "./urgency.ts";
 
 /** A piece of a line: plain words, or words that link to `url`. */
@@ -55,17 +55,24 @@ export function lastWords(house: House, now: number): Part[] | undefined {
   return [live.more > 0 ? `${live.name} and ${live.more} more are working` : `${live.name} ${live.does}`];
 }
 
+/** A piece of line 2: plain words, or a name from the phase file, which the page isolates so it can't reorder what is beside it. */
+export type Named = string | { name: string };
+
 /** Line 2, where the plan of `house` stands: the plan line, else its phase with the summary or note; `old` as the file is. */
-export function planLineWords(house: House, now: number): { words: string; old: boolean } | undefined {
+export function planLineWords(house: House, now: number): { words: Named[]; old: boolean } | undefined {
   const { plan, phase } = house;
   if (plan) {
     const line = planWords(plan, now);
-    return { words: `${line.name} ${line.text}${line.state ? ` · ${line.state}` : ""}${line.tail}`, old: isOldPhase(plan.at, now) };
+    // A line with a state names a spec, at the end of its text.
+    const spec = line.state ? plan.specs[knownCurrent(plan)!].name : undefined;
+    const rest = `${line.state ? ` · ${line.state}` : ""}${line.tail}`;
+    const words = spec === undefined ? [` ${line.text}${rest}`] : [` ${line.text.slice(0, -spec.length)}`, { name: spec }, rest];
+    return { words: [{ name: line.name }, ...words], old: isOldPhase(plan.at, now) };
   }
   if (!phase) return undefined;
   const old = isOldPhase(phase.at, now);
   const about = phase.summary || phase.note;
-  return { words: `${phase.phase}${about ? ` · ${about}` : ""}${old ? ` · old: ${oldDays(phase.at, now)} days` : ""}`, old };
+  return { words: [`${phase.phase}${about ? ` · ${about}` : ""}${old ? ` · old: ${oldDays(phase.at, now)} days` : ""}`], old };
 }
 
 /** What the pane says of a phase file older than the merge of the PR `number`, merged `when`; `says` is the state it still gives the spec, if that is said. */

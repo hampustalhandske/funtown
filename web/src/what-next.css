@@ -12,13 +12,36 @@
 .what-next .lines a { color: inherit; }
 .what-next .lines .stands { color: var(--muted); }
 .what-next .lines .stands.old { color: #6e6e6e; }
+/* The plan's button at the end of line 2, in ink also on a grey line, and the specs it shows under it. */
+.what-next .stands button { padding: 0 0.45rem; font: inherit; color: var(--ink); background: #fff; border: 1.5px solid var(--edge); border-radius: 0.6rem; white-space: nowrap; cursor: pointer; }
+.what-next .stands kbd, .what-next .plan-from kbd { min-width: 0; padding: 0 0.3rem; font-size: 0.72rem; line-height: 1.3; }
+.what-next .plan-list { margin-top: 0.3rem; padding: 0.25rem 0.4rem; font-size: 0.85rem; background: #faf5ea; border-radius: 0.5rem; }
+/* It is its rows' offset parent, which its scroll is reckoned by. */
+.what-next .plan-list ol { position: relative; max-height: min(15rem, 35vh); overflow-y: auto; }
+.what-next .plan-list li { display: flex; align-items: baseline; gap: 0.4rem; padding: 0.1rem 0.3rem; border-left: 3px solid transparent; }
+.what-next .plan-list .number { min-width: 1.1rem; text-align: right; color: var(--muted); }
+.what-next .plan-list .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.what-next .plan-list .tag, .what-next .plan-list .chip { white-space: nowrap; font-size: 0.72rem; }
+/* A name's weight and a chip's margin, border and colour are said here: a page's own `.name` and `.chip` rules would reach them. */
+.what-next .plan-list .name { font-weight: inherit; }
+.what-next .plan-list .chip { flex: none; margin: 0; padding: 0 0.45rem; color: inherit; border: 0; border-radius: 0.6rem; font-weight: 400; }
+.what-next .plan-list .chip.amber { background: var(--amber); }
+.what-next .plan-list .chip.blue { background: #dbe7ff; }
+.what-next .plan-list .chip.green { background: #e3efdf; }
+.what-next .plan-list .chip.grey { background: #ebe6dc; }
+.what-next .plan-list li.current { border-left-color: var(--ink); background: #fdedc4; font-weight: 700; }
+.what-next .plan-list :is(li.merged, li.dropped), .what-next .plan-list.old :is(li, .tag) { color: var(--muted); }
+.what-next .plan-list li.dropped .name { text-decoration: line-through; }
+.what-next .plan-list.old li.current { border-left-color: var(--muted); background: none; }
+.what-next .lines .plan-from { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--muted); }
 .what-next .no-step { font-size: 0.85rem; overflow-wrap: anywhere; }
 .what-next .no-step p { margin: 0 0 0.3rem; }
 .what-next .no-step button { display: block; width: 100%; box-sizing: border-box; margin-bottom: 0.25rem; padding: 0.25rem 0.55rem; font: inherit; color: inherit; text-align: left; background: #fff; border: 1.5px solid var(--edge); border-radius: 0.55rem; cursor: pointer; }
 .what-next .no-step .more { color: var(--muted); }
 .what-next h3 { margin: 0.7rem 0 0.25rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .what-next ol { list-style: none; margin: 0; padding: 0; }
-.what-next li { margin-bottom: 0.35rem; border: 1.5px solid var(--edge); border-radius: 0.55rem; background: #fff; }
+/* A recipe row's look; the plan's list has rows of its own. */
+.what-next li:not(:where(.plan-list li)) { margin-bottom: 0.35rem; border: 1.5px solid var(--edge); border-radius: 0.55rem; background: #fff; }
 .what-next li.on { border-color: var(--ink); box-shadow: 0 0 0 3px var(--amber); }
 .what-next .pick { display: block; width: 100%; box-sizing: border-box; padding: 0.35rem 0.55rem; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
 /* Paler while a start is on its way, by colours that still read (4.5 to 1), as everywhere in the pane: never by opacity. */
