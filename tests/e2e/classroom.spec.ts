@@ -7,7 +7,7 @@ import { coinAt, faceToWorld } from "../../web/src/town/board-pieces.ts";
 import { boardOf } from "../../web/src/town/trail.ts";
 import { roomParts } from "../../web/src/town/room.ts";
 import { boardView, kingsView } from "../../web/src/town/view.ts";
-import { askCard, pr, stubStream, visibleWords } from "./stream.ts";
+import { askCard, pr, settledTown, stubStream, visibleWords } from "./stream.ts";
 
 const claude = { version: "2.1.345", problems: [] };
 const lead = (id: string, name: string, over: Record<string, unknown> = {}, subagents: unknown[] = []) => ({
@@ -296,10 +296,10 @@ test("an_asking_lead_and_an_asking_subagent_raise_no_slip_inside_the_room", asyn
   };
   const stream = await open(page, `/#in=${encodeURIComponent(DEMO)}`, room({ stage: "needs_you", needs: "turn ended", since: 5 }));
   await expect(item(page, /Explore-1/)).toHaveCount(1);
-  await expect(item(page, /lead-1/)).toHaveAccessibleName(/turn ended/i);
+  await expect(item(page, /lead-1/)).toHaveAccessibleName(/, finished .*ago/);
   const resting = await fewest(page, "instances");
   stream.send(room({ stage: "needs_you", needs: "waiting", since: 5 }));
-  for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/turn ended/i);
+  for (const who of [/^lead-1, /, /^Explore-1, /]) await expect(item(page, who)).not.toHaveAccessibleName(/finished/);
   const stool = 2 * (roomParts("#abc", [], [{ x: 0, z: 0 }]).length - roomParts("#abc", [], []).length);
   expect(await fewest(page, "instances")).toBe(resting - stool);
 });
@@ -632,4 +632,23 @@ test("a_pressed_room_draws_at_the_slow_pace_once_the_walk_and_the_camera_are_don
   const rate = ((await frameCount(page)) - before) / 2;
   expect(rate).toBeGreaterThan(20);
   expect(rate).toBeLessThan(40);
+});
+
+test("a_project_removed_while_its_classroom_is_open_gives_the_town_back_with_no_page_error", async ({ page }) => {
+  // Catches a town whose first frame is drawn before its world is set up, which throws.
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const stream = await open(page);
+  await settledTown(page);
+  await building(page, "demo-app").click();
+  await showsBoard(page);
+  await page.keyboard.press("Enter");
+  await pressed(page, true);
+  await page.waitForTimeout(ARRIVED);
+  const full = state();
+  stream.send({ ...full, houses: full.houses.filter((h) => h.cwd !== DEMO) });
+  await expect(building(page, "other-app")).toBeAttached();
+  await expect(building(page, "demo-app")).toHaveCount(0);
+  await settledTown(page);
+  expect(errors).toEqual([]);
 });

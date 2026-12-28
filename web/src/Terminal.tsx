@@ -43,7 +43,7 @@ const READS_KEYS_BY = 10_000;
  * `reply` is set to a function that types a text into the session as one prompt and gives null when it was sent, else the reason it wasn't.
  * `shown` says whether the page is showing it (a hidden one stays connected and takes no focus); a session terminal still empty
  * `WAKING_AFTER` ms after it is shown gets "Waking the session..." drawn over it. Cmd+Esc calls `onLeave` and sends the session nothing.
- * `typed` is given for a lead the keyboard just started: the keys kept for it, possibly none. They go in first, and all that is typed
+ * `typed` is given for a lead that was just started: the keys kept for it, possibly none. They go in first, and all that is typed
  * here waits behind them until Claude reads keys, which it says by turning bracketed paste on (or for `READS_KEYS_BY`): an Enter sent before that is lost.
  * When a session's socket closes on its own, `onEnd` gets the close code and the last line the client printed.
  */

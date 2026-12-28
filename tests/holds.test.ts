@@ -503,6 +503,7 @@ describe("when a card is released", () => {
     const page = new AbortController();
     onTestFinished(() => page.abort());
     fetch(`${s.url}/stream`, { signal: page.signal }).then((r) => r.body!.pipeTo(new WritableStream())).catch(() => {});
+    await townWhere(s.url, (t) => leadsOf(t).length === 1);
     await sleep(250);
     const { card, reply } = await held(s, question(100));
     page.abort();

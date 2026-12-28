@@ -72,7 +72,7 @@ test.describe("with a stubbed stream", () => {
     await page.goto("/work.html");
 
     const colours: Record<string, string> = {};
-    for (const [name, word, stage] of [["alpha", "working", "working"], ["bravo", "needs you", "needs_you"], ["charlie", "done", "done"]]) {
+    for (const [name, word, stage] of [["alpha", "working", "working"], ["bravo", "finished", "needs_you"], ["charlie", "done", "done"]]) {
       const row = rowOf(page, name);
       await expect(row).toContainText(word);
       expect(await row.innerText(), `${name} row`).not.toMatch(EMOJI_STATUS);
@@ -80,12 +80,13 @@ test.describe("with a stubbed stream", () => {
     }
     expect(new Set(Object.values(colours)).size, "one colour per status").toBe(3);
 
-    const queue = page.getByRole("region", { name: /needs you/i });
+    // A finished turn is all that waits, so the box is the quiet one.
+    const queue = page.getByRole("region", { name: "Waiting" });
     await expect(queue).toContainText("bravo");
     expect(await queue.innerText()).not.toMatch(EMOJI_STATUS);
     await rowOf(page, "bravo").click({ position: { x: 5, y: 5 } });
     const panel = dialog(page, "bravo");
-    await expect(panel).toContainText("needs you");
+    await expect(panel).toContainText("finished");
     expect(await panel.innerText()).not.toMatch(EMOJI_STATUS);
   });
 

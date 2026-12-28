@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { house, lead, panel, stubStream, town, waiting } from "./stream.ts";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { house, lead, panel, red, stubStream, town, waiting, withPrs } from "./stream.ts";
 
 const NOW = Date.now();
 
@@ -33,7 +33,8 @@ async function open(page: Page, initial: unknown, permission = "granted") {
   await expect(page.locator("section[aria-label]").first()).toBeVisible(); // the first state is in before a test sends the next
   return stream;
 }
-const queue = (page: Page) => page.getByRole("region", { name: "Needs you" });
+/** The list of what waits, under either of its names. */
+const queue = (page: Page) => page.getByRole("region", { name: /^(Needs you|Waiting)$/ });
 const rows = (page: Page) => queue(page).getByRole("button");
 const sounds = (page: Page) => page.evaluate(() => (window as unknown as { __starts: number }).__starts);
 const popups = (page: Page) =>
@@ -256,7 +257,7 @@ test("a_resting_lead_stays_at_its_house_in_the_town_and_raises_no_toast_while_an
     town([house("alpha", [waiting("s1", "asker", NOW - 1000, { needs: "permission" }), waiting("s2", "rester", NOW, { needs: "turn ended", letter: NOW })])]),
   );
   // The town's hidden list keeps the resting lead in its house; only the asker is loud.
-  await expect(page.getByRole("button", { name: /rester, alpha, lead, needs you: turn ended/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /rester, alpha, lead, finished \d+s ago/ })).toBeVisible();
   await expect(page.getByRole("status").getByText("asker needs you")).toBeVisible();
   await expect(page.getByRole("status").getByText("rester needs you")).toHaveCount(0);
   expect(await popups(page)).toEqual([{ title: "asker needs you", body: "alpha: permission" }]);
@@ -287,9 +288,8 @@ test("a_terminal_only_ask_is_a_grey_row_that_says_terminal_only_with_its_need_an
   await expect(row).toContainText("waiting in its terminal: question");
   await expect(page.getByRole("button", { name: /^lead-2, terminal, / })).toBeVisible();
   // Only the loud ask's house and row are marked as needing me.
-  const section = (project: string) => page.locator(`section.house[aria-label="${project}"]`);
-  await expect(section("alpha")).not.toHaveClass(/needs_you/);
-  await expect(section("beta")).toHaveClass(/needs_you/);
+  await expect(section(page, "alpha")).not.toHaveClass(/needs_you/);
+  await expect(section(page, "beta")).toHaveClass(/needs_you/);
   await expect(row).not.toHaveClass(/needs_you/);
   // Only the loud ask chimed and toasted.
   await expect(page.getByRole("status").getByText("lead-2 needs you")).toBeVisible();
@@ -304,20 +304,85 @@ test("a_terminal_only_ask_is_a_grey_row_that_says_terminal_only_with_its_need_an
   await expect(panel(page, "lead-1")).toContainText("waiting in its terminal: question");
   await expect(panel(page, "lead-1").locator(".dot").first()).toHaveClass(/quiet/);
 
-  // Stuck is as loud as any, and an unmarked resting lead looks as it always did.
-  stream.send(town([
-    house("alpha", [asking({ needs: "stuck", reason: "loop" })]),
-    house("beta", [waiting("s2", "lead-2", NOW, { needs: "turn ended" })]),
-  ]));
+  // Stuck is as loud as any.
+  stream.send(town([house("alpha", [asking({ needs: "stuck", reason: "loop" })])]));
   await expect(panel(page, "lead-1")).toContainText("waiting for you: stuck");
-  for (const [project, name] of [["alpha", "lead-1"], ["beta", "lead-2"]]) {
-    await expect(section(project)).toHaveClass(/needs_you/);
-    await expect(section(project).locator(".character").filter({ hasText: name })).toHaveClass(/needs_you/);
-  }
+  await expect(section(page, "alpha")).toHaveClass(/needs_you/);
+  await expect(section(page, "alpha").locator(".character").filter({ hasText: "lead-1" })).toHaveClass(/needs_you/);
 
   // The town's hidden list adds the word after the role and keeps the need.
   stream.send(town([house("alpha", [asking()])]));
   await page.goto("/");
   await expect(page.locator("canvas")).toHaveCount(1);
   await expect(page.getByRole("list", { name: "Town" }).getByRole("button", { name: /^lead-1, alpha, lead, terminal-only, needs you: question/ })).toBeVisible();
+});
+
+const RED = "rgb(211, 47, 47)";
+const section = (page: Page, project: string) => page.locator(`section.house[aria-label="${project}"]`);
+const rowIn = (page: Page, project: string, name: string) => section(page, project).locator(".character").filter({ hasText: name });
+const box = (page: Page) => page.locator("section.needs-list");
+const colour = (of: Locator, property: "border-top-color" | "background-color" | "color") =>
+  of.evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), property);
+/** Passes when the house's border, the row and its dot are not red. */
+async function quietRow(page: Page, project: string, name: string) {
+  await expect(rowIn(page, project, name)).toHaveClass(/(^| )quiet( |$)/);
+  await expect(section(page, project)).not.toHaveClass(/needs_you/);
+  expect(await colour(rowIn(page, project, name).locator(".stage"), "color")).not.toBe(RED);
+  expect(await colour(rowIn(page, project, name).locator(".dot"), "background-color")).not.toBe(RED);
+}
+
+test("a_finished_lead_is_a_grey_row_saying_finished_with_its_age_and_an_ask_in_its_house_turns_row_house_and_box_red", async ({ page }) => {
+  // Catches red that means nothing: a finished turn looking like an ask, in the row, the house, the panel or the box.
+  const finished = waiting("s1", "lead-1", NOW - 300_000, { needs: "turn ended" });
+  const stream = await open(page, town([house("alpha", [finished])]));
+  await quietRow(page, "alpha", "lead-1");
+  await expect(rowIn(page, "alpha", "lead-1").locator(".stage")).toHaveText("finished");
+  await expect(rowIn(page, "alpha", "lead-1").locator(".activity")).toHaveText(/^finished 5m ago$/);
+  await expect(page.getByRole("button", { name: "lead-1, terminal, finished" })).toBeVisible();
+
+  const waitingBox = page.getByRole("region", { name: "Waiting" });
+  await expect(waitingBox.getByRole("heading")).toHaveText("Waiting Space: next");
+  await expect(waitingBox.getByRole("button")).toHaveText(/lead-1\s+finished\s*5m/);
+  expect(await colour(box(page), "border-top-color")).not.toBe(RED);
+  expect(await colour(box(page).getByRole("heading"), "color")).not.toBe(RED);
+
+  await page.keyboard.press("Space");
+  await expect(panel(page, "lead-1")).toContainText("finished 5m ago");
+  await expect(panel(page, "lead-1")).not.toContainText(/needs you|turn ended/);
+  await page.keyboard.press("Escape");
+
+  stream.send(town([house("alpha", [finished, waiting("s2", "lead-2", NOW, { needs: "permission" })])]));
+  await expect(page.getByRole("region", { name: "Needs you" })).toBeVisible();
+  await expect(section(page, "alpha")).toHaveClass(/needs_you/);
+  await expect(rowIn(page, "alpha", "lead-2")).toHaveClass(/needs_you/);
+  await expect(rowIn(page, "alpha", "lead-1")).not.toHaveClass(/needs_you/);
+  expect(await colour(box(page), "border-top-color")).toBe(RED);
+  expect(await colour(box(page).getByRole("heading"), "color")).toBe(RED);
+});
+
+test("a_burning_house_has_the_red_border_and_a_rate_limited_lead_is_a_grey_row_that_keeps_its_words", async ({ page }) => {
+  // Catches a fire quieter than a finished turn, and a rate limit still red in the rows.
+  await open(page, town([
+    withPrs("alpha", [waiting("s1", "lead-1", NOW, { needs: "turn ended" })], [red(12)]),
+    house("beta", [limited("s2", "lead-2", NOW)]),
+  ]));
+  await expect(section(page, "alpha")).toHaveClass(/needs_you/);
+  expect(await colour(section(page, "alpha"), "border-top-color")).toBe(RED);
+  await quietRow(page, "beta", "lead-2");
+  await expect(rowIn(page, "beta", "lead-2")).toContainText("needs you");
+  await expect(rowIn(page, "beta", "lead-2")).toContainText("waiting for you: stuck");
+});
+
+test("the_resting_queen_is_listed_nowhere_and_space_never_goes_to_her_while_her_house_stays", async ({ page }) => {
+  // Catches Space taking me to the Queen when she needs nothing.
+  const queen = (over: Record<string, unknown>) => waiting("st1", "steward", NOW, { steward: true, kind: "background", shortId: "st1short", ...over });
+  const stream = await open(page, town([house("steward", [queen({ needs: "turn ended" })])]));
+  await quietRow(page, "steward", "steward");
+  await expect(box(page)).toHaveCount(0);
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  stream.send(town([house("steward", [queen({ needs: "permission" })])]));
+  await expect(rows(page)).toHaveCount(1);
+  await expect(section(page, "steward")).toHaveClass(/needs_you/);
 });

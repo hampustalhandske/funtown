@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ageWords, cutPhaseText, DAY_MS, isOldPhase, OLD_PHASE_MS, oldDays } from "../../web/src/phase-words.ts";
+import { ageWords, DAY_MS, isOldPhase, OLD_PHASE_MS, oldDays } from "../../web/src/phase-words.ts";
 
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
@@ -46,15 +46,5 @@ describe("ageWords", () => {
 
   test("a_file_dated_after_the_pages_clock_reads_just_now", async () => {
     expect(ageWords(NOW + 10 * MIN, NOW)).toBe("just now");
-  });
-});
-
-describe("cutPhaseText", () => {
-  test("a_text_of_200_characters_is_kept_and_a_longer_one_is_cut_to_200_ending_in_an_ellipsis", async () => {
-    const edge = "x".repeat(200);
-    expect(cutPhaseText(edge)).toBe(edge);
-    const cut = cutPhaseText(`${edge}y`);
-    expect(cut).toHaveLength(200);
-    expect(cut).toBe(`${"x".repeat(199)}…`);
   });
 });

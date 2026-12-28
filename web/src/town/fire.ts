@@ -1,6 +1,6 @@
 import type { House } from "../../../server/types.ts";
 import { glanceOf } from "../glance.ts";
-import type { Entry } from "../urgency.ts";
+import { isLoud, type Entry } from "../urgency.ts";
 import { houseToWorld, planOf, type Variant } from "./houses.ts";
 import { groundHeight } from "./island.ts";
 import type { Spot } from "./layout.ts";
@@ -17,7 +17,7 @@ export type FireForm = "none" | "handled" | "burning-loud" | "burning" | "last-s
 export type Head = Pick<Entry, "key" | "kind" | "tier" | "cwd">;
 
 /** The loud thing: the head of the urgency list, when it is in tiers 1 to 3 and the page has not lost the server. */
-export const loudOf = (waiting: Head[], lost: boolean): Head | null => (!lost && waiting.length > 0 && waiting[0].tier < 4 ? waiting[0] : null);
+export const loudOf = (waiting: Head[], lost: boolean): Head | null => (!lost && waiting.length > 0 && isLoud(waiting[0]) ? waiting[0] : null);
 
 /**
  * The fire of `house` at `now` (the page's clock): its Glance says whether it burns, is handled or is under fog, and it is

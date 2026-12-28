@@ -10,7 +10,7 @@ import "./starts.css";
 const TICK_MS = 1000;
 
 /** What to start: the server's route and its body, and how the notes name it. `pane` is the id of the pane it starts from (`paneOf`): What next's, or a continue's ended panel. */
-export type StartRequest = Pick<Start, "kind" | "byKey" | "project" | "pane" | "session" | "name"> & { path: "/sessions" | "/runs" | "/sessions/continue"; body: object };
+export type StartRequest = Pick<Start, "kind" | "project" | "pane" | "session" | "name"> & { path: "/sessions" | "/runs" | "/sessions/continue"; body: object };
 
 /** What the page shows now, as the starts are judged by it. */
 const pageNow = (): Page => ({ open: openPanes(), typing: typingPlace(document.activeElement) ? { pane: paneOf(document.activeElement) } : null });

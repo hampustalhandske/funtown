@@ -1,6 +1,10 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { oneLine } from "./one-line.ts";
+
+/** The most characters of a log line's message. */
+const MAX_MESSAGE = 500;
 
 export type Source = "hook" | "hold" | "server";
 
@@ -22,10 +26,10 @@ export function describe(err: unknown): string {
 
 /**
  * Appends `<ISO time> <source> <step>: [<about>: ]<message>` to the file at `path`, the message
- * on one line; best effort, never throws.
+ * one line of at most 500 characters (see `oneLine`); best effort, never throws.
  */
 export function appendError(path: string, source: Source, step: string, err: unknown, about?: string): void {
-  const message = `${about ? `${about}: ` : ""}${describe(err)}`.replace(/\s*\n\s*/g, " ").trim();
+  const message = oneLine(`${about ? `${about}: ` : ""}${describe(err)}`, MAX_MESSAGE);
   try {
     mkdirSync(dirname(path), { recursive: true });
     appendFileSync(path, `${new Date().toISOString()} ${source} ${step}: ${message}\n`);

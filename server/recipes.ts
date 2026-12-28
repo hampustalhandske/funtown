@@ -1,8 +1,7 @@
 import { readIfExists } from "./files.ts";
 import { isObject } from "./json.ts";
+import { MAX_LABEL } from "./plan.ts";
 
-/** The most characters a recipe's label (and the recipe name `/runs` is given) may have. */
-export const MAX_LABEL = 60;
 const MAX_PROMPT = 16 * 1024;
 
 /** What is wrong with `prompt`, worded to follow "The prompt ", or undefined when it can start a run: empty, over 16 KB, or starting with `-` (it would read as an option). */

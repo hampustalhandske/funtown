@@ -1,3 +1,4 @@
+import { BLANK_NAME } from "../../server/plan.ts";
 import type { Recipe } from "../../server/recipes.ts";
 import type { House } from "../../server/types.ts";
 import { isOldPhase } from "./phase-words.ts";
@@ -11,8 +12,8 @@ export const OWN_LABEL = "Your own prompt";
 /** The house's phase file as the page has it: its phase name and when it was written (ms). */
 type PhaseNow = Pick<NonNullable<House["phase"]>, "phase" | "at">;
 
-/** A blank: `{name}` of lowercase letters, digits and hyphens, starting with a letter. */
-const BLANK = /\{([a-z][a-z0-9-]*)\}/g;
+/** A blank: `{name}`. */
+const BLANK = new RegExp(`\\{(${BLANK_NAME})\\}`, "g");
 
 /** The name `{house}` is filled with the house's folder and has no field. */
 const HOUSE = "house";

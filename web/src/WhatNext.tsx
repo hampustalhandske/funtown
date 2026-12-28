@@ -101,8 +101,8 @@ function Picked({ row, house, pending, keeping, onStart }: { row: Row; house: Ho
     if (byKey && kind === "lead") startButton.current?.focus();
     onStart(
       !recipe && own.call === "sessions"
-        ? { kind, byKey, path: "/sessions", body: { cwd: house.cwd, ...models } }
-        : { kind, byKey, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
+        ? { kind, path: "/sessions", body: { cwd: house.cwd, ...models } }
+        : { kind, path: "/runs", body: { cwd: house.cwd, prompt: text, where, ...models, ...(recipe && { recipe: recipe.label }) } },
     );
   }
   const choices = (

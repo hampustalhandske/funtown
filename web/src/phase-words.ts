@@ -6,9 +6,6 @@ export const DAY_MS = 86_400_000;
 /** How long ago a phase file may have been written, in ms, before the page calls it old (over this is old). */
 export const OLD_PHASE_MS = 3 * DAY_MS;
 
-/** The most characters of any one text from a phase file (its phase, a step, the spec, the summary, the parked idea) or a PR title the page shows. */
-const MAX_TEXT = 200;
-
 /** A phase file's ticket counts, and their kinds in the order the board and the plain list give them. */
 type Tickets = NonNullable<NonNullable<House["phase"]>["tickets"]>;
 export const TICKET_STATES = ["done", "open", "blocked"] as const;
@@ -38,6 +35,3 @@ export function ageWords(at: number, now: number): string {
   const days = oldDays(at, now);
   return `${days} ${days === 1 ? "day" : "days"} ago`;
 }
-
-/** `text` cut to at most 200 characters, ending in "…" when it was cut. */
-export const cutPhaseText = (text: string): string => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text);

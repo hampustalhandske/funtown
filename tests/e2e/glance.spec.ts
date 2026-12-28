@@ -11,7 +11,8 @@ async function open(page: Page, initial: unknown) {
   return stream;
 }
 const houseOf = (page: Page, project: string) => page.locator(`section.house[aria-label="${project}"]`);
-const queue = (page: Page) => page.getByRole("region", { name: "Needs you" });
+/** The list of what waits, under either of its names. */
+const queue = (page: Page) => page.getByRole("region", { name: /^(Needs you|Waiting)$/ });
 const rows = (page: Page) => queue(page).getByRole("button");
 const sounds = (page: Page) => page.evaluate(() => (window as unknown as { __starts: number }).__starts);
 const popups = (page: Page) =>

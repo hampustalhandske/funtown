@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { pasted } from "./typed.ts";
 
 /**
@@ -66,6 +66,22 @@ const presses = (target: EventTarget | null): boolean => target instanceof Eleme
 
 /** Whether `target` is somewhere typing goes (a text box, or a terminal), so Funtown takes no key there. */
 export const typingPlace = (target: EventTarget | null): boolean => inTerminal(target) || textBox(target);
+
+/** Whether `target` is a text box outside a terminal: a typing place that Esc leaves. */
+export const inTextBox = (target: EventTarget | null): boolean => !inTerminal(target) && textBox(target);
+
+/** Calls `changed` whenever the focus moves; gives what stops it. */
+function watchFocus(changed: () => void): () => void {
+  window.addEventListener("focusin", changed, true);
+  window.addEventListener("focusout", changed, true);
+  return () => {
+    window.removeEventListener("focusin", changed, true);
+    window.removeEventListener("focusout", changed, true);
+  };
+}
+
+/** Whether a typing place has the keyboard, kept up to date as the focus moves. */
+export const useTyping = (): boolean => useSyncExternalStore(watchFocus, () => typingPlace(document.activeElement));
 
 /** What Esc does for a press at `target`: closes the highest layer (the latest opened of its kind), or the focused text box. */
 function escapeAction(target: EventTarget | null): (() => void) | undefined {

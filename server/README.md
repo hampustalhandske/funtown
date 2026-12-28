@@ -24,6 +24,28 @@ one town (houses, leads, subagents, cards, PRs, usage), and serves that town and
 - Files in `~/.funtown/`: projects, journal, answers, error log, run file. Tests point each one at a temp folder.
 - The page's own meta tags: `app.ts` puts the token and the attach name in each HTML page it serves; `attach-name.ts` reads the name fresh from `~/.funtown/attach-name.txt` (`FUNTOWN_ATTACH_NAME`), one safe word, else `claude` and a `server attach-name` log line.
 
+## The phase file's plan and next step
+
+`parsePhase` in `workflow.ts` takes a phase file's text and time and gives `phase`, `plan` and `next`, each only when the
+file holds a usable one, and `dropped`, the names of the parts that broke a rule ("plan", "spec 3's slug", "blank spec").
+It throws when the text isn't a JSON object. A spec with a bad slug or an unknown state keeps its name; a plan with a
+nameless spec goes whole. A blank whose value isn't a short value (one word of letters, digits, `.`, `_` and `-`, at most 64)
+is left out and named in `next.refused`. Every text it keeps is one line of at most 200 characters (`one-line.ts`), except
+the recipe label, which is only trimmed; one that cleans to nothing is left out, but a step stays, empty. `plan.ts` holds the types and what is worked out from a plan
+(`currentSpec`, `planDone`); it is pure, so the page can import it. `tests/phase-files/` holds files the workflow plugin
+wrote, which must be read with nothing dropped.
+
+`app.ts` reads the files at each poll (`readPhaseFile`), each from one open (`readSmallFile` in `files.ts`): only a
+regular file, not a link, of at most 64 KB is read. A house's `plan` and `next` come from its own folder's file, and
+`app.ts` puts them beside `phase`, which may come from a worktree's file. A file with no usable `phase` is no phase
+file for the house's phase or a lead's. Dropped parts get one `server phase` line per file and change of its text, at
+most 5 named, those of `plan` and `next` for a house folder's own file only. Funtown never writes the file.
+
+## The error log
+
+`errors.ts` writes it, for the server and the hooks alike: one line per error, made by `oneLine`, so control and format
+characters are spaces and the message is at most 500 characters.
+
 ## The Queen's word
 
 `steward.ts` pastes the brief `card-request.ts` makes into the steward's session and reads her reply at her Stop. A reply
@@ -166,10 +188,18 @@ none. At the click, `ps -o tty= -p <pid>` runs (no shell, the pid only as a posi
 the form `ttysN` goes to the tab script as an argument, never into its text. With no pid, no `ttysN` or a failed `ps`
 (logged as `server jump`) it only runs `open -a Terminal`. `startServer`'s `ttyOf` replaces the `ps` call in tests.
 
+## Merged PRs
+
+`merged.ts` asks `gh` for each house's merged PRs every 10 minutes: the counts behind `stats.prs` and the house's
+`merged`, and the newest one as `lastMerged`. When a good read of a house's open PRs lacks a number the read before had,
+it asks again at once, or as soon as a running call ends, so a merge shows within a minute or two. A failed re-ask is
+tried again at the next good open read. An answer without the PR is asked once more, then left to the 10 minutes, so a
+PR closed without a merge costs two calls.
+
 ## In a fork
 
 Run `gh repo set-default` in a fork. A repo with an `upstream` remote and no default repository reads the PR list of
-the wrong repo, so the house's parcels and merged count come out wrong.
+the wrong repo, so the house's parcels, merged count and newest merged PR come out wrong.
 
 ## Tests
 

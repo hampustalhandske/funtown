@@ -51,7 +51,7 @@ export function EndedPanel({ session, house, now, start, keeping, onClose }: { s
     setFailed(null);
     setPending(true);
     const failure = await start({
-      kind: "continue", byKey, project: house.project, session: session.sessionId, name: session.name, pane: paneOf(box.current),
+      kind: "continue", project: house.project, session: session.sessionId, name: session.name, pane: paneOf(box.current),
       path: "/sessions/continue", body: { session: session.sessionId, message },
     });
     if (!failure) return;

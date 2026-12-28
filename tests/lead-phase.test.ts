@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Lead } from "../server/types.ts";
@@ -185,6 +185,28 @@ describe("a lead's own phase", () => {
     expect(errorLines(log).filter((l) => l.step === "phase")).toHaveLength(1);
     expect((await leadNow(s.url)).phase).toBeUndefined();
   });
+
+  it.each([
+    ["a link", (file: string, elsewhere: string) => symlinkSync(join(elsewhere, ".claude", "phase.json"), file)],
+    ["a folder", (file: string) => mkdirSync(file)],
+    ["over 64 KB", (file: string) => writeFileSync(file, JSON.stringify({ phase: "near" }).padEnd(65_537))],
+  ])("a_nearer_file_that_is_%s_counts_as_none_so_the_repo_tops_is_read_and_logs_one_line", async (_what, put) => {
+    // Breaks if a lead's read follows a link or takes a big file, or the walk stops at a file that isn't read.
+    const project = realDir();
+    const web = folder(project, "web");
+    const elsewhere = realDir();
+    phaseAt(project, STARTED + 5_000, "top");
+    phaseAt(elsewhere, STARTED + 5_000, "elsewhere");
+    put(join(folder(web, ".claude"), "phase.json"), elsewhere);
+    const log = join(realDir(), "errors.log");
+    const s = await serve(project, web, STARTED, { errorLog: log });
+    const lead = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined).then((t) => leadsOf(t)[0]);
+    expect(lead.phase!.phase).toBe("top");
+    await sleep(350);
+    const lines = errorLines(log).filter((l) => l.step === "phase");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].message.startsWith(`${web}: `)).toBe(true);
+  });
 });
 
 describe("a repo top's dot-git entry that cannot be read", () => {
@@ -267,5 +289,38 @@ describe("a lead's plan mode", () => {
     expect(await post(s.url, evAt("PostToolUse", now + 1, { cwd: s.project, agent_id: "g", agent_type: "", permission_mode: "plan", tool_name: "Read", tool_input: {} }))).toBe(204);
     await sleep(150);
     expect(await s.plan()).toBeUndefined();
+  });
+});
+
+describe("a phase file with a plan", () => {
+  const PLAN = { name: "stretch", specs: [{ name: "First" }] };
+  const NEXT = { recipe: "Write the spec" };
+
+  it("in_a_worktree_gives_its_lead_the_phase_and_the_house_neither_plan_nor_next_step", async () => {
+    const project = realDir();
+    const worktree = worktreeOf(project, "run");
+    phaseAt(worktree, STARTED + 5_000, "build", { phase: "build", plan: PLAN, next: NEXT });
+    const s = await serve(project, worktree);
+    const town = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined);
+    expect(leadsOf(town)[0].phase).toEqual({ phase: "build", at: STARTED + 5_000 });
+    expect(town.houses[0].phase?.phase).toBe("build");
+    expect(town.houses[0]).not.toHaveProperty("plan");
+    expect(town.houses[0]).not.toHaveProperty("next");
+  });
+
+  it("but_no_phase_never_takes_the_houses_phase_from_a_worktree_or_stops_a_leads_climb", async () => {
+    // Breaks if a plan alone counts as a phase file: the newer house file would win, or the climb end at it.
+    const project = realDir();
+    const worktree = worktreeOf(project, "run");
+    const web = folder(worktree, "web");
+    phaseAt(worktree, STARTED + 5_000, "build");
+    phaseAt(web, STARTED + 8_000, "", { plan: PLAN, tags: { alpha: ["web"] } });
+    phaseAt(project, STARTED + 9_000, "", { plan: PLAN, next: NEXT, tags: { alpha: ["house"] }, stations: { alpha: "bench" } });
+    const s = await serve(project, web);
+    const town = await townWhere(s.url, (t) => leadsOf(t)[0]?.phase !== undefined && t.houses[0].plan !== undefined);
+    expect(leadsOf(town)[0].phase).toEqual({ phase: "build", at: STARTED + 5_000 });
+    expect(leadsOf(town)[0]).not.toHaveProperty("tags");
+    expect(town.houses[0].phase).toEqual({ phase: "build", at: STARTED + 5_000 });
+    expect(town.houses[0].next).toEqual({ ...NEXT, at: STARTED + 9_000 });
   });
 });

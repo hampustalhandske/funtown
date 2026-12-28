@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import {
   BufferGeometry, Float32BufferAttribute, Fog, Mesh, MeshToonMaterial, NoToneMapping, PlaneGeometry, Points, PointsMaterial, SphereGeometry, Vector2,
@@ -73,7 +73,8 @@ export function World({ light }: { light: Light }) {
   const stars = useRef<Points>(null);
   const { gl, scene, camera, size } = useThree();
 
-  useEffect(() => {
+  // The scene is set up in layout effects, as a frame may be drawn before the plain ones run.
+  useLayoutEffect(() => {
     const [toneMapping, fog] = [gl.toneMapping, scene.fog];
     gl.toneMapping = NoToneMapping;
     scene.fog = new Fog(light.sky.horizon);
@@ -84,7 +85,7 @@ export function World({ light }: { light: Light }) {
   }, [gl, scene]);
 
   // The colours follow the light, which changes once a minute.
-  useEffect(() => {
+  useLayoutEffect(() => {
     (scene.fog as Fog).color.set(light.sky.horizon);
     sky.uniforms.uTop.value.set(light.sky.top);
     sky.uniforms.uHor.value.set(light.sky.horizon);
@@ -119,7 +120,7 @@ export function World({ light }: { light: Light }) {
     return post;
   }, [gl, scene, camera]);
   useEffect(() => () => composer.dispose(), [composer]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ratio = gl.getPixelRatio();
     composer.setPixelRatio(ratio);
     composer.setSize(size.width, size.height);

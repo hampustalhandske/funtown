@@ -2,8 +2,20 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { format } from "node:util";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { appendError } from "../server/errors.ts";
 import { errorLines, ev, fakeClaude, leadsOf, listed, post, postPage, pr, realDir, sleep, start, tokenOf, townWhere, until } from "./helpers.ts";
 import type { FakeClaude } from "./fake-claude.ts";
+
+it("a_message_with_line_ends_an_escape_code_and_2000_characters_is_one_plain_line_of_at_most_500", () => {
+  const log = join(realDir(), "errors.log");
+  appendError(log, "hook", "post /events", new Error(`first\r\nsecond \x1b[31mred\u2028\u202e ${"x".repeat(2_000)}`), "about");
+  const lines = errorLines(log);
+  expect(lines).toHaveLength(1);
+  const { message } = lines[0];
+  expect(message.startsWith("about: Error: first second [31mred x")).toBe(true);
+  expect(message).not.toMatch(/[\p{Cc}\p{Cf}\u2028\u2029]/u);
+  expect(Array.from(message)).toHaveLength(500);
+});
 
 it("a_journal_write_that_fails_after_start_is_logged_as_server_journal", async () => {
   const dir = realDir();
